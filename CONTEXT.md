@@ -147,7 +147,8 @@ The owner's texts are in Unicode Coptic, not a legacy Coptic font.
 - Coptic letters span two Unicode blocks: the Coptic block (U+2C80–U+2CFF), and seven Demotic-derived letters (ϣ ϥ ϧ ϩ ϫ ϭ ϯ) in the Greek and Coptic block (U+03E2–U+03EF). Every rule and regex must cover both; normalise (NFC) before matching.
 - Abbreviations use U+0305 COMBINING OVERLINE. Abbreviated sacred names are read in full, so expand them from a lookup table before syllabifying or aligning.
 - The jinkim marks a letter that forms its own syllable; on a consonant it implies an unwritten vowel, so ⲛ̀ⲧⲉ is read "ənte". Check how the owner's texts encode the jinkim before writing rules.
-- Two pronunciation traditions are in use: Greco-Bohairic (from the 1858 reform, supported by the Church) and Old Bohairic (systematised by Emile Maher Ishak in 1975). Some letters differ: ⲃ, for example, is v or b in Greco-Bohairic, but w, oo or b in Old Bohairic. The owner will say which one their cantor uses.
+- Two pronunciation traditions are in use: Greco-Bohairic (from the 1858 reform, supported by the Church) and Old Bohairic (systematised by Emile Maher Ishak in 1975). Some letters differ: ⲃ, for example, is v or b in Greco-Bohairic, but w, oo or b in Old Bohairic. The owner's cantor uses Greco-Bohairic.
+- The owner's first texts come from tasbeha.org, which uses Unicode Coptic throughout. A jinkim is U+0300 COMBINING GRAVE ACCENT after its letter, as in ⲉ̀ⲡ̀ϣⲱⲓ. An abbreviation puts U+0305 COMBINING OVERLINE on each abbreviated letter, though not always on every letter of the word: Ⲓⲏ̅ⲥ̅, ⲡⲉⲛⲟ̅ⲥ̅, and ⲁ̅ⲗ̅ for Alleluia. Lines end in `:` or `.`. A standalone `+` opens the second half of a stanza and isn't sung. Each word comes with a Latin transliteration that spells abbreviations out in full.
 
 Sources: https://en.wikipedia.org/wiki/Coptic_script and https://en.wikipedia.org/wiki/Bohairic_Coptic
 

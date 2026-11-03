@@ -123,7 +123,7 @@ Your computer needs Python and ffmpeg; a GPU speeds up separation but is not req
 Phase 0 needs only one review from you; the first real input is hymn texts for Phase 1.
 
 - [x] Phase 0: approve the string format once I draft it.
-- [ ] Phase 1: 3 to 5 hymn texts in Unicode Coptic, and whether your cantor uses Greco-Bohairic or Old Bohairic.
+- [x] Phase 1: 3 to 5 hymn texts in Unicode Coptic, and whether your cantor uses Greco-Bohairic or Old Bohairic. Greco-Bohairic, with three hymns from tasbeha.org: Tenthino, and the Introduction and Conclusion of the Doxologies.
 - [ ] Phase 1: a cantor's check of about 200 word pronunciations, from a list I prepare.
 - [ ] Phase 2: one recording of a short hymn by a single cantor, with its text.
 - [ ] Phase 2: syllable starts tapped along to 2 minutes of that recording, on a page I build.
