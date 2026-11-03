@@ -58,7 +58,7 @@ Rules 10 to 22 work within one word, after its abbreviation is expanded. They re
 14. A consonant with a jinkim is a syllable of its own, sung with a short e before it: ⲛ̀ⲧⲉ en-te, ⲉ̀ⲡ̀ϣⲱⲓ e-ep-shoi, ⲙ̀ⲡ̀ϭⲟⲓⲥ em-ep-shois. Its implied vowel is ⲉ.
 15. Each vowel is the centre of one syllable, except as rule 16 says.
 16. ⲓ joins the vowel before it into one syllable (ⲁⲓ, ⲉⲓ, ⲏⲓ, ⲟⲓ, ⲱⲓ) when the ⲓ has no jinkim and no vowel follows it: ϣⲱⲓ shoi, ⲙ̀ⲙⲏⲓ em-mee, ⲛⲁⲓ nai, ϭⲟⲓⲥ shois. It never joins ⲟⲩ: ⲁⲗⲗⲏⲗⲟⲩⲓⲁ al-lee-lou-i-a. With a vowel after it, ⲓ is a syllable of its own: ⲙⲁⲣⲓⲁⲙ ma-ri-am.
-17. A vowel with a jinkim always starts a syllable of its own: ⲁⲛⲓⲟⲩⲓ̀ a-ni-ou-i, ⲡⲓⲉ̀ϩⲟⲟⲩ pi-e-ho-ou.
+17. A vowel with a jinkim is always the centre of a syllable of its own, and never joins the vowel before it: ⲁⲛⲓⲟⲩⲓ̀ a-ni-ou-i, ⲡⲓⲉ̀ϩⲟⲟⲩ pi-e-ho-ou. A consonant before it still follows rule 20: ⲉ-ϥⲉ̀-ⲥ̀-ⲙⲟⲩ.
 18. Any other two vowels side by side are two syllables: ⲛⲏⲉⲑⲟⲩⲁⲃ nee-e-tho-wab, ⲉ̀ⲣⲱⲟⲩ e-ro-ou, ϯⲑⲉⲟⲧⲟⲕⲟⲥ ti-the-o-to-kos, ⲟⲩⲟⲛ o-on.
 
 Rules 19 and 20 say which letters go in which syllable. A syllable's centre is its vowel, its joined vowels, its jinkim consonant, or its ϯ.
@@ -74,10 +74,15 @@ Rules 19 and 20 say which letters go in which syllable. A syllable's centre is i
 
 ## Greek words
 
-23. A word is Greek when it is borrowed from Greek, after any Coptic prefixes are taken off. That includes Hebrew words that came through the Greek liturgy, such as ⲁⲙⲏⲛ and ⲁⲗⲗⲏⲗⲟⲩⲓⲁ. Proper names are not marked.
+23. A word is Greek when it is borrowed from Greek, after any Coptic prefixes are taken off. That includes:
+    - Hebrew words that came through the Greek liturgy, such as ⲁⲙⲏⲛ and ⲁⲗⲗⲏⲗⲟⲩⲓⲁ;
+    - titles, even with a capital: ⲭⲣⲓⲥⲧⲟⲥ, sung with Greek kh (Pi-ekhristos), and ϯⲠⲁⲣⲑⲉⲛⲟⲥ, ⲡⲉⲛⲤⲱⲧⲏⲣ;
+    - the vocative ⲱ̀.
+
+    Proper names, such as Ⲓⲏⲥⲟⲩⲥ, Ⲙⲁⲣⲓⲁⲙ and Ⲉⲙⲙⲁⲛⲟⲩⲏⲗ, are not marked.
     - Examples: ⲛⲉⲛⲯⲩⲭⲏ is ⲛⲉⲛ + ⲯⲩⲭⲏ, ⲡⲓⲡ̀ⲛⲉⲩⲙⲁ is ⲡⲓ + ⲡ̀ⲛⲉⲩⲙⲁ, ϯⲑⲉⲟⲧⲟⲕⲟⲥ is ϯ + ⲑⲉⲟⲧⲟⲕⲟⲥ, and ⲉⲣⲃⲟⲏⲑⲓⲛ is ⲉⲣ + ⲃⲟⲏⲑⲓⲛ.
     - In ⲡ̀ⲣⲟⲥⲉⲩⲭⲏ the ⲡ̀ belongs to the Greek word, so the shortest prefix that leaves a Greek word wins.
-24. A Greek word's stem syllables are Greek, and its prefix syllables aren't. A syllable holding letters of both is Greek.
+24. A Greek word's prefix syllables aren't Greek. Everything from the start of the stem to the end of the word is Greek, so a Coptic ending on a Greek stem counts as Greek: ⲛⲓ-ⲁⲩ-ⲗⲏ-ⲟⲩ is Greek from ⲁⲩ. A syllable holding letters of both the prefix and the stem is Greek.
 
 ## Lines and verses
 
@@ -90,7 +95,7 @@ Rules 19 and 20 say which letters go in which syllable. A syllable's centre is i
 
 ## Open questions
 
-The hand counts will test these, and the cantor's check in Phase 1 item 2 can settle them.
+The 50 hand-split lines agree with rules 10 to 18 on every word, but they hold none of the cases below, so the cantor's check in Phase 1 item 2 will have to settle them. The first places to listen are words with ⲓ or ϯ before a vowel, such as ⲡⲓⲟⲩⲱⲓⲛⲓ, Ⲥⲓⲱⲛ and ϯⲉⲃϣⲓ. These rules count them as two syllables, and a sung glide would take one off.
 
 - An ⲓ between two vowels where the first isn't ⲟⲩ. ⲁⲓⲉⲣⲉ̀ⲡⲓⲑⲩⲙⲓⲛ, "I desired", is transliterated aierepithimin. It could be sung ai-e-re-, a-ye-re- or a-i-e-re-. Rule 16 gives a-i-e-re-pi-thi-min, which is 7 syllables.
 - ⲟⲩⲓ at the end of a word with no jinkim. Rule 16 gives two syllables.
