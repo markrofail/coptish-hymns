@@ -51,7 +51,7 @@ So ⲙ̀Ⲡⲟ̅ⲥ̅ is ⲙ̀Ⲡ̀ϭⲟⲓⲥ (em-ep-shois), ⲡⲉⲛⲟ̅ⲥ�
 
 Rules 10 to 22 work within one word, after its abbreviation is expanded. They read the letters in lowercase, but each syllable keeps its letters exactly as written.
 
-10. ⲟⲩ is one vowel, sung u. A jinkim on either of its letters belongs to it.
+10. ⲟⲩ is one vowel, sung u. Before another vowel it is sung o, with a w that opens the next syllable (ⲉⲑⲟⲩⲁⲃ e-tho-wab), but it is still one syllable centre. A jinkim on either of its letters belongs to it.
 11. ⲁ ⲉ ⲏ ⲓ ⲟ ⲱ are vowels. ⲩ is a vowel too, except right after ⲁ, ⲉ or ⲏ, where it is the consonant v: ⲁⲩⲕⲟⲥϥ av-kosf, ⲉⲩⲓ̀ⲣⲓ e-vi-ri.
 12. ⲓ at the start of a word, before a vowel, is the consonant y: Ⲓⲁⲕⲱⲃ ya-kob. Ⲓⲏⲥⲟⲩⲥ is the exception: i-ee-sous.
 13. Every other letter is a consonant. That includes ϯ, which is sung ti and is always a syllable of its own: ⲧⲉⲛϯϩⲟ ten-ti-ho, ϯⲟⲩⲣⲱ ti-ou-ro.
@@ -99,4 +99,5 @@ The 50 hand-split lines agree with rules 10 to 18 on every word, but they hold n
 
 - An ⲓ between two vowels where the first isn't ⲟⲩ. ⲁⲓⲉⲣⲉ̀ⲡⲓⲑⲩⲙⲓⲛ, "I desired", is transliterated aierepithimin. It could be sung ai-e-re-, a-ye-re- or a-i-e-re-. Rule 16 gives a-i-e-re-pi-thi-min, which is 7 syllables.
 - ⲟⲩⲓ at the end of a word with no jinkim. Rule 16 gives two syllables.
-- Rule 12 has no example in the three hymns.
+- Rule 12 has no example in the three hymns. It also applies only at the very start of a word, so a name with a prefix attached loses its y: ⲛ̀Ⲓⲁⲕⲱⲃ gives ⲛ̀ Ⲓ ⲁ ⲕⲱⲃ, 4 syllables, where a sung y would make 3.
+- A vowel with a jinkim followed by a plain ⲓ, with no vowel after it, as in ⲙⲉ̀ⲓ. Rule 16 joins them into one syllable; the jinkim could instead keep them apart.
