@@ -4,6 +4,8 @@ from itertools import accumulate
 
 from hymnstring.text.words import LETTER_AND_MARKS
 
+VOCATIVE = "ⲱ"  # rule 23: Greek, but only as a whole word. After a prefix, as in ⲁⲩⲱ, it is part of another word.
+
 # Greek words, and the Hebrew ones that came through the Greek liturgy, in lowercase without marks (rule 23).
 # A word is listed in each form it takes, such as ⲁⲅⲓⲟⲥ, ⲁⲅⲓⲁ and ⲁⲅⲓⲱ. A form is never derived by stripping an
 # ending, so a Greek stem with a Coptic ending is listed as it stands (ⲁⲩⲗⲏⲟⲩ).
@@ -23,7 +25,7 @@ GREEK_WORDS = frozenset(
         "ⲥⲁⲃⲁⲱⲑ",  # Sabaoth
         "ⲡⲁⲥⲭⲁ",  # Passover
         "ⲭⲉⲣⲟⲩⲃⲓⲙ ⲥⲉⲣⲁⲫⲓⲙ",  # cherubim, seraphim
-        "ⲱ",  # the vocative
+        VOCATIVE,  # the vocative, matched only as a whole word
         "ⲭⲣⲓⲥⲧⲟⲥ",  # Christ
         "ⲥⲱⲧⲏⲣ",  # Saviour
         "ⲕⲩⲣⲓⲉ ⲕⲩⲣⲓⲟⲥ",  # Lord
@@ -106,7 +108,7 @@ def greek_stem(word: str) -> int | None:
     for k in range(len(bare)):
         if not reachable[k]:
             continue
-        if bare[k:] in GREEK_WORDS:
+        if bare[k:] in GREEK_WORDS and (k == 0 or bare[k:] != VOCATIVE):
             return starts[k]
         for end in range(k + 1, len(bare) + 1):
             if bare[k:end] in PREFIXES:

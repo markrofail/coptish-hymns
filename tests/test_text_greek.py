@@ -56,6 +56,9 @@ NOT_GREEK = [
     "ⲛ̀ⲉⲙⲙⲁⲛⲟⲩⲏⲗ",
     # a name that ends in the Greek word ⲅⲁⲣ: only the listed prefixes may come before a Greek word, and ⲁ is not one
     "Ⲁⲅⲁⲣ",
+    # the vocative is Greek only as a whole word, so no prefix may reach it
+    "ⲁⲩⲱ",  # "and": ⲁⲩ is a tense prefix
+    "ⲡⲓⲱ",  # made up: ⲡⲓ is an article
 ]
 
 # Greek words that must be listed, each in the forms given. The last two come from rules 24 and 23.
