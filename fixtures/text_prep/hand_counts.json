@@ -1,5 +1,5 @@
 {
-  "about": "50 lines from three tasbeha.org hymns. Each word was split by hand from how it is sung, never by code.",
+  "about": "50 lines from three tasbeha.org hymns. Each word was split before any code existed, by a subagent reading tasbeha.org's transliteration of how it is sung; no code produced these labels. RULES.md was drafted from the same transliterations, so this checks the code against the rules and the rules against tasbeha.org, not against the cantor.",
   "lines": [
     {
       "hymn": "tenthino",

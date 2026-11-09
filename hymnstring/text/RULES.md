@@ -27,7 +27,9 @@ Text prep turns a hymn's text into words, syllables, lines and verses. Its outpu
    - a letter from another script, such as Latin, Greek or Arabic, or a digit;
    - any other combining mark, or a mark with no letter before it;
    - an abbreviation that isn't in the table;
-   - a word with nothing to sing (rule 21).
+   - a word with nothing to sing (rule 21);
+   - an invisible formatting character, such as a zero-width space or a soft hyphen, or a look-alike of a mark: a backtick, U+00B4 or U+203E. A U+FEFF at the very start of the text is dropped;
+   - a text with no words at all.
 
 ## Abbreviations
 
@@ -51,7 +53,7 @@ So ⲙ̀Ⲡⲟ̅ⲥ̅ is ⲙ̀Ⲡ̀ϭⲟⲓⲥ (em-ep-shois), ⲡⲉⲛⲟ̅ⲥ�
 
 Rules 10 to 22 work within one word, after its abbreviation is expanded. They read the letters in lowercase, but each syllable keeps its letters exactly as written.
 
-10. ⲟⲩ is one vowel, sung u. Before another vowel it is sung o, with a w that opens the next syllable (ⲉⲑⲟⲩⲁⲃ e-tho-wab), but it is still one syllable centre. A jinkim on either of its letters belongs to it.
+10. ⲟⲩ is one vowel, sung u. Inside a word, before another vowel, it is sung o with a w that opens the next syllable (ⲉⲑⲟⲩⲁⲃ e-tho-wab); at the start of a word it is a short o (ⲟⲩⲟⲛ o-on). Either way it is one syllable centre. A jinkim on either of its letters belongs to it.
 11. ⲁ ⲉ ⲏ ⲓ ⲟ ⲱ are vowels. ⲩ is a vowel too, except right after ⲁ, ⲉ or ⲏ, where it is the consonant v: ⲁⲩⲕⲟⲥϥ av-kosf, ⲉⲩⲓ̀ⲣⲓ e-vi-ri.
 12. ⲓ at the start of a word, before a vowel, is the consonant y: Ⲓⲁⲕⲱⲃ ya-kob. Ⲓⲏⲥⲟⲩⲥ is the exception: i-ee-sous.
 13. Every other letter is a consonant. That includes ϯ, which is sung ti and is always a syllable of its own: ⲧⲉⲛϯϩⲟ ten-ti-ho, ϯⲟⲩⲣⲱ ti-ou-ro.
@@ -76,10 +78,12 @@ Rules 19 and 20 say which letters go in which syllable. A syllable's centre is i
 
 23. A word is Greek when it is borrowed from Greek, after any Coptic prefixes are taken off. That includes:
     - Hebrew words that came through the Greek liturgy, such as ⲁⲙⲏⲛ and ⲁⲗⲗⲏⲗⲟⲩⲓⲁ;
-    - titles, even with a capital: ⲭⲣⲓⲥⲧⲟⲥ, sung with Greek kh (Pi-ekhristos), and ϯⲠⲁⲣⲑⲉⲛⲟⲥ, ⲡⲉⲛⲤⲱⲧⲏⲣ;
-    - the vocative ⲱ̀, but only as a word on its own. With a prefix before it, a lone ⲱ is Coptic, as in ⲁⲩⲱ, "and".
+    - titles, even with a capital: ⲭⲣⲓⲥⲧⲟⲥ, sung with Greek kh (pi-ekh-ris-tos), and ϯⲠⲁⲣⲑⲉⲛⲟⲥ, ⲡⲉⲛⲤⲱⲧⲏⲣ;
+    - the vocative ⲱ̀, on its own.
 
     Proper names, such as Ⲓⲏⲥⲟⲩⲥ, Ⲙⲁⲣⲓⲁⲙ and Ⲉⲙⲙⲁⲛⲟⲩⲏⲗ, are not marked.
+
+    A Greek word of one or two letters (ⲱ, ⲥⲓ, ⲇⲉ, ⲁⲓ) counts only as a word on its own, since with a prefix it would match Coptic words such as ⲁⲩⲱ and ⲁⲩⲥⲓ. Three Greek words share their spelling with common Coptic words, so they aren't marked at all: ⲕⲉ, ⲓⲥ and ⲧⲱⲛ.
     - Examples: ⲛⲉⲛⲯⲩⲭⲏ is ⲛⲉⲛ + ⲯⲩⲭⲏ, ⲡⲓⲡ̀ⲛⲉⲩⲙⲁ is ⲡⲓ + ⲡ̀ⲛⲉⲩⲙⲁ, ϯⲑⲉⲟⲧⲟⲕⲟⲥ is ϯ + ⲑⲉⲟⲧⲟⲕⲟⲥ, and ⲉⲣⲃⲟⲏⲑⲓⲛ is ⲉⲣ + ⲃⲟⲏⲑⲓⲛ.
     - In ⲡ̀ⲣⲟⲥⲉⲩⲭⲏ the ⲡ̀ belongs to the Greek word, so the shortest prefix that leaves a Greek word wins.
 24. A Greek word's prefix syllables aren't Greek. Everything from the start of the stem to the end of the word is Greek, so a Coptic ending on a Greek stem counts as Greek: ⲛⲓ-ⲁⲩ-ⲗⲏ-ⲟⲩ is Greek from ⲁⲩ. A syllable holding letters of both the prefix and the stem is Greek.
@@ -89,7 +93,7 @@ Rules 19 and 20 say which letters go in which syllable. A syllable's centre is i
 25. A line with no words, such as a line that is only punctuation or a lone `+`, is dropped. Line indices count the lines that are kept, from 0.
 26. `verse_index` counts stanzas from 0. It goes up by one after a blank line. Several blank lines in a row count as one, and blank lines at the start or end are ignored.
 27. `Line.text` is the line as written, with spaces at its ends trimmed.
-28. `repeat_of` is the index of the first earlier line with the same words. Words are compared after abbreviations are expanded, in lowercase, with marks and punctuation removed. A line with no earlier match has null.
+28. `repeat_of` is the index of the first earlier line with the same words. Words are compared after abbreviations are expanded, in lowercase, with marks and punctuation removed. A line with no earlier match has null. Jinkims are ignored too, so two lines that differ only in jinkims are repeats even when their syllable counts differ.
 29. `word_index` counts words across the whole hymn from 0, and syllable indices count syllables across the whole hymn from 0.
 30. `fingerprint` is `sha256:` followed by the hex digest of the hymn's words as rule 28 compares them, with a space between words and a newline between lines. Phase 1's hymn library may change how it is made, but not the field.
 
@@ -97,7 +101,8 @@ Rules 19 and 20 say which letters go in which syllable. A syllable's centre is i
 
 The 50 hand-split lines agree with rules 10 to 18 on every word, but they hold none of the cases below, so the cantor's check in Phase 1 item 2 will have to settle them. The first places to listen are words with ⲓ or ϯ before a vowel, such as ⲡⲓⲟⲩⲱⲓⲛⲓ, Ⲥⲓⲱⲛ and ϯⲉⲃϣⲓ. These rules count them as two syllables, and a sung glide would take one off.
 
-- An ⲓ between two vowels where the first isn't ⲟⲩ. ⲁⲓⲉⲣⲉ̀ⲡⲓⲑⲩⲙⲓⲛ, "I desired", is transliterated aierepithimin. It could be sung ai-e-re-, a-ye-re- or a-i-e-re-. Rule 16 gives a-i-e-re-pi-thi-min, which is 7 syllables.
+- An ⲓ between two vowels where the first isn't ⲟⲩ. ⲁⲓⲉⲣⲉ̀ⲡⲓⲑⲩⲙⲓⲛ could be sung ai-e-re-, a-ye-re- or a-i-e-re-. Rule 16 gives a-i-e-re-pi-thi-min, which is 7 syllables.
 - ⲟⲩⲓ at the end of a word with no jinkim. Rule 16 gives two syllables.
 - Rule 12 has no example in the three hymns. It also applies only at the very start of a word, so a name with a prefix attached loses its y: ⲛ̀Ⲓⲁⲕⲱⲃ gives ⲛ̀ Ⲓ ⲁ ⲕⲱⲃ, 4 syllables, where a sung y would make 3.
 - A vowel with a jinkim followed by a plain ⲓ, with no vowel after it, as in ⲙⲉ̀ⲓ. Rule 16 joins them into one syllable; the jinkim could instead keep them apart.
+- Where consonants go next to ϯ and jinkim consonants, and around ⲝ and ⲯ. None of these changes a count, only a syllable's letters: ϯⲥⲙⲟⲩ splits ϯⲥ-ⲙⲟⲩ by rule 20, though rule 13 calls ϯ a syllable of its own; Ⲇⲟⲝⲁ splits Ⲇⲟ-ⲝⲁ, though the k may close the first syllable; and ⲥⲧ̀ⲁ splits ⲥⲧ̀-ⲁ.

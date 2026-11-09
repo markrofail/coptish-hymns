@@ -1,4 +1,6 @@
-"""Text prep against 50 real lines split by hand from how each is sung, before any code existed."""
+"""Text prep against 50 real lines, each word split before any code existed by a subagent reading tasbeha.org's
+transliteration of how it is sung. RULES.md was drafted from the same transliterations, so this checks the code
+against the rules and the rules against tasbeha.org, not against the cantor."""
 
 import json
 from itertools import groupby
