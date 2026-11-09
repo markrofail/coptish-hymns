@@ -234,7 +234,7 @@ def test_a_look_alike_of_a_mark_is_refused_and_the_right_mark_named(char):
 
 
 def test_an_unknown_abbreviation_says_where_to_add_it():
-    with pytest.raises(TextError, match=r"ABBREVIATIONS in hymnstring/text/words\.py and to RULES\.md rule 9"):
+    with pytest.raises(TextError, match=r"add it to ABBREVIATIONS in hymnstring/text/words\.py and to RULES\.md rule 9"):
         read_text("ⲁ̅ⲃ̅")
 
 
