@@ -1,10 +1,10 @@
 """The cantor's list: the words worth checking by hand, and the score of the cantor's answers."""
 
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from hymnstring.contracts.text import PreparedText, Sounds
+from hymnstring.contracts.text import PreparedText, Sounds, Syllable
 from hymnstring.text.words import JINKIM
 
 # RULES.md's context rules: a letter (or letter pair) and a sound it can have.
@@ -69,7 +69,7 @@ def _words(texts: Sequence[PreparedText], sounds: Sequence[Sounds]) -> list[_Wor
     found: dict[str, _Word] = {}
     for text, text_sounds in zip(texts, sounds, strict=True):
         by_index = {s.syllable_index: s for s in text_sounds.syllables}
-        grouped: dict[int, list] = {}
+        grouped: dict[int, list[Syllable]] = {}
         for syllable in text.syllables:
             grouped.setdefault(syllable.word_index, []).append(syllable)
         for word_index in sorted(grouped):
@@ -85,6 +85,14 @@ def _words(texts: Sequence[PreparedText], sounds: Sequence[Sounds]) -> list[_Wor
                 any(s.is_greek for s in members),
             )
     return list(found.values())
+
+
+def _has_jinkim(word: _Word) -> bool:
+    return any(JINKIM in s for s in word.syllables)
+
+
+def _is_greek(word: _Word) -> bool:
+    return word.greek
 
 
 def pick_words(
@@ -103,19 +111,22 @@ def pick_words(
     for word in words:
         if word.word in reasons:
             take(word)
-    for outcome in OUTCOMES:
-        if any(_covers(w, outcome) for w in chosen.values()):
-            continue
-        for word in words:
-            if _covers(word, outcome):
-                take(word)
-                break
-    for test in (lambda w: any(JINKIM in s for s in w.syllables), lambda w: w.greek):
-        if not any(test(w) for w in chosen.values()):
+
+    # A corrected word shows an exception, so it never stands in for a rule's normal reading.
+    def uncorrected() -> list[_Word]:
+        return [w for w in chosen.values() if w.word not in reasons]
+
+    def cover(test: Callable[[_Word], bool]) -> None:
+        if not any(test(w) for w in uncorrected()):
             for word in words:
-                if test(word):
+                if word.word not in reasons and test(word):
                     take(word)
                     break
+
+    for outcome in OUTCOMES:
+        cover(lambda w, outcome=outcome: _covers(w, outcome))
+    cover(_has_jinkim)
+    cover(_is_greek)
     for word in words:
         take(word)
     return tuple(

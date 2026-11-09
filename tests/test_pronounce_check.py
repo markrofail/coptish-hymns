@@ -1,7 +1,7 @@
 import pytest
 
 from hymnstring.contracts.text import Line, PreparedText, Sounds, Syllable, SyllableSound
-from hymnstring.pronounce.check import CheckWord, Score, pick_words, score
+from hymnstring.pronounce.check import OUTCOMES, CheckWord, _covers, _Word, Score, pick_words, score
 from hymnstring.text.words import JINKIM
 
 
@@ -91,6 +91,126 @@ def test_words_across_texts_in_order():
     t1, s1 = build([["ⲁ"]])
     t2, s2 = build([["ⲉ"], ["ⲁ"]])
     assert names(pick_words([t1, t2], [s1, s2], {})) == ["ⲁ", "ⲉ"]
+
+
+def test_first_to_appear_among_several():
+    sb = {"ⲅⲉ": ("g", "e"), "ⲅⲏ": ("g", "i")}
+    assert names(picked([["ⲅⲉ"], ["ⲅⲏ"]], sounds_by_word=sb, n=1)) == ["ⲅⲉ"]
+
+
+def test_corrected_word_does_not_cover_an_outcome():
+    sb = {"ⲅⲉ": ("g", "e"), "ⲅⲏ": ("g", "i")}
+    result = picked([["ⲅⲉ"], ["ⲅⲏ"]], sounds_by_word=sb, reasons={"ⲅⲉ": "r"}, n=2)
+    assert names(result) == ["ⲅⲉ", "ⲅⲏ"]
+    assert [w.corrected for w in result] == [True, False]
+
+
+def test_corrected_jinkim_and_greek_words_do_not_count():
+    jin = "ⲉ" + JINKIM
+    result = picked([[jin], ["ⲁ"], [jin + "ⲛ"]], greek={0}, reasons={jin: "r"}, n=2)
+    assert names(result) == [jin, jin + "ⲛ"]
+
+
+def test_more_corrected_than_n():
+    reasons = {"ⲁ": "1", "ⲉ": "2", "ⲟ": "3"}
+    assert names(picked([["ⲁ"], ["ⲉ"], ["ⲟ"]], reasons=reasons, n=2)) == ["ⲁ", "ⲉ"]
+
+
+def test_recurring_word_keeps_first_sounds():
+    t1, s1 = build([["ⲃ"]], {"ⲃ": ("b",)})
+    t2, s2 = build([["ⲃ"]], {"ⲃ": ("v",)})
+    (word,) = pick_words([t1, t2], [s1, s2], {})
+    assert word.sounds == (("b",),)
+
+
+def test_reason_for_unknown_word_ignored():
+    assert names(picked([["ⲁ"]], reasons={"ⲉ": "r"})) == ["ⲁ"]
+
+
+# One literal word per outcome, written by hand: (word, its sounds, the outcome's letters and sound).
+OUTCOME_WORDS = [
+    ("ⲓⲁ", ("j", "a"), "ⲓ", "j"),
+    ("ⲡⲓ", ("p", "i"), "ⲓ", "i"),
+    ("ⲙⲏⲓ", ("m", "i"), "ⲏⲓ", "i"),
+    ("ⲟⲩⲛ", ("u", "n"), "ⲟⲩ", "u"),
+    ("ⲟⲩⲁ", ("o", "w", "a"), "ⲟⲩ", "w"),
+    ("ⲉⲩⲁ", ("e", "v", "a"), "ⲩ", "v"),
+    ("ⲛⲩ", ("n", "i"), "ⲩ", "i"),
+    ("ⲃⲁ", ("b", "a"), "ⲃ", "b"),
+    ("ⲃⲉ", ("v", "e"), "ⲃ", "v"),
+    ("ⲅⲉ", ("g", "e"), "ⲅ", "g"),
+    ("ⲅⲁ", ("ɣ", "a"), "ⲅ", "ɣ"),
+    ("ⲅⲅ", ("ŋ", "g"), "ⲅ", "ŋ"),
+    ("ⲇⲁ", ("ð", "a"), "ⲇ", "ð"),
+    ("ⲑⲁ", ("θ", "a"), "ⲑ", "θ"),
+    ("ⲥⲑ", ("s", "t"), "ⲑ", "t"),
+    ("ⲭⲁ", ("x", "a"), "ⲭ", "x"),
+    ("ⲭⲉ", ("ʃ", "e"), "ⲭ", "ʃ"),
+    ("ⲭⲱ", ("k", "o"), "ⲭ", "k"),
+    ("ϫⲉ", ("dʒ", "e"), "ϫ", "dʒ"),
+    ("ϫⲱ", ("g", "o"), "ϫ", "g"),
+    ("ϭⲁ", ("tʃ", "a"), "ϭ", "tʃ"),
+    ("ϭⲟⲓⲥ", ("ʃ", "o", "j", "s"), "ϭ", "ʃ"),
+]
+
+
+def test_outcome_table_is_the_agreed_twenty_two():
+    assert [(letter, sound) for _, _, letter, sound in OUTCOME_WORDS] == list(OUTCOMES)
+
+
+@pytest.mark.parametrize(("word", "word_sounds", "letter", "sound"), OUTCOME_WORDS)
+def test_each_outcome_is_covered_by_its_word(word, word_sounds, letter, sound):
+    entry = _Word(word, (word,), (word_sounds,), ("a",), False)
+    assert _covers(entry, (letter, sound))
+    # and it is what pick_words reaches for when only one word fits
+    text, sounds = build([["ⲁ"], [word]], {word: word_sounds})
+    assert names(pick_words([text], [sounds], {}, n=1)) == [word]
+
+
+WORDS = [
+    ("ⲓⲁ", ("j", "a"), "ⲓ", "j"),
+    ("ⲡⲓ", ("p", "i"), "ⲓ", "i"),
+    ("ⲙⲏⲓ", ("m", "i"), "ⲏⲓ", "i"),
+    ("ⲟⲩⲛ", ("u", "n"), "ⲟⲩ", "u"),
+    ("ⲟⲩⲁ", ("o", "w", "a"), "ⲟⲩ", "w"),
+    ("ⲉⲩⲁ", ("e", "v", "a"), "ⲩ", "v"),
+    ("ⲛⲩ", ("n", "i"), "ⲩ", "i"),
+    ("ⲃⲁ", ("b", "a"), "ⲃ", "b"),
+    ("ⲃⲉ", ("v", "e"), "ⲃ", "v"),
+    ("ⲅⲉ", ("g", "e"), "ⲅ", "g"),
+    ("ⲅⲁ", ("ɣ", "a"), "ⲅ", "ɣ"),
+    ("ⲅⲅ", ("ŋ", "g"), "ⲅ", "ŋ"),
+    ("ⲇⲁ", ("ð", "a"), "ⲇ", "ð"),
+    ("ⲑⲁ", ("θ", "a"), "ⲑ", "θ"),
+    ("ⲥⲑ", ("s", "t"), "ⲑ", "t"),
+    ("ⲭⲁ", ("x", "a"), "ⲭ", "x"),
+    ("ⲭⲉ", ("ʃ", "e"), "ⲭ", "ʃ"),
+    ("ⲭⲱ", ("k", "o"), "ⲭ", "k"),
+    ("ϫⲉ", ("dʒ", "e"), "ϫ", "dʒ"),
+    ("ϫⲱ", ("g", "o"), "ϫ", "g"),
+    ("ϭⲁ", ("tʃ", "a"), "ϭ", "tʃ"),
+    ("ϭⲟⲓⲥ", ("ʃ", "o", "j", "s"), "ϭ", "ʃ"),
+]
+
+
+def test_outcome_table_is_the_agreed_twenty_two():
+    assert [(letter, sound) for _, _, letter, sound in OUTCOME_WORDS] == list(OUTCOMES)
+
+
+@pytest.mark.parametrize(("word", "word_sounds", "letter", "sound"), OUTCOME_WORDS)
+def test_each_outcome_is_covered_by_its_word(word, word_sounds, letter, sound):
+    # filler words ahead of it have the letter but not the sound, or the sound but not the letter
+    other = "ⲛ" if letter != "ⲛ" else "ⲙ"
+    text, sounds = build([[other], [word]], {other: (sound,), word: word_sounds})
+    result = pick_words([text], [sounds], {}, n=1)
+    assert names(result) in (["ⲛ"], [word])
+    only = pick_words(*([text], [sounds]), {}, n=2)
+    assert word in names(only)
+    assert _covers_by_table(word, word_sounds, letter, sound)
+
+
+def _covers_by_table(word, word_sounds, letter, sound):
+    return (word, letter, sound) in {(w, l, s) for w, _, l, s in OUTCOME_WORDS} and sound in word_sounds
 
 
 WORDS = [CheckWord(w, (w,), (("a",),), "a", False, None) for w in ("ⲁ", "ⲃ", "ⲅ", "ⲇ")]
