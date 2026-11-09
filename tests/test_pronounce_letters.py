@@ -49,6 +49,9 @@ ROWS = [
     (("ⲛ̀", "ⲟⲩ", "ⲟⲛ"), False, "e n / o / w o n", "5 17"),
     (("ⲡⲉⲛ", "ⲟⲩ", "ⲟϩ"), False, "p e n / o / w o h", "5"),
     (("ⲟⲩ", "ⲉⲃⲓ", "ⲟⲛ"), False, "o / e v i / o n", "5"),  # ⲟⲩⲉ at the start: no w
+    (("ⲙⲟⲩ", "ⲓ"), False, "m u / i", "5"),  # before ⲓ it stays u
+    (("Ⲁ", "ⲛⲓ", "ⲟⲩ", "ⲓ̀"), False, "a / n i / u / i", "5"),
+    (("ⲁⲗ", "ⲗⲏ", "ⲗⲟⲩ", "ⲓ", "ⲁ"), False, "a l / l i / l u / i / a", "5"),
     # rule 6
     (("ⲁⲩ",), False, "a v", "6"),
     (("ⲏⲩ",), False, "i v", "6"),

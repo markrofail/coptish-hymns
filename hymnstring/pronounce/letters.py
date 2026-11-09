@@ -88,7 +88,7 @@ def _kjima(c: Ctx) -> tuple[str, ...]:  # rule 13
 
 
 def _ou(c: Ctx) -> tuple[str, bool]:  # rule 5: the sound of ⲟⲩ, and whether a w opens the next syllable
-    if c.i + 2 >= len(c.word) or c.word[c.i + 2] not in VOWELS:
+    if c.i + 2 >= len(c.word) or c.word[c.i + 2] not in VOWELS or c.word[c.i + 2] == "ⲓ":  # before ⲓ it stays u
         return "u", False
     if c.i == 0:  # at the start of the word: a short o, with a w only in ⲟⲩⲟϩ and ⲟⲩⲁⲓ
         return "o", any(c.starts.get(w) == 0 for w in W_WORDS)
