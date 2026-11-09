@@ -1,0 +1,560 @@
+{
+  "about": "50 lines from three tasbeha.org hymns. Each word was split before any code existed, by a subagent reading tasbeha.org's transliteration of how it is sung; no code produced these labels. RULES.md was drafted from the same transliterations, so this checks the code against the rules and the rules against tasbeha.org, not against the cantor.",
+  "lines": [
+    {
+      "hymn": "tenthino",
+      "line": "Ⲧⲉⲛⲑⲏⲛⲟⲩ ⲉ̀ⲡ̀ϣⲱⲓ ⲛⲓϣⲏⲣⲓ ⲛ̀ⲧⲉ ⲡⲓⲟⲩⲱⲓⲛⲓ:",
+      "syllable_count": 15,
+      "words": [
+        {"word": "Ⲧⲉⲛⲑⲏⲛⲟⲩ", "syllables": ["Ⲧⲉⲛ", "ⲑⲏ", "ⲛⲟⲩ"], "greek_from": null},
+        {"word": "ⲉ̀ⲡ̀ϣⲱⲓ", "syllables": ["ⲉ̀", "ⲡ̀", "ϣⲱⲓ"], "greek_from": null},
+        {"word": "ⲛⲓϣⲏⲣⲓ", "syllables": ["ⲛⲓ", "ϣⲏ", "ⲣⲓ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉ", "syllables": ["ⲛ̀", "ⲧⲉ"], "greek_from": null},
+        {"word": "ⲡⲓⲟⲩⲱⲓⲛⲓ", "syllables": ["ⲡⲓ", "ⲟⲩ", "ⲱⲓ", "ⲛⲓ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "ⲛ̀ⲧⲉⲛϩⲱⲥ ⲉ̀Ⲡ̀ϭⲟⲓⲥ ⲛ̀ⲧⲉ ⲛⲓϫⲟⲙ.",
+      "syllable_count": 10,
+      "words": [
+        {"word": "ⲛ̀ⲧⲉⲛϩⲱⲥ", "syllables": ["ⲛ̀", "ⲧⲉⲛ", "ϩⲱⲥ"], "greek_from": null},
+        {"word": "ⲉ̀Ⲡ̀ϭⲟⲓⲥ", "syllables": ["ⲉ̀", "Ⲡ̀", "ϭⲟⲓⲥ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉ", "syllables": ["ⲛ̀", "ⲧⲉ"], "greek_from": null},
+        {"word": "ⲛⲓϫⲟⲙ", "syllables": ["ⲛⲓ", "ϫⲟⲙ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "+ Ϩⲟⲡⲱⲥ ⲛ̀ⲧⲉϥⲉⲣϩ̀ⲙⲟⲧ ⲛⲁⲛ ⲙ̀ⲡ̀ⲥⲱϯ ⲛ̀ⲧⲉ ⲛⲉⲛⲯⲩⲭⲏ.",
+      "syllable_count": 17,
+      "words": [
+        {"word": "Ϩⲟⲡⲱⲥ", "syllables": ["Ϩⲟ", "ⲡⲱⲥ"], "greek_from": 0},
+        {"word": "ⲛ̀ⲧⲉϥⲉⲣϩ̀ⲙⲟⲧ", "syllables": ["ⲛ̀", "ⲧⲉ", "ϥⲉⲣ", "ϩ̀", "ⲙⲟⲧ"], "greek_from": null},
+        {"word": "ⲛⲁⲛ", "syllables": ["ⲛⲁⲛ"], "greek_from": null},
+        {"word": "ⲙ̀ⲡ̀ⲥⲱϯ", "syllables": ["ⲙ̀", "ⲡ̀", "ⲥⲱ", "ϯ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉ", "syllables": ["ⲛ̀", "ⲧⲉ"], "greek_from": null},
+        {"word": "ⲛⲉⲛⲯⲩⲭⲏ", "syllables": ["ⲛⲉⲛ", "ⲯⲩ", "ⲭⲏ"], "greek_from": 1}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "Ϧⲉⲛ ⲡ̀ϫⲓⲛⲑ̀ⲣⲉⲛⲟ̀ϩⲓ ⲉ̀ⲣⲁⲧⲉⲛ ⲙ̀ⲡⲉⲕⲙ̀ⲑⲟ ⲥⲱⲙⲁⲧⲓⲕⲱⲥ.",
+      "syllable_count": 18,
+      "words": [
+        {"word": "Ϧⲉⲛ", "syllables": ["Ϧⲉⲛ"], "greek_from": null},
+        {"word": "ⲡ̀ϫⲓⲛⲑ̀ⲣⲉⲛⲟ̀ϩⲓ", "syllables": ["ⲡ̀", "ϫⲓⲛ", "ⲑ̀", "ⲣⲉ", "ⲛⲟ̀", "ϩⲓ"], "greek_from": null},
+        {"word": "ⲉ̀ⲣⲁⲧⲉⲛ", "syllables": ["ⲉ̀", "ⲣⲁ", "ⲧⲉⲛ"], "greek_from": null},
+        {"word": "ⲙ̀ⲡⲉⲕⲙ̀ⲑⲟ", "syllables": ["ⲙ̀", "ⲡⲉⲕ", "ⲙ̀", "ⲑⲟ"], "greek_from": null},
+        {"word": "ⲥⲱⲙⲁⲧⲓⲕⲱⲥ", "syllables": ["ⲥⲱ", "ⲙⲁ", "ⲧⲓ", "ⲕⲱⲥ"], "greek_from": 0}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "+ Ⲁ̀ⲗⲓⲟⲩⲓ̀ ⲉ̀ⲃⲟⲗ ϩⲓⲧⲉⲛ ⲡⲉⲛⲛⲟⲩⲥ ⲙ̀ⲡⲓϩⲩⲛⲓⲙ ⲛ̀ⲧⲉ ϯⲉⲃϣⲓ.",
+      "syllable_count": 19,
+      "words": [
+        {"word": "Ⲁ̀ⲗⲓⲟⲩⲓ̀", "syllables": ["Ⲁ̀", "ⲗⲓ", "ⲟⲩ", "ⲓ̀"], "greek_from": null},
+        {"word": "ⲉ̀ⲃⲟⲗ", "syllables": ["ⲉ̀", "ⲃⲟⲗ"], "greek_from": null},
+        {"word": "ϩⲓⲧⲉⲛ", "syllables": ["ϩⲓ", "ⲧⲉⲛ"], "greek_from": null},
+        {"word": "ⲡⲉⲛⲛⲟⲩⲥ", "syllables": ["ⲡⲉⲛ", "ⲛⲟⲩⲥ"], "greek_from": 1},
+        {"word": "ⲙ̀ⲡⲓϩⲩⲛⲓⲙ", "syllables": ["ⲙ̀", "ⲡⲓ", "ϩⲩ", "ⲛⲓⲙ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉ", "syllables": ["ⲛ̀", "ⲧⲉ"], "greek_from": null},
+        {"word": "ϯⲉⲃϣⲓ", "syllables": ["ϯ", "ⲉⲃ", "ϣⲓ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "Ⲙⲟⲓ ⲛⲁⲛ Ⲡ̀ϭⲟⲓⲥ ⲛ̀ⲟⲩⲙⲉⲧⲣⲉϥⲉⲣⲛⲩⲙⲫⲓⲛ:",
+      "syllable_count": 11,
+      "words": [
+        {"word": "Ⲙⲟⲓ", "syllables": ["Ⲙⲟⲓ"], "greek_from": null},
+        {"word": "ⲛⲁⲛ", "syllables": ["ⲛⲁⲛ"], "greek_from": null},
+        {"word": "Ⲡ̀ϭⲟⲓⲥ", "syllables": ["Ⲡ̀", "ϭⲟⲓⲥ"], "greek_from": null},
+        {"word": "ⲛ̀ⲟⲩⲙⲉⲧⲣⲉϥⲉⲣⲛⲩⲙⲫⲓⲛ", "syllables": ["ⲛ̀", "ⲟⲩ", "ⲙⲉⲧ", "ⲣⲉ", "ϥⲉⲣ", "ⲛⲩⲙ", "ⲫⲓⲛ"], "greek_from": 5}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "ϩⲟⲡⲱⲥ ⲛ̀ⲧⲉⲛⲕⲁϯ ⲛ̀ⲧⲉⲛⲟ̀ϩⲓ ⲉ̀ⲣⲁⲧⲉⲛ ⲙ̀ⲡⲉⲕⲙ̀ⲑⲟ ⲙ̀ⲫ̀ⲛⲁⲩ ⲛ̀ⲧⲉ ϯⲡ̀ⲣⲟⲥⲉⲩⲭⲏ.",
+      "syllable_count": 27,
+      "words": [
+        {"word": "ϩⲟⲡⲱⲥ", "syllables": ["ϩⲟ", "ⲡⲱⲥ"], "greek_from": 0},
+        {"word": "ⲛ̀ⲧⲉⲛⲕⲁϯ", "syllables": ["ⲛ̀", "ⲧⲉⲛ", "ⲕⲁ", "ϯ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉⲛⲟ̀ϩⲓ", "syllables": ["ⲛ̀", "ⲧⲉ", "ⲛⲟ̀", "ϩⲓ"], "greek_from": null},
+        {"word": "ⲉ̀ⲣⲁⲧⲉⲛ", "syllables": ["ⲉ̀", "ⲣⲁ", "ⲧⲉⲛ"], "greek_from": null},
+        {"word": "ⲙ̀ⲡⲉⲕⲙ̀ⲑⲟ", "syllables": ["ⲙ̀", "ⲡⲉⲕ", "ⲙ̀", "ⲑⲟ"], "greek_from": null},
+        {"word": "ⲙ̀ⲫ̀ⲛⲁⲩ", "syllables": ["ⲙ̀", "ⲫ̀", "ⲛⲁⲩ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉ", "syllables": ["ⲛ̀", "ⲧⲉ"], "greek_from": null},
+        {"word": "ϯⲡ̀ⲣⲟⲥⲉⲩⲭⲏ", "syllables": ["ϯ", "ⲡ̀", "ⲣⲟ", "ⲥⲉⲩ", "ⲭⲏ"], "greek_from": 1}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "+ Ⲟⲩⲟϩ ⲛ̀ⲧⲉⲛⲟⲩⲱⲣⲡ ⲛⲁⲕ ⲉ̀ⲡ̀ϣⲱⲓ ⲛ̀ϯⲇⲟⲝⲟⲗⲟⲅⲓⲁ ⲉ̀ⲧⲉⲣⲡ̀ⲣⲉⲡⲓ:",
+      "syllable_count": 22,
+      "words": [
+        {"word": "Ⲟⲩⲟϩ", "syllables": ["Ⲟⲩ", "ⲟϩ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉⲛⲟⲩⲱⲣⲡ", "syllables": ["ⲛ̀", "ⲧⲉ", "ⲛⲟⲩ", "ⲱⲣⲡ"], "greek_from": null},
+        {"word": "ⲛⲁⲕ", "syllables": ["ⲛⲁⲕ"], "greek_from": null},
+        {"word": "ⲉ̀ⲡ̀ϣⲱⲓ", "syllables": ["ⲉ̀", "ⲡ̀", "ϣⲱⲓ"], "greek_from": null},
+        {"word": "ⲛ̀ϯⲇⲟⲝⲟⲗⲟⲅⲓⲁ", "syllables": ["ⲛ̀", "ϯ", "ⲇⲟ", "ⲝⲟ", "ⲗⲟ", "ⲅⲓ", "ⲁ"], "greek_from": 2},
+        {"word": "ⲉ̀ⲧⲉⲣⲡ̀ⲣⲉⲡⲓ", "syllables": ["ⲉ̀", "ⲧⲉⲣ", "ⲡ̀", "ⲣⲉ", "ⲡⲓ"], "greek_from": 2}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "ⲟⲩⲟϩ ⲛ̀ⲧⲉⲛϣⲁϣⲛⲓ ⲉ̀ⲡ̀ⲭⲱ ⲉ̀ⲃⲟⲗ ⲛ̀ⲧⲉ ⲛⲉⲛⲛⲟⲃⲓ ⲉⲧⲟϣ.",
+      "syllable_count": 18,
+      "words": [
+        {"word": "ⲟⲩⲟϩ", "syllables": ["ⲟⲩ", "ⲟϩ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉⲛϣⲁϣⲛⲓ", "syllables": ["ⲛ̀", "ⲧⲉⲛ", "ϣⲁϣ", "ⲛⲓ"], "greek_from": null},
+        {"word": "ⲉ̀ⲡ̀ⲭⲱ", "syllables": ["ⲉ̀", "ⲡ̀", "ⲭⲱ"], "greek_from": null},
+        {"word": "ⲉ̀ⲃⲟⲗ", "syllables": ["ⲉ̀", "ⲃⲟⲗ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉ", "syllables": ["ⲛ̀", "ⲧⲉ"], "greek_from": null},
+        {"word": "ⲛⲉⲛⲛⲟⲃⲓ", "syllables": ["ⲛⲉⲛ", "ⲛⲟ", "ⲃⲓ"], "greek_from": null},
+        {"word": "ⲉⲧⲟϣ", "syllables": ["ⲉ", "ⲧⲟϣ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "Ⲇⲟⲝⲁ ⲥⲓ Ⲫⲓⲗⲁⲛⲑ̀ⲣⲱⲡⲉ.",
+      "syllable_count": 8,
+      "words": [
+        {"word": "Ⲇⲟⲝⲁ", "syllables": ["Ⲇⲟ", "ⲝⲁ"], "greek_from": 0},
+        {"word": "ⲥⲓ", "syllables": ["ⲥⲓ"], "greek_from": 0},
+        {"word": "Ⲫⲓⲗⲁⲛⲑ̀ⲣⲱⲡⲉ", "syllables": ["Ⲫⲓ", "ⲗⲁⲛ", "ⲑ̀", "ⲣⲱ", "ⲡⲉ"], "greek_from": 0}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "Ϩⲏⲡⲡⲉ ⲇⲉ ⲥ̀ⲙⲟⲩ ⲉ̀Ⲡ̀ϭⲟⲓⲥ ⲛⲓⲉ̀ⲃⲓⲁⲓⲕ ⲛ̀ⲧⲉ Ⲡ̀ϭⲟⲓⲥ.",
+      "syllable_count": 16,
+      "words": [
+        {"word": "Ϩⲏⲡⲡⲉ", "syllables": ["Ϩⲏⲡ", "ⲡⲉ"], "greek_from": null},
+        {"word": "ⲇⲉ", "syllables": ["ⲇⲉ"], "greek_from": 0},
+        {"word": "ⲥ̀ⲙⲟⲩ", "syllables": ["ⲥ̀", "ⲙⲟⲩ"], "greek_from": null},
+        {"word": "ⲉ̀Ⲡ̀ϭⲟⲓⲥ", "syllables": ["ⲉ̀", "Ⲡ̀", "ϭⲟⲓⲥ"], "greek_from": null},
+        {"word": "ⲛⲓⲉ̀ⲃⲓⲁⲓⲕ", "syllables": ["ⲛⲓ", "ⲉ̀", "ⲃⲓ", "ⲁⲓⲕ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉ", "syllables": ["ⲛ̀", "ⲧⲉ"], "greek_from": null},
+        {"word": "Ⲡ̀ϭⲟⲓⲥ", "syllables": ["Ⲡ̀", "ϭⲟⲓⲥ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "+ Ⲛⲏⲉⲧⲟ̀ϩⲓ ⲉ̀ⲣⲁⲧⲟⲩ ϧⲉⲛ ⲡ̀ⲏⲓ ⲙ̀Ⲡ̀ϭⲟⲓⲥ:",
+      "syllable_count": 13,
+      "words": [
+        {"word": "Ⲛⲏⲉⲧⲟ̀ϩⲓ", "syllables": ["Ⲛⲏ", "ⲉ", "ⲧⲟ̀", "ϩⲓ"], "greek_from": null},
+        {"word": "ⲉ̀ⲣⲁⲧⲟⲩ", "syllables": ["ⲉ̀", "ⲣⲁ", "ⲧⲟⲩ"], "greek_from": null},
+        {"word": "ϧⲉⲛ", "syllables": ["ϧⲉⲛ"], "greek_from": null},
+        {"word": "ⲡ̀ⲏⲓ", "syllables": ["ⲡ̀", "ⲏⲓ"], "greek_from": null},
+        {"word": "ⲙ̀Ⲡ̀ϭⲟⲓⲥ", "syllables": ["ⲙ̀", "Ⲡ̀", "ϭⲟⲓⲥ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "ϧⲉⲛ ⲛⲓⲁⲩⲗⲏⲟⲩ ⲛ̀ⲧⲉ ⲡ̀ⲏⲓ ⲙ̀Ⲡⲉⲛⲛⲟⲩϯ.",
+      "syllable_count": 13,
+      "words": [
+        {"word": "ϧⲉⲛ", "syllables": ["ϧⲉⲛ"], "greek_from": null},
+        {"word": "ⲛⲓⲁⲩⲗⲏⲟⲩ", "syllables": ["ⲛⲓ", "ⲁⲩ", "ⲗⲏ", "ⲟⲩ"], "greek_from": 1},
+        {"word": "ⲛ̀ⲧⲉ", "syllables": ["ⲛ̀", "ⲧⲉ"], "greek_from": null},
+        {"word": "ⲡ̀ⲏⲓ", "syllables": ["ⲡ̀", "ⲏⲓ"], "greek_from": null},
+        {"word": "ⲙ̀Ⲡⲉⲛⲛⲟⲩϯ", "syllables": ["ⲙ̀", "Ⲡⲉⲛ", "ⲛⲟⲩ", "ϯ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "Ⲛ̀ϩ̀ⲣⲏⲓ ϧⲉⲛ ⲛⲓⲉ̀ϫⲱⲣϩ ϥⲁⲓ ⲛ̀ⲛⲉⲧⲉⲛϫⲓϫ ⲉ̀ⲡ̀ϣⲱⲓ ⲛⲏⲉⲑⲟⲩⲁⲃ ⲥ̀ⲙⲟⲩ ⲉ̀Ⲡ̀ϭⲟⲓⲥ.",
+      "syllable_count": 24,
+      "words": [
+        {"word": "Ⲛ̀ϩ̀ⲣⲏⲓ", "syllables": ["Ⲛ̀", "ϩ̀", "ⲣⲏⲓ"], "greek_from": null},
+        {"word": "ϧⲉⲛ", "syllables": ["ϧⲉⲛ"], "greek_from": null},
+        {"word": "ⲛⲓⲉ̀ϫⲱⲣϩ", "syllables": ["ⲛⲓ", "ⲉ̀", "ϫⲱⲣϩ"], "greek_from": null},
+        {"word": "ϥⲁⲓ", "syllables": ["ϥⲁⲓ"], "greek_from": null},
+        {"word": "ⲛ̀ⲛⲉⲧⲉⲛϫⲓϫ", "syllables": ["ⲛ̀", "ⲛⲉ", "ⲧⲉⲛ", "ϫⲓϫ"], "greek_from": null},
+        {"word": "ⲉ̀ⲡ̀ϣⲱⲓ", "syllables": ["ⲉ̀", "ⲡ̀", "ϣⲱⲓ"], "greek_from": null},
+        {"word": "ⲛⲏⲉⲑⲟⲩⲁⲃ", "syllables": ["ⲛⲏ", "ⲉ", "ⲑⲟⲩ", "ⲁⲃ"], "greek_from": null},
+        {"word": "ⲥ̀ⲙⲟⲩ", "syllables": ["ⲥ̀", "ⲙⲟⲩ"], "greek_from": null},
+        {"word": "ⲉ̀Ⲡ̀ϭⲟⲓⲥ", "syllables": ["ⲉ̀", "Ⲡ̀", "ϭⲟⲓⲥ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "+ Ⲡ̀ϭⲟⲓⲥ ⲉϥⲉ̀ⲥ̀ⲙⲟⲩ ⲉ̀ⲣⲟⲕ ⲉ̀ⲃⲟⲗ ϧⲉⲛ Ⲥⲓⲱⲛ:",
+      "syllable_count": 13,
+      "words": [
+        {"word": "Ⲡ̀ϭⲟⲓⲥ", "syllables": ["Ⲡ̀", "ϭⲟⲓⲥ"], "greek_from": null},
+        {"word": "ⲉϥⲉ̀ⲥ̀ⲙⲟⲩ", "syllables": ["ⲉ", "ϥⲉ̀", "ⲥ̀", "ⲙⲟⲩ"], "greek_from": null},
+        {"word": "ⲉ̀ⲣⲟⲕ", "syllables": ["ⲉ̀", "ⲣⲟⲕ"], "greek_from": null},
+        {"word": "ⲉ̀ⲃⲟⲗ", "syllables": ["ⲉ̀", "ⲃⲟⲗ"], "greek_from": null},
+        {"word": "ϧⲉⲛ", "syllables": ["ϧⲉⲛ"], "greek_from": null},
+        {"word": "Ⲥⲓⲱⲛ", "syllables": ["Ⲥⲓ", "ⲱⲛ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "ⲫⲏⲉ̀ⲧⲁϥⲑⲁⲙⲓⲟ ⲛ̀ⲧ̀ⲫⲉ ⲛⲉⲙ ⲡ̀ⲕⲁϩⲓ.",
+      "syllable_count": 13,
+      "words": [
+        {"word": "ⲫⲏⲉ̀ⲧⲁϥⲑⲁⲙⲓⲟ", "syllables": ["ⲫⲏ", "ⲉ̀", "ⲧⲁϥ", "ⲑⲁ", "ⲙⲓ", "ⲟ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧ̀ⲫⲉ", "syllables": ["ⲛ̀", "ⲧ̀", "ⲫⲉ"], "greek_from": null},
+        {"word": "ⲛⲉⲙ", "syllables": ["ⲛⲉⲙ"], "greek_from": null},
+        {"word": "ⲡ̀ⲕⲁϩⲓ", "syllables": ["ⲡ̀", "ⲕⲁ", "ϩⲓ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "Ⲙⲁⲣⲉ ⲡⲁϯϩⲟ ϧⲱⲛⲧ ⲙ̀ⲡⲉⲕⲙ̀ⲑⲟ Ⲡ̀ϭⲟⲓⲥ:",
+      "syllable_count": 12,
+      "words": [
+        {"word": "Ⲙⲁⲣⲉ", "syllables": ["Ⲙⲁ", "ⲣⲉ"], "greek_from": null},
+        {"word": "ⲡⲁϯϩⲟ", "syllables": ["ⲡⲁ", "ϯ", "ϩⲟ"], "greek_from": null},
+        {"word": "ϧⲱⲛⲧ", "syllables": ["ϧⲱⲛⲧ"], "greek_from": null},
+        {"word": "ⲙ̀ⲡⲉⲕⲙ̀ⲑⲟ", "syllables": ["ⲙ̀", "ⲡⲉⲕ", "ⲙ̀", "ⲑⲟ"], "greek_from": null},
+        {"word": "Ⲡ̀ϭⲟⲓⲥ", "syllables": ["Ⲡ̀", "ϭⲟⲓⲥ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "ⲙⲁⲕⲁϯ ⲛⲏⲓ ⲕⲁⲧⲁ ⲡⲉⲕⲥⲁϫⲓ.",
+      "syllable_count": 9,
+      "words": [
+        {"word": "ⲙⲁⲕⲁϯ", "syllables": ["ⲙⲁ", "ⲕⲁ", "ϯ"], "greek_from": null},
+        {"word": "ⲛⲏⲓ", "syllables": ["ⲛⲏⲓ"], "greek_from": null},
+        {"word": "ⲕⲁⲧⲁ", "syllables": ["ⲕⲁ", "ⲧⲁ"], "greek_from": 0},
+        {"word": "ⲡⲉⲕⲥⲁϫⲓ", "syllables": ["ⲡⲉⲕ", "ⲥⲁ", "ϫⲓ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "tenthino",
+      "line": "+ Ⲉϥⲉ̀ⲓ̀ ⲉ̀ϧⲟⲩⲛ ⲙ̀ⲡⲉⲕⲙ̀ⲑⲟ ⲛ̀ϫⲉ ⲡⲁⲁⲝⲓⲱⲙⲁ:",
+      "syllable_count": 16,
+      "words": [
+        {"word": "Ⲉϥⲉ̀ⲓ̀", "syllables": ["Ⲉ", "ϥⲉ̀", "ⲓ̀"], "greek_from": null},
+        {"word": "ⲉ̀ϧⲟⲩⲛ", "syllables": ["ⲉ̀", "ϧⲟⲩⲛ"], "greek_from": null},
+        {"word": "ⲙ̀ⲡⲉⲕⲙ̀ⲑⲟ", "syllables": ["ⲙ̀", "ⲡⲉⲕ", "ⲙ̀", "ⲑⲟ"], "greek_from": null},
+        {"word": "ⲛ̀ϫⲉ", "syllables": ["ⲛ̀", "ϫⲉ"], "greek_from": null},
+        {"word": "ⲡⲁⲁⲝⲓⲱⲙⲁ", "syllables": ["ⲡⲁ", "ⲁ", "ⲝⲓ", "ⲱ", "ⲙⲁ"], "greek_from": 1}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "Ϧⲉⲛ Ⲡⲭ̅ⲥ̅ Ⲓⲏ̅ⲥ̅ ⲡⲉⲛⲟ̅ⲥ̅.",
+      "syllable_count": 10,
+      "words": [
+        {"word": "Ϧⲉⲛ", "syllables": ["Ϧⲉⲛ"], "greek_from": null},
+        {"word": "Ⲡⲭ̅ⲥ̅", "syllables": ["Ⲡⲓ", "ⲭ̀", "ⲣⲓⲥ", "ⲧⲟⲥ"], "greek_from": 1},
+        {"word": "Ⲓⲏ̅ⲥ̅", "syllables": ["Ⲓ", "ⲏ", "ⲥⲟⲩⲥ"], "greek_from": null},
+        {"word": "ⲡⲉⲛⲟ̅ⲥ̅", "syllables": ["ⲡⲉⲛ", "ϭⲟⲓⲥ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "Ⲁⲙⲏⲛ ⲁ̅ⲗ̅.",
+      "syllable_count": 7,
+      "words": [
+        {"word": "Ⲁⲙⲏⲛ", "syllables": ["Ⲁ", "ⲙⲏⲛ"], "greek_from": 0},
+        {"word": "ⲁ̅ⲗ̅", "syllables": ["ⲁⲗ", "ⲗⲏ", "ⲗⲟⲩ", "ⲓ", "ⲁ"], "greek_from": 0}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "Ⲭⲉⲣⲉ ⲛⲉ ⲧⲉⲛϯϩⲟ ⲉ̀ⲣⲟ:",
+      "syllable_count": 8,
+      "words": [
+        {"word": "Ⲭⲉⲣⲉ", "syllables": ["Ⲭⲉ", "ⲣⲉ"], "greek_from": 0},
+        {"word": "ⲛⲉ", "syllables": ["ⲛⲉ"], "greek_from": null},
+        {"word": "ⲧⲉⲛϯϩⲟ", "syllables": ["ⲧⲉⲛ", "ϯ", "ϩⲟ"], "greek_from": null},
+        {"word": "ⲉ̀ⲣⲟ", "syllables": ["ⲉ̀", "ⲣⲟ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "ⲱ̀ ⲑⲏⲉ̅ⲑ̅ⲩ̅ ⲉⲑⲙⲉϩ ⲛ̀ⲱ̀ⲟⲩ:",
+      "syllable_count": 10,
+      "words": [
+        {"word": "ⲱ̀", "syllables": ["ⲱ̀"], "greek_from": 0},
+        {"word": "ⲑⲏⲉ̅ⲑ̅ⲩ̅", "syllables": ["ⲑⲏ", "ⲉ", "ⲑⲟⲩ", "ⲁⲃ"], "greek_from": null},
+        {"word": "ⲉⲑⲙⲉϩ", "syllables": ["ⲉⲑ", "ⲙⲉϩ"], "greek_from": null},
+        {"word": "ⲛ̀ⲱ̀ⲟⲩ", "syllables": ["ⲛ̀", "ⲱ̀", "ⲟⲩ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "ⲉ̀ⲧⲟⲓ ⲙ̀Ⲡⲁⲣⲑⲉⲛⲟⲥ ⲛ̀ⲥⲏⲟⲩ ⲛⲓⲃⲉⲛ:",
+      "syllable_count": 11,
+      "words": [
+        {"word": "ⲉ̀ⲧⲟⲓ", "syllables": ["ⲉ̀", "ⲧⲟⲓ"], "greek_from": null},
+        {"word": "ⲙ̀Ⲡⲁⲣⲑⲉⲛⲟⲥ", "syllables": ["ⲙ̀", "Ⲡⲁⲣ", "ⲑⲉ", "ⲛⲟⲥ"], "greek_from": 1},
+        {"word": "ⲛ̀ⲥⲏⲟⲩ", "syllables": ["ⲛ̀", "ⲥⲏ", "ⲟⲩ"], "greek_from": null},
+        {"word": "ⲛⲓⲃⲉⲛ", "syllables": ["ⲛⲓ", "ⲃⲉⲛ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "ϯⲙⲁⲥⲛⲟⲩϯ ⲑ̀ⲙⲁⲩ ⲙ̀Ⲡⲭ̅ⲥ̅.",
+      "syllable_count": 11,
+      "words": [
+        {"word": "ϯⲙⲁⲥⲛⲟⲩϯ", "syllables": ["ϯ", "ⲙⲁⲥ", "ⲛⲟⲩ", "ϯ"], "greek_from": null},
+        {"word": "ⲑ̀ⲙⲁⲩ", "syllables": ["ⲑ̀", "ⲙⲁⲩ"], "greek_from": null},
+        {"word": "ⲙ̀Ⲡⲭ̅ⲥ̅", "syllables": ["ⲙ̀", "Ⲡⲓ", "ⲭ̀", "ⲣⲓⲥ", "ⲧⲟⲥ"], "greek_from": 2}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "+ Ⲁⲛⲓⲟⲩⲓ̀ ⲛ̀ⲧⲉⲡ̀ⲣⲟⲥⲉ̀ⲩⲭⲏ:",
+      "syllable_count": 10,
+      "words": [
+        {"word": "Ⲁⲛⲓⲟⲩⲓ̀", "syllables": ["Ⲁ", "ⲛⲓ", "ⲟⲩ", "ⲓ̀"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉⲡ̀ⲣⲟⲥⲉ̀ⲩⲭⲏ", "syllables": ["ⲛ̀", "ⲧⲉ", "ⲡ̀", "ⲣⲟ", "ⲥⲉ̀ⲩ", "ⲭⲏ"], "greek_from": 2}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "ⲉ̀ⲡ̀ϣⲱⲓ ϩⲁ ⲡⲉϣⲏⲣⲓ ⲙ̀ⲙⲉⲛⲣⲓⲧ:",
+      "syllable_count": 10,
+      "words": [
+        {"word": "ⲉ̀ⲡ̀ϣⲱⲓ", "syllables": ["ⲉ̀", "ⲡ̀", "ϣⲱⲓ"], "greek_from": null},
+        {"word": "ϩⲁ", "syllables": ["ϩⲁ"], "greek_from": null},
+        {"word": "ⲡⲉϣⲏⲣⲓ", "syllables": ["ⲡⲉ", "ϣⲏ", "ⲣⲓ"], "greek_from": null},
+        {"word": "ⲙ̀ⲙⲉⲛⲣⲓⲧ", "syllables": ["ⲙ̀", "ⲙⲉⲛ", "ⲣⲓⲧ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "ⲛ̀ⲧⲉϥⲭⲁ ⲛⲉⲛⲛⲟⲃⲓ ⲛⲁⲛ ⲉ̀ⲃⲟⲗ.",
+      "syllable_count": 9,
+      "words": [
+        {"word": "ⲛ̀ⲧⲉϥⲭⲁ", "syllables": ["ⲛ̀", "ⲧⲉϥ", "ⲭⲁ"], "greek_from": null},
+        {"word": "ⲛⲉⲛⲛⲟⲃⲓ", "syllables": ["ⲛⲉⲛ", "ⲛⲟ", "ⲃⲓ"], "greek_from": null},
+        {"word": "ⲛⲁⲛ", "syllables": ["ⲛⲁⲛ"], "greek_from": null},
+        {"word": "ⲉ̀ⲃⲟⲗ", "syllables": ["ⲉ̀", "ⲃⲟⲗ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "Ⲭⲉⲣⲉ ⲑⲏⲉ̀ⲧⲁⲥⲙⲓⲥⲓ ⲛⲁⲛ:",
+      "syllable_count": 8,
+      "words": [
+        {"word": "Ⲭⲉⲣⲉ", "syllables": ["Ⲭⲉ", "ⲣⲉ"], "greek_from": 0},
+        {"word": "ⲑⲏⲉ̀ⲧⲁⲥⲙⲓⲥⲓ", "syllables": ["ⲑⲏ", "ⲉ̀", "ⲧⲁⲥ", "ⲙⲓ", "ⲥⲓ"], "greek_from": null},
+        {"word": "ⲛⲁⲛ", "syllables": ["ⲛⲁⲛ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "ⲙ̀ⲡⲓⲞⲩⲱⲓⲛⲓ ⲛ̀ⲧⲁⲫ̀ⲙⲏⲓ:",
+      "syllable_count": 9,
+      "words": [
+        {"word": "ⲙ̀ⲡⲓⲞⲩⲱⲓⲛⲓ", "syllables": ["ⲙ̀", "ⲡⲓ", "Ⲟⲩ", "ⲱⲓ", "ⲛⲓ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲁⲫ̀ⲙⲏⲓ", "syllables": ["ⲛ̀", "ⲧⲁ", "ⲫ̀", "ⲙⲏⲓ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "Ⲡⲭ̅ⲥ̅ ⲡⲉⲛⲚⲟⲩϯ:",
+      "syllable_count": 7,
+      "words": [
+        {"word": "Ⲡⲭ̅ⲥ̅", "syllables": ["Ⲡⲓ", "ⲭ̀", "ⲣⲓⲥ", "ⲧⲟⲥ"], "greek_from": 1},
+        {"word": "ⲡⲉⲛⲚⲟⲩϯ", "syllables": ["ⲡⲉⲛ", "Ⲛⲟⲩ", "ϯ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "ϯⲠⲁⲣⲑⲉⲛⲟⲥ ⲉ̅ⲑ̅ⲩ̅.",
+      "syllable_count": 7,
+      "words": [
+        {"word": "ϯⲠⲁⲣⲑⲉⲛⲟⲥ", "syllables": ["ϯ", "Ⲡⲁⲣ", "ⲑⲉ", "ⲛⲟⲥ"], "greek_from": 1},
+        {"word": "ⲉ̅ⲑ̅ⲩ̅", "syllables": ["ⲉ", "ⲑⲟⲩ", "ⲁⲃ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "+ Ⲙⲁϯϩⲟ ⲙ̀Ⲡⲟ̅ⲥ̅ ⲉ̀ϩ̀ⲣⲏⲓ ⲉ̀ϫⲱⲛ:",
+      "syllable_count": 11,
+      "words": [
+        {"word": "Ⲙⲁϯϩⲟ", "syllables": ["Ⲙⲁ", "ϯ", "ϩⲟ"], "greek_from": null},
+        {"word": "ⲙ̀Ⲡⲟ̅ⲥ̅", "syllables": ["ⲙ̀", "Ⲡ̀", "ϭⲟⲓⲥ"], "greek_from": null},
+        {"word": "ⲉ̀ϩ̀ⲣⲏⲓ", "syllables": ["ⲉ̀", "ϩ̀", "ⲣⲏⲓ"], "greek_from": null},
+        {"word": "ⲉ̀ϫⲱⲛ", "syllables": ["ⲉ̀", "ϫⲱⲛ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "ⲛ̀ⲧⲉϥⲉ̀ⲣ ⲟⲩⲛⲁⲓ ⲛⲉⲙ ⲛⲉⲛⲯⲩⲭⲏ:",
+      "syllable_count": 9,
+      "words": [
+        {"word": "ⲛ̀ⲧⲉϥⲉ̀ⲣ", "syllables": ["ⲛ̀", "ⲧⲉ", "ϥⲉ̀ⲣ"], "greek_from": null},
+        {"word": "ⲟⲩⲛⲁⲓ", "syllables": ["ⲟⲩ", "ⲛⲁⲓ"], "greek_from": null},
+        {"word": "ⲛⲉⲙ", "syllables": ["ⲛⲉⲙ"], "greek_from": null},
+        {"word": "ⲛⲉⲛⲯⲩⲭⲏ", "syllables": ["ⲛⲉⲛ", "ⲯⲩ", "ⲭⲏ"], "greek_from": 1}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "ϮⲠⲁⲣⲑⲉⲛⲟⲥ Ⲙⲁⲣⲓⲁⲙ:",
+      "syllable_count": 7,
+      "words": [
+        {"word": "ϮⲠⲁⲣⲑⲉⲛⲟⲥ", "syllables": ["Ϯ", "Ⲡⲁⲣ", "ⲑⲉ", "ⲛⲟⲥ"], "greek_from": 1},
+        {"word": "Ⲙⲁⲣⲓⲁⲙ", "syllables": ["Ⲙⲁ", "ⲣⲓ", "ⲁⲙ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-introduction",
+      "line": "ϯⲑⲉⲟⲧⲟⲕⲟⲥ ⲉ̅ⲑ̅ⲩ̅:",
+      "syllable_count": 8,
+      "words": [
+        {"word": "ϯⲑⲉⲟⲧⲟⲕⲟⲥ", "syllables": ["ϯ", "ⲑⲉ", "ⲟ", "ⲧⲟ", "ⲕⲟⲥ"], "greek_from": 1},
+        {"word": "ⲉ̅ⲑ̅ⲩ̅", "syllables": ["ⲉ", "ⲑⲟⲩ", "ⲁⲃ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "Ϣⲱⲡⲓ ⲛ̀ⲑⲟ ⲉ̀ⲣⲉ ⲥⲟⲙⲥ ⲉ̀ϫⲱⲛ:",
+      "syllable_count": 9,
+      "words": [
+        {"word": "Ϣⲱⲡⲓ", "syllables": ["Ϣⲱ", "ⲡⲓ"], "greek_from": null},
+        {"word": "ⲛ̀ⲑⲟ", "syllables": ["ⲛ̀", "ⲑⲟ"], "greek_from": null},
+        {"word": "ⲉ̀ⲣⲉ", "syllables": ["ⲉ̀", "ⲣⲉ"], "greek_from": null},
+        {"word": "ⲥⲟⲙⲥ", "syllables": ["ⲥⲟⲙⲥ"], "greek_from": null},
+        {"word": "ⲉ̀ϫⲱⲛ", "syllables": ["ⲉ̀", "ϫⲱⲛ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "ϧⲉⲛ ⲛⲓⲙⲁ ⲉⲧϭⲟⲥⲓ ⲉ̀ⲧⲉⲣⲉⲭⲏ ⲛ̀ϧⲏⲧⲟⲩ:",
+      "syllable_count": 13,
+      "words": [
+        {"word": "ϧⲉⲛ", "syllables": ["ϧⲉⲛ"], "greek_from": null},
+        {"word": "ⲛⲓⲙⲁ", "syllables": ["ⲛⲓ", "ⲙⲁ"], "greek_from": null},
+        {"word": "ⲉⲧϭⲟⲥⲓ", "syllables": ["ⲉⲧ", "ϭⲟ", "ⲥⲓ"], "greek_from": null},
+        {"word": "ⲉ̀ⲧⲉⲣⲉⲭⲏ", "syllables": ["ⲉ̀", "ⲧⲉ", "ⲣⲉ", "ⲭⲏ"], "greek_from": null},
+        {"word": "ⲛ̀ϧⲏⲧⲟⲩ", "syllables": ["ⲛ̀", "ϧⲏ", "ⲧⲟⲩ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "ⲱ̀ ⲧⲉⲛⲟ̅ⲥ̅ ⲛ̀ⲛⲏⲃ ⲧⲏⲣⲉⲛ ϯⲑⲉⲟ̀ⲧⲟⲕⲟⲥ:",
+      "syllable_count": 12,
+      "words": [
+        {"word": "ⲱ̀", "syllables": ["ⲱ̀"], "greek_from": 0},
+        {"word": "ⲧⲉⲛⲟ̅ⲥ̅", "syllables": ["ⲧⲉⲛ", "ϭⲟⲓⲥ"], "greek_from": null},
+        {"word": "ⲛ̀ⲛⲏⲃ", "syllables": ["ⲛ̀", "ⲛⲏⲃ"], "greek_from": null},
+        {"word": "ⲧⲏⲣⲉⲛ", "syllables": ["ⲧⲏ", "ⲣⲉⲛ"], "greek_from": null},
+        {"word": "ϯⲑⲉⲟ̀ⲧⲟⲕⲟⲥ", "syllables": ["ϯ", "ⲑⲉ", "ⲟ̀", "ⲧⲟ", "ⲕⲟⲥ"], "greek_from": 1}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "+ Ⲙⲁϯϩⲟ ⲙ̀ⲫⲏⲉ̀ⲧⲁⲣⲉⲙⲁⲥϥ:",
+      "syllable_count": 9,
+      "words": [
+        {"word": "Ⲙⲁϯϩⲟ", "syllables": ["Ⲙⲁ", "ϯ", "ϩⲟ"], "greek_from": null},
+        {"word": "ⲙ̀ⲫⲏⲉ̀ⲧⲁⲣⲉⲙⲁⲥϥ", "syllables": ["ⲙ̀", "ⲫⲏ", "ⲉ̀", "ⲧⲁ", "ⲣⲉ", "ⲙⲁⲥϥ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "ⲡⲉⲛⲤⲱⲧⲏⲣ ⲛ̀ⲁ̀ⲅⲁⲑⲟⲥ:",
+      "syllable_count": 7,
+      "words": [
+        {"word": "ⲡⲉⲛⲤⲱⲧⲏⲣ", "syllables": ["ⲡⲉⲛ", "Ⲥⲱ", "ⲧⲏⲣ"], "greek_from": 1},
+        {"word": "ⲛ̀ⲁ̀ⲅⲁⲑⲟⲥ", "syllables": ["ⲛ̀", "ⲁ̀", "ⲅⲁ", "ⲑⲟⲥ"], "greek_from": 1}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "ⲛ̀ⲧⲉϥⲱ̀ⲗⲓ ⲛ̀ⲛⲁⲓϧⲓⲥⲓ ⲉ̀ⲃⲟⲗϩⲁⲣⲟⲛ:",
+      "syllable_count": 12,
+      "words": [
+        {"word": "ⲛ̀ⲧⲉϥⲱ̀ⲗⲓ", "syllables": ["ⲛ̀", "ⲧⲉ", "ϥⲱ̀", "ⲗⲓ"], "greek_from": null},
+        {"word": "ⲛ̀ⲛⲁⲓϧⲓⲥⲓ", "syllables": ["ⲛ̀", "ⲛⲁⲓ", "ϧⲓ", "ⲥⲓ"], "greek_from": null},
+        {"word": "ⲉ̀ⲃⲟⲗϩⲁⲣⲟⲛ", "syllables": ["ⲉ̀", "ⲃⲟⲗ", "ϩⲁ", "ⲣⲟⲛ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "ⲛ̀ⲧⲉϥⲥⲉⲙⲛⲓ ⲛⲁⲛ ⲛ̀ⲧⲉϥϩⲓⲣⲏⲛⲏ.",
+      "syllable_count": 10,
+      "words": [
+        {"word": "ⲛ̀ⲧⲉϥⲥⲉⲙⲛⲓ", "syllables": ["ⲛ̀", "ⲧⲉϥ", "ⲥⲉⲙ", "ⲛⲓ"], "greek_from": null},
+        {"word": "ⲛⲁⲛ", "syllables": ["ⲛⲁⲛ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉϥϩⲓⲣⲏⲛⲏ", "syllables": ["ⲛ̀", "ⲧⲉϥ", "ϩⲓ", "ⲣⲏ", "ⲛⲏ"], "greek_from": 2}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "Ⲭⲉⲣⲉ ⲛⲉ ⲱ̀ ϯⲠⲁⲣⲑⲉⲛⲟⲥ:",
+      "syllable_count": 8,
+      "words": [
+        {"word": "Ⲭⲉⲣⲉ", "syllables": ["Ⲭⲉ", "ⲣⲉ"], "greek_from": 0},
+        {"word": "ⲛⲉ", "syllables": ["ⲛⲉ"], "greek_from": null},
+        {"word": "ⲱ̀", "syllables": ["ⲱ̀"], "greek_from": 0},
+        {"word": "ϯⲠⲁⲣⲑⲉⲛⲟⲥ", "syllables": ["ϯ", "Ⲡⲁⲣ", "ⲑⲉ", "ⲛⲟⲥ"], "greek_from": 1}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "ϯⲟⲩⲣⲱ ⲙ̀ⲙⲏⲓ ⲛ̀ⲁ̀ⲗⲏⲑⲓⲛⲏ:",
+      "syllable_count": 10,
+      "words": [
+        {"word": "ϯⲟⲩⲣⲱ", "syllables": ["ϯ", "ⲟⲩ", "ⲣⲱ"], "greek_from": null},
+        {"word": "ⲙ̀ⲙⲏⲓ", "syllables": ["ⲙ̀", "ⲙⲏⲓ"], "greek_from": null},
+        {"word": "ⲛ̀ⲁ̀ⲗⲏⲑⲓⲛⲏ", "syllables": ["ⲛ̀", "ⲁ̀", "ⲗⲏ", "ⲑⲓ", "ⲛⲏ"], "greek_from": 1}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "ⲭⲉⲣⲉ ⲡ̀ϣⲟⲩϣⲟⲩ ⲛ̀ⲧⲉ ⲡⲉⲛⲅⲉⲛⲟⲥ:",
+      "syllable_count": 10,
+      "words": [
+        {"word": "ⲭⲉⲣⲉ", "syllables": ["ⲭⲉ", "ⲣⲉ"], "greek_from": 0},
+        {"word": "ⲡ̀ϣⲟⲩϣⲟⲩ", "syllables": ["ⲡ̀", "ϣⲟⲩ", "ϣⲟⲩ"], "greek_from": null},
+        {"word": "ⲛ̀ⲧⲉ", "syllables": ["ⲛ̀", "ⲧⲉ"], "greek_from": null},
+        {"word": "ⲡⲉⲛⲅⲉⲛⲟⲥ", "syllables": ["ⲡⲉⲛ", "ⲅⲉ", "ⲛⲟⲥ"], "greek_from": 1}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "ⲁ̀ⲣⲉϫ̀ⲫⲟ ⲛⲁⲛ ⲛ̀Ⲉⲙⲙⲁⲛⲟⲩⲏⲗ.",
+      "syllable_count": 10,
+      "words": [
+        {"word": "ⲁ̀ⲣⲉϫ̀ⲫⲟ", "syllables": ["ⲁ̀", "ⲣⲉ", "ϫ̀", "ⲫⲟ"], "greek_from": null},
+        {"word": "ⲛⲁⲛ", "syllables": ["ⲛⲁⲛ"], "greek_from": null},
+        {"word": "ⲛ̀Ⲉⲙⲙⲁⲛⲟⲩⲏⲗ", "syllables": ["ⲛ̀", "Ⲉⲙ", "ⲙⲁ", "ⲛⲟⲩ", "ⲏⲗ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "+ Ⲧⲉⲛϯϩⲟ ⲁ̀ⲣⲉⲡⲉⲛⲙⲉⲩⲓ̀:",
+      "syllable_count": 8,
+      "words": [
+        {"word": "Ⲧⲉⲛϯϩⲟ", "syllables": ["Ⲧⲉⲛ", "ϯ", "ϩⲟ"], "greek_from": null},
+        {"word": "ⲁ̀ⲣⲉⲡⲉⲛⲙⲉⲩⲓ̀", "syllables": ["ⲁ̀", "ⲣⲉ", "ⲡⲉⲛ", "ⲙⲉ", "ⲩⲓ̀"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "ⲱ̀ ϯⲡ̀ⲣⲟⲥⲧⲁⲧⲏⲥ ⲉ̀ⲧⲉⲛϩⲟⲧ:",
+      "syllable_count": 9,
+      "words": [
+        {"word": "ⲱ̀", "syllables": ["ⲱ̀"], "greek_from": 0},
+        {"word": "ϯⲡ̀ⲣⲟⲥⲧⲁⲧⲏⲥ", "syllables": ["ϯ", "ⲡ̀", "ⲣⲟⲥ", "ⲧⲁ", "ⲧⲏⲥ"], "greek_from": 1},
+        {"word": "ⲉ̀ⲧⲉⲛϩⲟⲧ", "syllables": ["ⲉ̀", "ⲧⲉⲛ", "ϩⲟⲧ"], "greek_from": null}
+      ]
+    },
+    {
+      "hymn": "doxologies-conclusion",
+      "line": "ⲛⲁϩⲣⲉⲛ ⲡⲉⲛⲟ̅ⲥ̅ Ⲓⲏ̅ⲥ̅ Ⲡⲭ̅ⲥ̅:",
+      "syllable_count": 11,
+      "words": [
+        {"word": "ⲛⲁϩⲣⲉⲛ", "syllables": ["ⲛⲁϩ", "ⲣⲉⲛ"], "greek_from": null},
+        {"word": "ⲡⲉⲛⲟ̅ⲥ̅", "syllables": ["ⲡⲉⲛ", "ϭⲟⲓⲥ"], "greek_from": null},
+        {"word": "Ⲓⲏ̅ⲥ̅", "syllables": ["Ⲓ", "ⲏ", "ⲥⲟⲩⲥ"], "greek_from": null},
+        {"word": "Ⲡⲭ̅ⲥ̅", "syllables": ["Ⲡⲓ", "ⲭ̀", "ⲣⲓⲥ", "ⲧⲟⲥ"], "greek_from": 1}
+      ]
+    }
+  ]
+}
