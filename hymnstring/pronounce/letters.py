@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from hymnstring.text.syllables import I_JOINS, IESOUS, V_AFTER, VOWELS
+from hymnstring.text.syllables import I_JOINS, V_AFTER, VOWELS
 from hymnstring.text.words import JINKIM, LETTER_AND_MARKS, normalised
 
 # Rule 2.
@@ -19,8 +19,8 @@ NASAL = frozenset("ⲅⲕⲭⲝ")  # the letters that make ⲅ ŋ (rule 8)
 
 LORD = "ϭⲟⲓⲥ"  # the exception to rule 13
 W_WORDS = ("ⲟⲩⲟϩ", "ⲟⲩⲁⲓ")  # the exceptions to rule 5: at the start of a word, ⲟⲩ takes the w
-# The exceptions of rules 4, 5 and 13, found in a word that equals or ends with them.
-EXCEPTIONS = (IESOUS, *W_WORDS, LORD)
+# The exceptions of rules 5 and 13, found in a word that equals or ends with them.
+EXCEPTIONS = (*W_WORDS, LORD)
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ def _alpha(c: Ctx) -> tuple[str, ...]:
 
 
 def _iota(c: Ctx) -> tuple[str, ...]:  # rule 4
-    if c.i == 0 and c.after in VOWELS and c.starts.get(IESOUS) != 0:
+    if c.after in VOWELS and c.syllable_of[c.i + 1] == c.syllable_of[c.i]:  # text prep read it as y
         return ("j",)
     joined = c.i > 0 and c.syllable_of[c.i - 1] == c.syllable_of[c.i] and c.before in I_JOINS
     if joined and c.before == "ⲏ":

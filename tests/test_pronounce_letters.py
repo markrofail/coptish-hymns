@@ -37,6 +37,10 @@ ROWS = [
     (("ⲛⲏⲓ",), False, "n i", "4"),
     (("Ⲓⲱ", "ⲁⲛ", "ⲛⲏⲥ"), False, "j o / a n / n i s", "4"),
     (("ⲓ", "ⲛⲁ"), False, "i / n a", "4"),
+    (("ⲛ̀", "Ⲓⲁ", "ⲕⲱⲃ"), False, "e n / j a / k o b", "4 16"),
+    (("ⲙ̀", "Ⲫ̀", "ⲓⲱⲧ"), False, "e m / e f / j o t", "4 16"),
+    (("ⲁⲓ", "ⲉ", "ⲣⲉ̀", "ⲡⲓ", "ⲑⲩ", "ⲙⲓⲛ"), (False, False, True, True, True, True), "a j / e / r e / p i / θ i / m i n", "4"),
+    (("ⲛ̀", "Ⲓ", "ⲏ", "ⲥⲟⲩⲥ"), False, "e n / i / i / s u s", "4 5"),
     (("ⲁ", "ⲓ"), False, "a / i", "4"),  # not in one syllable, so it doesn't join
     (("ⲏ", "ⲓ"), False, "i / i", "4"),  # not in one syllable, so it isn't silent
     # rule 5
