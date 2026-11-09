@@ -36,6 +36,18 @@ STEMS = [
     # rule 9's two full spellings of Christ, whose ⲭ̀ is sung with the Greek kh (Pi-ekhristos)
     ("ⲡⲓⲭ̀ⲣⲓⲥⲧⲟⲥ", 2),
     ("ⲭ̀ⲣⲓⲥⲧⲟⲥ", 0),
+    # Greek words found while checking the hand-split lines, in words made up for the test
+    ("ⲥⲱⲙⲁⲧⲓⲕⲱⲥ", 0),  # bodily
+    ("ⲡⲉⲛⲛⲟⲩⲥ", 3),  # ⲡⲉⲛ + ⲛⲟⲩⲥ
+    ("ⲡⲓⲛⲩⲙⲫⲓⲛ", 2),
+    ("ⲥⲓ", 0),
+    ("ⲡⲓⲫⲓⲗⲁⲛⲑⲣⲱⲡⲉ", 2),
+    ("ⲭⲉⲣⲉ", 0),
+    ("ⲡⲉⲛϩⲓⲣⲏⲛⲏ", 3),
+    ("ⲏⲙⲁⲥ", 0),
+    ("ⲧⲟⲩⲥ", 0),
+    ("ⲛ̀ⲡⲁⲧⲣⲓ", 2),
+    ("ⲛⲧⲉⲩⲓⲱ", 3),
     # rule 23: the vocative
     ("ⲱ̀", 0),
     ("Ⲱ̀", 0),

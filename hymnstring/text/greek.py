@@ -70,6 +70,17 @@ GREEK_WORDS = frozenset(
         "ⲃⲟⲏⲑⲓⲛ ⲡⲣⲉⲥⲃⲉⲩⲓⲛ ⲉⲡⲓⲑⲩⲙⲓⲛ ⲙⲉⲧⲁⲛⲟⲓⲛ",  # to help, to intercede, to desire, to repent
         "ⲟⲙⲟⲗⲟⲅⲓⲛ ⲉⲩⲗⲟⲅⲓⲛ ⲇⲟⲝⲁⲍⲓⲛ ⲙⲁⲕⲁⲣⲓⲍⲓⲛ",  # to confess, to bless, to glorify, to call blessed
         "ⲡⲣⲉⲡⲓ",  # it is fitting
+        "ⲏⲙⲁⲥ",  # us
+        "ⲧⲟⲩⲥ",  # the (accusative plural)
+        "ⲡⲁⲧⲣⲓ",  # to the Father
+        "ⲩⲓⲱ",  # to the Son
+        "ⲥⲱⲙⲁⲧⲓⲕⲱⲥ",  # bodily
+        "ⲛⲟⲩⲥ",  # mind
+        "ⲛⲩⲙⲫⲓⲛ",  # bridegroom
+        "ⲥⲓ",  # to you (σοι), as in "glory to you"
+        "ⲫⲓⲗⲁⲛⲑⲣⲱⲡⲉ",  # lover of mankind, in the vocative
+        "ⲭⲉⲣⲉ",  # hail
+        "ϩⲓⲣⲏⲛⲏ",  # peace
     )
     for form in forms.split()
 )
