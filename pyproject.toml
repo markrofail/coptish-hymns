@@ -9,6 +9,7 @@ description = "Turns a recording of a Coptic hymn and its text into string notat
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "pydantic==2.14.2",
+    "anthropic==2.7.0",
     "numpy==1.26.4",  # stays on 1.x because torch 2.2.2 is built against it
 ]
 
