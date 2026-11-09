@@ -85,6 +85,14 @@ CLAUSES = [
     pytest.param("ⲁⲛⲧϯⲁ", "ⲁⲛⲧ ϯ ⲁ", id="two consonants before ti both end the earlier syllable"),
     pytest.param("ⲁⲛⲧⲫ̀ⲁ", "ⲁⲛⲧ ⲫ̀ ⲁ", id="two consonants before a jinkim consonant do too"),
     pytest.param("Ϯⲑⲉⲟⲧⲟⲕⲟⲥ", "Ϯ ⲑⲉ ⲟ ⲧⲟ ⲕⲟⲥ", id="a capital ti is a syllable of its own"),
+    pytest.param("ⲉⲙⲡⲣⲟⲥⲑⲉⲛ", "ⲉⲙⲡ ⲣⲟⲥ ⲑⲉⲛ", id="three consonants before a centre: the last begins it"),
+    pytest.param("ⲚⲀⲒ", "ⲚⲀⲒ", id="capitals join as lowercase letters do"),
+    pytest.param("ⲘⲈⲨ", "ⲘⲈⲨ", id="a capital u after e is a consonant, ending the word"),
+    pytest.param("ⲁⲓⲱⲛ", "ⲁ ⲓ ⲱⲛ", id="an i between two vowels stands alone"),
+    pytest.param("ⲁⲓⲟⲩⲱϣ", "ⲁ ⲓ ⲟⲩ ⲱϣ", id="an i before ou stands alone"),
+    pytest.param("ⲃⲟⲏⲑⲉⲓⲁ", "ⲃⲟ ⲏ ⲑⲉ ⲓ ⲁ", id="an i before a vowel stands alone"),
+    pytest.param("Ⲓⲟⲩⲇⲁⲥ", "Ⲓⲟⲩ ⲇⲁⲥ", id="a capital i at the start before ou is y"),
+    pytest.param("Ⲓⲉⲣⲉⲙⲓⲁⲥ", "Ⲓⲉ ⲣⲉ ⲙⲓ ⲁⲥ", id="a capital i at the start before e is y"),
 ]
 
 ALL_WORDS = [word for word, _ in RULES_10_TO_20 + FROM_THE_HYMNS] + [case.values[0] for case in CLAUSES]
