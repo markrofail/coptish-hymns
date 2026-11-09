@@ -35,6 +35,15 @@ def test_an_unknown_abbreviation_is_a_contract_error():
 
     assert done.returncode == 2
     assert "line 1" in done.stderr
+    assert "ⲁ̅ⲃ̅" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_a_text_with_no_words_is_a_contract_error():
+    done = run_text_prep("+\n:")
+
+    assert done.returncode == 2
+    assert "the text has no words" in done.stderr
     assert "Traceback" not in done.stderr
 
 

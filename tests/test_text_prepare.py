@@ -74,6 +74,24 @@ def test_a_word_with_nothing_to_sing_names_its_line_and_word():
         prepared("Ⲁⲙⲏⲛ\n\nⲛⲧ")
 
 
+@pytest.mark.parametrize("text", ["+", ":", "\n+\n:\n"])
+def test_a_text_with_no_words_is_refused(text):
+    with pytest.raises(TextError, match="the text has no words"):
+        prepared(text)
+
+
+def test_a_line_that_differs_in_one_letter_is_not_a_repeat():
+    assert [l.repeat_of for l in prepared("ⲁⲙⲏⲛ\nⲁⲙⲏⲓ").lines] == [None, None]
+
+
+def test_a_syllable_holding_letters_of_the_prefix_and_the_stem_is_greek():
+    # rule 24, last sentence: ⲡⲉⲛ + ⲁⲅⲁⲑⲟⲥ, and the stem starts inside the syllable ⲛⲁ
+    result = prepared("ⲡⲉⲛⲁⲅⲁⲑⲟⲥ")
+
+    assert [s.text for s in result.syllables] == ["ⲡⲉ", "ⲛⲁ", "ⲅⲁ", "ⲑⲟⲥ"]
+    assert [s.is_greek for s in result.syllables] == [False, True, True, True]
+
+
 def test_the_contract_example_still_validates():
     PreparedText.model_validate(json.loads((FIXTURES / "prepared_text.json").read_text(encoding="utf-8")))
     assert prepared(json.loads((FIXTURES / "hymn_text.json").read_text(encoding="utf-8"))["text"]).lines
