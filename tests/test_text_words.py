@@ -221,6 +221,33 @@ def test_text_that_cannot_be_read_is_refused_naming_its_line_and_what_is_at_faul
     assert at_fault in str(refused.value)
 
 
+@pytest.mark.parametrize("line", ["ⲁ\u200bⲃ", "ⲁ\u00adⲃ", "ⲁⲃ\u200b", "\u2060ⲁⲃ"], ids=["zero-width space", "soft hyphen", "trailing zero-width space", "word joiner"])
+def test_an_invisible_formatting_character_is_refused_naming_the_line(line):
+    with pytest.raises(TextError, match=r"line 2\b.*invisible"):
+        read_text("ⲁ\n" + line)
+
+
+@pytest.mark.parametrize("char", ["`", "\u00b4", "\u203e"], ids=["backtick", "acute accent", "overscore"])
+def test_a_look_alike_of_a_mark_is_refused_and_the_right_mark_named(char):
+    with pytest.raises(TextError, match=r"line 2\b.*looks like a jinkim or an overline.*U\+0300 or U\+0305"):
+        read_text("ⲁ\nⲁ" + char + "ⲃ")
+
+
+def test_an_unknown_abbreviation_says_where_to_add_it():
+    with pytest.raises(TextError, match=r"ABBREVIATIONS in hymnstring/text/words\.py and to RULES\.md rule 9"):
+        read_text("ⲁ̅ⲃ̅")
+
+
+def test_a_byte_order_mark_at_the_very_start_of_the_text_is_dropped():
+    assert read_text("\ufeffⲁⲃ ⲅ\nⲇ") == read_text("ⲁⲃ ⲅ\nⲇ")
+    assert read_text("\ufeffⲁⲃ")[0].text == "ⲁⲃ"
+
+
+def test_a_byte_order_mark_anywhere_else_is_refused():
+    with pytest.raises(TextError, match=r"line 2\b"):
+        read_text("ⲁ\n\ufeffⲃ")
+
+
 def test_the_line_number_in_a_refusal_counts_blank_and_dropped_lines_too():
     with pytest.raises(TextError, match=r"line 5\b"):
         read_text("ⲁ\n\n+\n\nⲃ4")

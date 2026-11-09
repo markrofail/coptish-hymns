@@ -21,6 +21,9 @@ ABBREVIATIONS = {
     "ⲁ̅ⲗ̅": "ⲁⲗⲗⲏⲗⲟⲩⲓⲁ",
 }
 
+# Characters that pass for a jinkim or an overline: a backtick, an acute accent and an overscore.
+LOOK_ALIKES = "\u0060\u00b4\u203e"
+
 LETTER_AND_MARKS = re.compile(f"[^{MARKS}][{MARKS}]*")
 
 
@@ -46,7 +49,7 @@ def read_text(text: str) -> tuple[TextLine, ...]:
     found = []
     stanza = 0
     after_blank = False  # a blank line has come since the last line kept
-    for number, written in enumerate(unicodedata.normalize("NFC", text).split("\n"), start=1):
+    for number, written in enumerate(_normalised(text).split("\n"), start=1):
         line = written.strip()
         if not line:
             after_blank = True
@@ -64,6 +67,11 @@ def read_text(text: str) -> tuple[TextLine, ...]:
     return tuple(found)
 
 
+def _normalised(text: str) -> str:
+    """The text in NFC, without a byte order mark at its very start."""
+    return unicodedata.normalize("NFC", text.removeprefix("\ufeff"))
+
+
 def expand(word: str) -> str:
     """The word with its abbreviation spelt out (rules 7 to 9). A word with no overline is returned as it is.
 
@@ -75,7 +83,10 @@ def expand(word: str) -> str:
     spelt = "".join(letter[0].lower() + (OVERLINE if OVERLINE in letter else "") for letter in letters)
     ends_the_word = [written for written in ABBREVIATIONS if spelt.endswith(written)]
     if not ends_the_word:
-        raise TextError(f"{word!r} is an abbreviation that isn't in the table")
+        raise TextError(
+            f"{word!r} is an abbreviation that isn't in the table: "
+            "add it to ABBREVIATIONS in hymnstring/text/words.py and to RULES.md rule 9"
+        )
     written = max(ends_the_word, key=len)
     start = len(letters) - len(written.replace(OVERLINE, ""))
     stray = [letter for letter in letters[:start] if OVERLINE in letter]
@@ -113,8 +124,12 @@ def _is_coptic_letter(char: str) -> bool:
 
 
 def _refuse_if_unreadable(char: str) -> None:
-    """Rule 6, for a character between words: a letter of another script, a digit or another mark."""
+    """Rule 6, for a character between words: an invisible or look-alike character, another script, a digit, a mark."""
     category = unicodedata.category(char)
+    if category == "Cf":
+        raise TextError(f"{_name(char)} is an invisible formatting character")
+    if char in LOOK_ALIKES:
+        raise TextError(f"{_name(char)} looks like a jinkim or an overline: the text should use U+0300 or U+0305")
     if category.startswith("M"):
         raise TextError(f"{_name(char)} is a combining mark, and only the jinkim and the overline are read")
     if category.startswith("L") or char.isdigit():
