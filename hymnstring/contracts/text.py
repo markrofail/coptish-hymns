@@ -20,6 +20,8 @@ class HymnText(Contract):
 
 
 class Syllable(Contract):
+    """`word_index` counts words across the hymn. `implied_vowel` is the Coptic letter sung before a jinkim consonant."""
+
     index: Index
     text: Nfc
     word_index: Index
@@ -28,6 +30,8 @@ class Syllable(Contract):
 
 
 class Line(Contract):
+    """`text` is the line as written."""
+
     index: Index
     verse_index: Index
     text: Nfc
