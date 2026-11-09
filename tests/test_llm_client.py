@@ -142,3 +142,15 @@ def test_recording_holds_no_secrets(tmp_path):
     text = next(tmp_path.glob("n-*.json")).read_text(encoding="utf-8")
     assert "ANTHROPIC_API_KEY" not in text
     assert "sk-ant" not in text
+
+
+def test_unknown_mode_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="replay or record"):
+        Recorder(tmp_path, mode="live")
+
+
+@pytest.mark.parametrize("text", ["", "not json {"])
+def test_answer_that_is_not_json_raises_and_saves_nothing(tmp_path, text):
+    with pytest.raises(LLMError, match="not valid JSON"):
+        recorder(tmp_path, FakeClient(text=text)).ask_json("n", "s", "u", SCHEMA)
+    assert list(tmp_path.glob("*.json")) == []

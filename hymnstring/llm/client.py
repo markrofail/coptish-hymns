@@ -63,10 +63,14 @@ class Recorder:
             return json.loads(recording["response"]["text"])
 
         response = self._call(system, user, schema)
+        try:
+            parsed = json.loads(response["text"])
+        except json.JSONDecodeError as error:
+            raise LLMError(f"the answer is not valid JSON ({error}); text was {response['text'][:80]!r}") from error
         self.store.mkdir(parents=True, exist_ok=True)
         recording = {"key": key, "request": self._request(system, user, schema), "response": response}
         path.write_text(json.dumps(recording, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        return json.loads(response["text"])
+        return parsed
 
     def _call(self, system: str, user: str, schema: dict) -> dict:
         if self._client is None:
