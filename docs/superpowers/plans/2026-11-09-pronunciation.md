@@ -56,7 +56,7 @@
 - Create: `tests/conftest.py` (or extend it if one appears), `tests/test_llm_client.py`
 
 **Interfaces:**
-- Produces, in `hymnstring/llm/config.py`: `MODEL = "claude-opus-5-5"`, `EFFORT = "high"`, `MAX_TOKENS = 16000`. Its docstring says this is the one place the model is named.
+- Produces, in `hymnstring/llm/config.py`: `MODEL = "claude-opus-5-5"`, `EFFORT = "high"`, `MAX_TOKENS = 32000` (adaptive thinking at effort `high` spends from it). Its docstring says this is the one place the model is named.
 - Produces, in `hymnstring/llm/client.py`, exported from `hymnstring.llm`:
   - `class LLMError(RuntimeError)`, and `class ReplayMiss(LLMError)`. A `ReplayMiss` message names the recording's file name and says to record it with `HYMNSTRING_LLM=record`.
   - `Recorder(store: Path, mode: Literal["replay", "record"] | None = None, client: object | None = None)`.
@@ -66,7 +66,7 @@
     - **The key** is the sha256 hex of the canonical JSON of `{"model", "effort", "max_tokens", "system", "user", "schema"}`, with sorted keys, `ensure_ascii=False` and compact separators.
     - **The recording file** is `store / f"{name}-{key[:16]}.json"`. It holds `{"key", "request", "response": {"text", "stop_reason", "model", "usage"}}`.
     - **Replay** reads that file and returns `json.loads(response["text"])`. A missing file raises `ReplayMiss`.
-    - **Record** sends the request, saves the recording, then returns the parsed JSON.
+    - **Record** sends the request by streaming it and taking the final message (the skill says to stream above about 16,000 tokens), saves the recording, then returns the parsed JSON.
       - The request uses `MODEL`, `MAX_TOKENS`, `output_config` with `EFFORT` and a JSON-schema `format`, and server-side refusal fallbacks in their `"default"` form, with the beta header the skill names.
       - A `stop_reason` of `refusal` or `max_tokens` raises `LLMError` naming it.
       - The wrapper saves nothing on an error.
