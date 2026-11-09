@@ -142,6 +142,7 @@ Romanised rows: `romanise(("ʃ", "o", "j"))` gives `shoy`, `("θ", "o")` gives `
 - Consumes: `Recorder`, `LLMError` from Task 1; `word_sounds` and `INVENTORY` from Task 2.
 - Produces, in `hymnstring/pronounce/agent.py`:
   - `Word(index: int, syllables: tuple[str, ...], greek: tuple[bool, ...], sounds: tuple[tuple[str, ...], ...])`, a frozen dataclass: one word with its table sounds.
+  - `words_of(text: PreparedText) -> tuple[Word, ...]`: each distinct word once, in order of first appearance, with `index` its position in that tuple. Two words are the same when their syllable texts (as written, case and jinkims kept) and Greek flags are. Sounds come from `word_sounds`. Task 3's recording and Task 4's `pronounce` both build their request from this, so the two requests are byte-identical.
   - `Correction(index: int, sounds: tuple[tuple[str, ...], ...], silent: tuple[tuple[int, int, str], ...], added: tuple[tuple[int, int, str], ...], reason: str)`. Each `silent` or `added` entry is (syllable within the word, position within that syllable's text, letter).
   - `exceptions(words: tuple[Word, ...], recorder: Recorder) -> tuple[Correction, ...]`.
     - It sends one request for all the words, named `"pronunciation"`.
@@ -174,7 +175,7 @@ It says the tradition is Greco-Bohairic as the Coptic Orthodox Church sings it. 
 - [ ] **Step 2: Run them to see them fail, then implement.**
 - [ ] **Step 3: Record the real answer for the 50 test lines.**
   - Build one `PreparedText` from the lines of `fixtures/text_prep/hand_counts.json` with `prepare` (one line per line, one stanza).
-  - Run its words through `word_sounds`, then `exceptions` with `Recorder(Path("fixtures/llm"), mode="record")`, using `zsh -ic` so that the key is in the environment. One request.
+  - Run `words_of` on it, then `exceptions` with `Recorder(Path("fixtures/llm"), mode="record")`, using `zsh -ic` so that the key is in the environment. One request.
   - Commit the recording.
   - In your report, give every correction Claude made, with its reason, and the call's usage. Never print the key or the request headers.
 - [ ] **Step 4: Add `test_the_recorded_answer_replays`.** It replays that recording through `exceptions`, and checks that it applies cleanly and that the number of corrections equals what you reported.
@@ -190,7 +191,7 @@ It says the tradition is Greco-Bohairic as the Coptic Orthodox Church sings it. 
 **Interfaces:**
 - Produces: `pronounce(text: PreparedText, recorder: Recorder) -> Sounds`, exported from `hymnstring.pronounce`.
   - It groups syllables into words by `word_index`.
-  - It takes table sounds from `word_sounds`, applies the corrections from `exceptions`, and builds one `SyllableSound` per syllable.
+  - It sends `words_of(text)` to `exceptions`, then gives every occurrence of a word the sounds of its distinct entry: the table's, or the correction's when there is one, and builds one `SyllableSound` per syllable.
   - A `SyllableSound` has `syllable_index`, `sounds`, `romanised` (by `romanise`), `silent` and `added`, as `LetterFlag(position, letter)`.
   - `Sounds.tradition` is the text's.
   - An `old_bohairic` text is refused, as text prep refuses it.
