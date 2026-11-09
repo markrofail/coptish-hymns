@@ -39,6 +39,14 @@ def test_an_unknown_abbreviation_is_a_contract_error():
     assert "Traceback" not in done.stderr
 
 
+def test_a_syllable_error_after_a_byte_order_mark_is_a_contract_error():
+    done = run_text_prep("\ufeffⲁⲙⲏⲛ\nⲛⲧ")
+
+    assert done.returncode == 2
+    assert "line 2" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
 def test_a_text_with_no_words_is_a_contract_error():
     done = run_text_prep("+\n:")
 

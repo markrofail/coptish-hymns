@@ -92,6 +92,12 @@ def test_a_syllable_holding_letters_of_the_prefix_and_the_stem_is_greek():
     assert [s.is_greek for s in result.syllables] == [False, True, True, True]
 
 
+@pytest.mark.parametrize("text, line", [("\ufeffⲁⲙⲏⲛ\nⲛⲧ", 2), ("\ufeffⲛⲧ", 1)])
+def test_a_syllable_error_after_a_byte_order_mark_names_its_line(text, line):
+    with pytest.raises(TextError, match=rf"line {line}\b.*ⲛⲧ"):
+        prepared(text)
+
+
 def test_the_contract_example_still_validates():
     PreparedText.model_validate(json.loads((FIXTURES / "prepared_text.json").read_text(encoding="utf-8")))
     assert prepared(json.loads((FIXTURES / "hymn_text.json").read_text(encoding="utf-8"))["text"]).lines

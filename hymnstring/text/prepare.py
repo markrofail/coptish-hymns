@@ -1,12 +1,11 @@
 """Prepares a hymn: its syllables, lines, repeats and fingerprint (rules 24 to 30)."""
 
 import hashlib
-import unicodedata
 
 from hymnstring.contracts.text import HymnText, Line, PreparedText, Syllable
 from hymnstring.text.greek import greek_stem
 from hymnstring.text.syllables import split
-from hymnstring.text.words import MARKS, TextError, TextLine, Word, read_text
+from hymnstring.text.words import MARKS, TextError, TextLine, Word, normalised, read_text
 
 
 def prepare(hymn: HymnText) -> PreparedText:
@@ -83,7 +82,7 @@ def _line_numbers(text: str, text_lines: tuple[TextLine, ...]) -> list[int]:
     numbers = []
     expected = iter(text_lines)
     target = next(expected, None)
-    for number, written in enumerate(unicodedata.normalize("NFC", text).split("\n"), start=1):
+    for number, written in enumerate(normalised(text).split("\n"), start=1):
         if target is not None and written.strip() == target.text:
             numbers.append(number)
             target = next(expected, None)

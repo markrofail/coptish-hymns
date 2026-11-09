@@ -49,7 +49,7 @@ def read_text(text: str) -> tuple[TextLine, ...]:
     found = []
     stanza = 0
     after_blank = False  # a blank line has come since the last line kept
-    for number, written in enumerate(_normalised(text).split("\n"), start=1):
+    for number, written in enumerate(normalised(text).split("\n"), start=1):
         line = written.strip()
         if not line:
             after_blank = True
@@ -67,7 +67,7 @@ def read_text(text: str) -> tuple[TextLine, ...]:
     return tuple(found)
 
 
-def _normalised(text: str) -> str:
+def normalised(text: str) -> str:
     """The text in NFC, without a byte order mark at its very start."""
     return unicodedata.normalize("NFC", text.removeprefix("\ufeff"))
 
