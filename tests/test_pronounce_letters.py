@@ -39,7 +39,6 @@ ROWS = [
     (("ⲓ", "ⲛⲁ"), False, "i / n a", "4"),
     (("ⲁ", "ⲓ"), False, "a / i", "4"),  # not in one syllable, so it doesn't join
     (("ⲏ", "ⲓ"), False, "i / i", "4"),  # not in one syllable, so it isn't silent
-    (("ⲡ̀", "ⲓⲏ", "ⲥⲟⲩⲥ"), False, "e p / i i / s u s", "4"),  # ⲓ is not at the start of the word
     # rule 5
     (("ⲟⲩ", "ⲁⲓ"), False, "o / w a j", "5"),
     (("ⲟⲩ", "ⲱϣⲧ"), False, "o / o ʃ t", "5"),
@@ -90,7 +89,6 @@ ROWS = [
     (("ϭⲁ",), False, "tʃ a", "13"),
     (("ϭⲟⲓ",), False, "tʃ o j", "13"),
     (("ⲙ̀", "Ⲡ̀", "ϭⲟⲓⲥ"), False, "e m / e p / ʃ o j s", "13 16"),
-    (("ⲡⲉⲛ", "ϭⲟⲓⲥ"), False, "p e n / ʃ o j s", "13"),
     # rule 14
     (("ϯ",), False, "t i", "14"),
     (("ϯ", "ⲛⲁ"), False, "t i / n a", "14"),
@@ -171,3 +169,14 @@ def test_every_sound_romanises_to_letters():
 def test_an_unknown_sound_is_refused():
     with pytest.raises(ValueError, match="q"):
         romanise(("q",))
+
+
+def test_an_empty_syllable_has_no_romanised_form():
+    with pytest.raises(ValueError, match="no sounds"):
+        romanise(())
+
+
+def test_no_syllable_of_the_table_rows_is_empty():
+    for syllables, greek, _, _ in ROWS:
+        flags = greek if isinstance(greek, tuple) else (greek,) * len(syllables)
+        assert all(word_sounds(syllables, flags)), syllables

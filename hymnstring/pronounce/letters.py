@@ -16,10 +16,10 @@ ROMAN = {"j": "y", "ŋ": "n", "ɣ": "gh", "x": "kh", "ʃ": "sh", "θ": "th", "ð
 
 SOFT = frozenset("ⲉⲏⲓⲩ")  # the letters that soften ⲅ, ⲭ and ϫ (rules 8, 11, 12)
 NASAL = frozenset("ⲅⲕⲭⲝ")  # the letters that make ⲅ ŋ (rule 8)
-BACK = frozenset("ⲁⲟⲱ")  # the letters that make ⲅ ɣ (rule 8)
+
 LORD = "ϭⲟⲓⲥ"  # the exception to rule 13
-# The exceptions of rules 4, 5 and 13: found in a word that equals or ends with them.
 W_WORDS = ("ⲟⲩⲟϩ", "ⲟⲩⲁⲓ")  # the exceptions to rule 5: at the start of a word, ⲟⲩ takes the w
+# The exceptions of rules 4, 5 and 13, found in a word that equals or ends with them.
 EXCEPTIONS = (IESOUS, *W_WORDS, LORD)
 
 
@@ -169,6 +169,8 @@ def word_sounds(syllables: tuple[str, ...], greek: tuple[bool, ...]) -> tuple[tu
 
 def romanise(sounds: tuple[str, ...]) -> str:
     """The sounds as lowercase letters a to z, for the aligner (rule 18)."""
+    if not sounds:
+        raise ValueError("a syllable with no sounds has no romanised form")
     unknown = [sound for sound in sounds if sound not in INVENTORY]
     if unknown:
         raise ValueError(f"{unknown[0]!r} is not one of the sounds in INVENTORY")
