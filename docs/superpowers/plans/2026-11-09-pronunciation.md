@@ -218,19 +218,20 @@ It says the tradition is Greco-Bohairic as the Coptic Orthodox Church sings it. 
 
 **Interfaces:**
 - Produces, in `hymnstring/pronounce/check.py`:
-  - `pick_words(texts: Sequence[PreparedText], sounds: Sequence[Sounds], n: int = 200) -> tuple[CheckWord, ...]`. `CheckWord(word, syllables, sounds, romanised, corrected: bool, reason: str | None)` is a frozen dataclass, and `romanised` joins the syllables' forms with hyphens.
-    - It picks distinct words, deterministically.
+  - `pick_words(texts: Sequence[PreparedText], sounds: Sequence[Sounds], reasons: Mapping[str, str], n: int = 200) -> tuple[CheckWord, ...]`. `CheckWord(word, syllables, sounds, romanised, corrected: bool, reason: str | None)` is a frozen dataclass, and `romanised` joins the syllables' forms with hyphens.
+    - `word` is the word as written: its syllable texts joined. `reasons` maps each word Claude corrected, written that way, to Claude's reason; `Sounds` doesn't carry it. A word is `corrected` when it is in `reasons`.
+    - It picks distinct words (distinct by `word`), deterministically.
     - First it takes every word Claude corrected.
-    - Then it takes at least one word for each of RULES.md's context rules 4 to 13 that appears in the texts, and words with a jinkim or a Greek flag.
+    - Then it covers each outcome of RULES.md's context rules, one word per outcome, the first to appear. An outcome is a letter and a sound, and a word covers it when its lowercased letters contain the letter and its sounds contain the sound: ⲓ j, ⲓ i; ⲏⲓ i (rule 4's silent ⲓ); ⲟⲩ u, ⲟⲩ w; ⲩ v, ⲩ i; ⲃ b, ⲃ v; ⲅ g, ⲅ ɣ, ⲅ ŋ; ⲇ ð; ⲑ θ, ⲑ t; ⲭ x, ⲭ ʃ, ⲭ k; ϫ dʒ, ϫ g; ϭ tʃ, ϭ ʃ. For ⲩ, an ⲩ inside ⲟⲩ doesn't count. Then one word with a jinkim and one with a Greek flag, if not already taken.
     - Then it takes the rest in order of first appearance until it has `n`.
     - Fewer than `n` distinct words gives all of them.
   - `score(words: Sequence[CheckWord], answers: Mapping[str, Mapping]) -> Score`. `Score(checked, matched, rate, wrong: tuple[str, ...])`.
     - An answer is `{"verdict": "right" | "wrong" | "unsure", "correction": str}`, keyed by word.
     - `rate` is matched over checked, where "unsure" and unanswered words don't count as checked.
 
-- [ ] **Step 1: Write failing tests** on literal `PreparedText` and `Sounds`:
-  - corrected words come first;
-  - each rule has a word when one exists;
+- [ ] **Step 1: Write failing tests** on literal `PreparedText`, `Sounds` and `reasons`:
+  - corrected words come first, carrying their reasons;
+  - each outcome has a word when one exists, and an outcome with no word is skipped;
   - the result is distinct and deterministic;
   - `n` caps it;
   - scoring counts right, wrong and unsure correctly;
@@ -239,6 +240,7 @@ It says the tradition is Greco-Bohairic as the Coptic Orthodox Church sings it. 
 - [ ] **Step 3: Build the real list,** without committing it:
   - `prepare` each of the three hymns in `work/hymns/*/hymn_text.json`.
   - `pronounce` each, recording to `work/llm` with `zsh -ic`, one request per hymn.
+  - Build `reasons` by replaying `exceptions(words_of(text), recorder)` for each text.
   - Write `pick_words(..., n=200)` to `work/cantor/pronunciation-check.json`.
   - In the report, give the count, how many words Claude corrected, the rule coverage, and the usage of the three calls.
 - [ ] **Step 4: Run the whole suite and commit** only the code and tests: `git commit -m "Pick the cantor's 200 words and score their answers"`
