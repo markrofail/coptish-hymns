@@ -55,7 +55,7 @@ Rules 10 to 22 work within one word, after its abbreviation is expanded. They re
 
 10. ⲟⲩ is one vowel, sung u. Inside a word, before another vowel, it is sung o with a w that opens the next syllable (ⲉⲑⲟⲩⲁⲃ e-tho-wab); at the start of a word it is a short o (ⲟⲩⲟⲛ o-on). Either way it is one syllable centre. A jinkim on either of its letters belongs to it.
 11. ⲁ ⲉ ⲏ ⲓ ⲟ ⲱ are vowels. ⲩ is a vowel too, except right after ⲁ, ⲉ or ⲏ, where it is the consonant v: ⲁⲩⲕⲟⲥϥ av-kosf, ⲉⲩⲓ̀ⲣⲓ e-vi-ri.
-12. ⲓ before a vowel is the consonant y at the start of a word, or when every letter before it in the word is a consonant with a jinkim: Ⲓⲁⲕⲱⲃ ya-kob, ⲛ̀Ⲓⲁⲕⲱⲃ en-ya-kob, ⲙ̀Ⲫ̀ⲓⲱⲧ em-ef-yot. A vowel with a jinkim before it doesn't count, since ⲉ̀ is a vowel. A prefix without a jinkim, such as ⲡⲉⲛ in ⲡⲉⲛⲓⲱⲧ, doesn't make it y. Ⲓⲏⲥⲟⲩⲥ is the exception, wherever the rule would fire: when the letters from this ⲓ to the end of the word are ⲓⲏⲥⲟⲩⲥ, the ⲓ stays a vowel: i-ee-sous, ⲛ̀Ⲓⲏⲥⲟⲩⲥ en-i-ee-sous. Source: the cantor, 2026-11-09.
+12. ⲓ with no jinkim, before a vowel, is the consonant y at the start of a word, or when every letter before it in the word is a consonant with a jinkim: Ⲓⲁⲕⲱⲃ ya-kob, ⲛ̀Ⲓⲁⲕⲱⲃ en-ya-kob, ⲙ̀Ⲫ̀ⲓⲱⲧ em-ef-yot. A vowel with a jinkim before it doesn't count, since ⲉ̀ is a vowel. A prefix without a jinkim, such as ⲡⲉⲛ in ⲡⲉⲛⲓⲱⲧ, doesn't make it y. Ⲓⲏⲥⲟⲩⲥ is the exception, wherever the rule would fire: when the letters from this ⲓ to the end of the word are ⲓⲏⲥⲟⲩⲥ, the ⲓ stays a vowel: i-ee-sous, ⲛ̀Ⲓⲏⲥⲟⲩⲥ en-i-ee-sous. Source: the cantor, 2026-11-09.
 13. Every other letter is a consonant. That includes ϯ, which is sung ti and is always a syllable of its own: ⲧⲉⲛϯϩⲟ ten-ti-ho, ϯⲟⲩⲣⲱ ti-ou-ro.
 14. A consonant with a jinkim is a syllable of its own, sung with a short e before it: ⲛ̀ⲧⲉ en-te, ⲉ̀ⲡ̀ϣⲱⲓ e-ep-shoi, ⲙ̀ⲡ̀ϭⲟⲓⲥ em-ep-shois. Its implied vowel is ⲉ.
 15. Each vowel is the centre of one syllable, except as rule 16 says.
@@ -99,7 +99,7 @@ Rules 19 and 20 say which letters go in which syllable. A syllable's centre is i
 
 ## Open questions
 
-The cantor confirmed on 2026-11-09 the two-syllable readings of ⲡⲓⲟⲩⲱⲓⲛⲓ, Ⲥⲓⲱⲛ, ϯⲉⲃϣⲓ and ⲙⲟⲩⲓ.
+The 50 hand-split lines agree with rules 10 to 18 on every word, but they hold none of the cases below, so the cantor's check in Phase 1 item 2 will have to settle them. The cantor confirmed on 2026-11-09 the two-syllable readings of ⲡⲓⲟⲩⲱⲓⲛⲓ, Ⲥⲓⲱⲛ, ϯⲉⲃϣⲓ and ⲙⲟⲩⲓ.
 
 - A ⲓ before a vowel after a prefix without a jinkim, such as ⲡⲉⲛⲓⲱⲧ (pe-ni-ot or pen-yot). Rule 12 gives pe-ni-ot.
 - A vowel with a jinkim followed by a plain ⲓ, with no vowel after it, as in ⲙⲉ̀ⲓ. Rule 16 joins them into one syllable; the jinkim could instead keep them apart.

@@ -64,6 +64,7 @@ def _units(word: str) -> list[tuple[str, str]]:
             i += 1
         elif (  # rule 12: every letter before is a consonant with a jinkim, or there is none
             here == "ⲓ"
+            and JINKIM not in letter
             and after in VOWELS
             and "".join(bare[i:]) != IESOUS
             and all(JINKIM in prior and prior[0].lower() not in VOWELS for prior in letters[:i])
