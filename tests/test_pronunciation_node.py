@@ -3,15 +3,17 @@ import os
 import subprocess
 import sys
 
-from test_pronounce import ANSWER, TEXT, record
+from pronounce_helpers import ANSWER, TEXT, record
+
+from hymnstring.contracts import PreparedText
 
 
-def run_node(store, *, env_extra=None):
+def run_node(store, text=TEXT):
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    env.update(HYMNSTRING_LLM="replay", HYMNSTRING_LLM_STORE=str(store), **(env_extra or {}))
+    env.update(HYMNSTRING_LLM="replay", HYMNSTRING_LLM_STORE=str(store))
     return subprocess.run(
         [sys.executable, "-m", "hymnstring.nodes.pronunciation"],
-        input=TEXT.model_dump_json(),
+        input=text.model_dump_json(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -35,4 +37,24 @@ def test_a_missing_recording_exits_2_naming_what_to_record(tmp_path):
     assert done.returncode == 2
     assert "HYMNSTRING_LLM=record" in done.stderr
     assert "ANTHROPIC_API_KEY" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_old_bohairic_exits_2_naming_the_tradition(tmp_path):
+    old = PreparedText.model_validate({**TEXT.model_dump(mode="json"), "tradition": "old_bohairic"})
+
+    done = run_node(tmp_path, old)
+
+    assert done.returncode == 2
+    assert "old_bohairic" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_a_recorded_answer_that_does_not_hold_up_exits_2_naming_the_problem(tmp_path):
+    record(tmp_path, {"corrections": [{**ANSWER["corrections"][0], "index": 99}]})
+
+    done = run_node(tmp_path)
+
+    assert done.returncode == 2
+    assert "index 99" in done.stderr
     assert "Traceback" not in done.stderr

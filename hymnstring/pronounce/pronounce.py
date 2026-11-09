@@ -12,6 +12,11 @@ class PronounceError(ValueError):
     """The text can't be given sounds."""
 
 
+def _flags(entries: tuple[tuple[int, int, str], ...], number: int) -> tuple[LetterFlag, ...]:
+    """The entries that name syllable `number` of the word, as letter flags."""
+    return tuple(LetterFlag(position=p, letter=l) for n, p, l in entries if n == number)
+
+
 def pronounce(text: PreparedText, recorder: Recorder) -> Sounds:
     """Each syllable's sounds, romanised form, and gray and red letters.
 
@@ -30,17 +35,13 @@ def pronounce(text: PreparedText, recorder: Recorder) -> Sounds:
         correction = corrections.get(word.index)
         sounds = correction.sounds if correction else word.sounds
         for number, piece in enumerate(pieces):
-
-            def flags(entries):
-                return tuple(LetterFlag(position=p, letter=l) for n, p, l in entries if n == number)
-
             out.append(
                 SyllableSound(
                     syllable_index=piece.index,
                     sounds=sounds[number],
                     romanised=romanise(sounds[number]),
-                    silent=flags(correction.silent) if correction else (),
-                    added=flags(correction.added) if correction else (),
+                    silent=_flags(correction.silent, number) if correction else (),
+                    added=_flags(correction.added, number) if correction else (),
                 )
             )
     return Sounds(tradition=text.tradition, syllables=tuple(out))
