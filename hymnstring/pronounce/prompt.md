@@ -6,7 +6,7 @@ For each word you get its syllables as written (case and jinkims kept), a Greek 
 
 # The rule table
 
-The table below is what produced the sounds you are given. Here, a "name" is a proper name of a person or place.
+The table below is what produced the sounds you are given. Here, a "name" is a proper name of a person or place. "Rule 20" in the rules means the section "What counts as an exception" below, and "text prep" is the step that split the words into syllables.
 
 ### Sounds
 
@@ -60,7 +60,7 @@ The jinkim's implied e is not a red letter: do not mark it. A syllable of a cons
 Return `{"corrections": [...]}`, empty if the table is right everywhere. Each correction has:
 
 - `index`: the word's index as given.
-- `sounds`: the whole word's sounds, one list per syllable, one element per sound. Use only the sounds of rule 2, and give as many lists as the word has syllables.
+- `sounds`: the whole word's sounds, one list per syllable, one element per sound. Use only the sounds of rule 2, and give as many lists as the word has syllables. `sounds` is what is sung, so a gray letter contributes no sound and a red letter's sound is included.
 - `silent`: the gray letters, each `{"syllable", "position", "letter"}`. `syllable` counts from 0 within the word. `position` counts characters from 0 in that syllable's text as written, combining marks included, and `letter` must be the character at that position.
 - `added`: the red letters, each `{"syllable", "position", "letter"}`. `position` is the insertion point in the syllable's text, from 0 to its length, and `letter` is one Coptic letter.
 - `reason`: one line saying why the table is wrong here.

@@ -60,8 +60,6 @@ def test_an_empty_answer_gives_no_corrections():
 @pytest.mark.parametrize(
     "fields, problem",
     [
-        (dict(index=2), "index"),
-        (dict(index=-1), "index"),
         (dict(sounds=[["a"], ["b"]]), "syllable"),
         (dict(sounds=[["a"], ["q"], ["a"]]), "'q'"),
         (dict(silent=[entry(1, 4, "ⲁ")]), "position"),
@@ -79,7 +77,18 @@ def test_each_refused_shape_raises_naming_the_word(fields, problem):
     with pytest.raises(LLMError) as error:
         run(fields)
     assert problem in str(error.value)
-    assert "ⲁⲃⲣⲁⲁⲙ" in str(error.value) or "ⲡⲉⲛⲛⲟⲩϯ" in str(error.value) or "index" in str(error.value)
+    assert "ⲁⲃⲣⲁⲁⲙ" in str(error.value)
+
+
+@pytest.mark.parametrize("index", [2, -1])
+def test_an_unknown_index_is_named(index):
+    with pytest.raises(LLMError, match=f"index {index}"):
+        run(dict(index=index))
+
+
+def test_a_duplicate_index_is_named():
+    with pytest.raises(LLMError, match="index 0"):
+        run(dict(), dict())
 
 
 def test_a_silent_position_counts_combining_marks():
@@ -99,10 +108,6 @@ def test_a_correction_equal_to_the_table_is_dropped():
     assert run(dict(sounds=table)) == ()
     assert len(run(dict(sounds=table, silent=[entry(1, 0, "ⲃ")]))) == 1
 
-
-def test_the_same_word_twice_is_refused():
-    with pytest.raises(LLMError, match="twice"):
-        run(dict(), dict())
 
 
 def test_the_request_lists_every_word_in_order_with_table_sounds():

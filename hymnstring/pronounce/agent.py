@@ -137,7 +137,7 @@ def exceptions(words: tuple[Word, ...], recorder: Recorder) -> tuple[Correction,
         word = by_index[index]
         name = f"word {''.join(word.syllables)!r}"
         if index in done:
-            raise LLMError(f"{name} is corrected twice")
+            raise LLMError(f"{name} (index {index}) is corrected twice")
         done.add(index)
         sounds = tuple(tuple(s) for s in item["sounds"])
         if len(sounds) != len(word.syllables):
