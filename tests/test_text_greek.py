@@ -33,7 +33,7 @@ STEMS = [
     ("Ⲭⲣⲓⲥⲧⲟⲥ", 0),
     ("ϯⲠⲁⲣⲑⲉⲛⲟⲥ", 1),
     ("ⲡⲉⲛⲤⲱⲧⲏⲣ", 3),
-    # rule 9's two full spellings of Christ, whose ⲭ̀ is sung with the Greek kh (Pi-ekhristos)
+    # rule 9's two full spellings of Christ, whose ⲭ̀ is sung with the Greek kh (pi-ekh-ris-tos)
     ("ⲡⲓⲭ̀ⲣⲓⲥⲧⲟⲥ", 2),
     ("ⲭ̀ⲣⲓⲥⲧⲟⲥ", 0),
     # Greek words found while checking the hand-split lines, in words made up for the test
@@ -41,6 +41,11 @@ STEMS = [
     ("ⲡⲉⲛⲛⲟⲩⲥ", 3),  # ⲡⲉⲛ + ⲛⲟⲩⲥ
     ("ⲡⲓⲛⲩⲙⲫⲓⲛ", 2),
     ("ⲥⲓ", 0),
+    ("ⲇⲉ", 0),
+    ("ⲁ̀ⲓ̀", 0),
+    ("ⲛⲩⲛ", 0),
+    ("ⲉ̀ⲱ̀ⲛⲁⲥ", 0),
+    ("ⲟ̀ⲙⲟⲛⲟⲅⲉⲛⲏⲥ", 0),  # with the Greek article attached, as written in the hymn
     ("ⲡⲓⲫⲓⲗⲁⲛⲑⲣⲱⲡⲉ", 2),
     ("ⲭⲉⲣⲉ", 0),
     ("ⲡⲉⲛϩⲓⲣⲏⲛⲏ", 3),
@@ -71,6 +76,12 @@ NOT_GREEK = [
     # the vocative is Greek only as a whole word, so no prefix may reach it
     "ⲁⲩⲱ",  # "and": ⲁⲩ is a tense prefix
     "ⲡⲓⲱ",  # made up: ⲡⲓ is an article
+    # short Greek words count only on their own, since a prefix would make them match Coptic words
+    "ⲛⲱ",
+    "ⲁⲩⲥⲓ",
+    "ⲁϥⲥⲓ",
+    "ⲡⲁⲓ",
+    "ⲛⲁⲓ",
 ]
 
 # Greek words that must be listed, each in the forms given. The last two come from rules 24 and 23.

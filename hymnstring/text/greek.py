@@ -4,7 +4,9 @@ from itertools import accumulate
 
 from hymnstring.text.words import LETTER_AND_MARKS
 
-VOCATIVE = "ⲱ"  # rule 23: Greek, but only as a whole word. After a prefix, as in ⲁⲩⲱ, it is part of another word.
+# Short Greek words (rule 23) that share letters with Coptic words, as ⲱ does in ⲁⲩⲱ and ⲥⲓ in ⲁⲩⲥⲓ.
+# They match only with no prefix.
+WHOLE_WORD_ONLY = frozenset({"ⲱ", "ⲥⲓ", "ⲇⲉ", "ⲁⲓ"})
 
 # Greek words, and the Hebrew ones that came through the Greek liturgy, in lowercase without marks (rule 23).
 # A word is listed in each form it takes, such as ⲁⲅⲓⲟⲥ, ⲁⲅⲓⲁ and ⲁⲅⲓⲱ. A form is never derived by stripping an
@@ -25,7 +27,7 @@ GREEK_WORDS = frozenset(
         "ⲥⲁⲃⲁⲱⲑ",  # Sabaoth
         "ⲡⲁⲥⲭⲁ",  # Passover
         "ⲭⲉⲣⲟⲩⲃⲓⲙ ⲥⲉⲣⲁⲫⲓⲙ",  # cherubim, seraphim
-        VOCATIVE,  # the vocative, matched only as a whole word
+        "ⲱ",  # the vocative
         "ⲭⲣⲓⲥⲧⲟⲥ",  # Christ
         "ⲥⲱⲧⲏⲣ",  # Saviour
         "ⲕⲩⲣⲓⲉ ⲕⲩⲣⲓⲟⲥ",  # Lord
@@ -76,7 +78,11 @@ GREEK_WORDS = frozenset(
         "ⲩⲓⲱ",  # to the Son
         "ⲥⲱⲙⲁⲧⲓⲕⲱⲥ",  # bodily
         "ⲛⲟⲩⲥ",  # mind
-        "ⲛⲩⲙⲫⲓⲛ",  # bridegroom
+        "ⲛⲩⲙⲫⲓⲛ",  # to be watchful (νήφειν)
+        "ⲛⲩⲛ",  # now
+        "ⲉⲱⲛⲁⲥ ⲉⲱⲛⲱⲛ",  # as written in the hymn, with the Greek article attached
+        "ⲟⲙⲟⲛⲟⲅⲉⲛⲏⲥ",  # only-begotten, with the Greek article attached
+        "ⲁⲓ",  # as written in the hymn; whole word only
         "ⲥⲓ",  # to you (σοι), as in "glory to you"
         "ⲫⲓⲗⲁⲛⲑⲣⲱⲡⲉ",  # lover of mankind, in the vocative
         "ⲭⲉⲣⲉ",  # hail
@@ -119,7 +125,7 @@ def greek_stem(word: str) -> int | None:
     for k in range(len(bare)):
         if not reachable[k]:
             continue
-        if bare[k:] in GREEK_WORDS and (k == 0 or bare[k:] != VOCATIVE):
+        if bare[k:] in GREEK_WORDS and (k == 0 or bare[k:] not in WHOLE_WORD_ONLY):
             return starts[k]
         for end in range(k + 1, len(bare) + 1):
             if bare[k:end] in PREFIXES:
