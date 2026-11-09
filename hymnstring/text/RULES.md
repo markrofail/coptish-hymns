@@ -77,7 +77,7 @@ Rules 19 and 20 say which letters go in which syllable. A syllable's centre is i
 23. A word is Greek when it is borrowed from Greek, after any Coptic prefixes are taken off. That includes:
     - Hebrew words that came through the Greek liturgy, such as ⲁⲙⲏⲛ and ⲁⲗⲗⲏⲗⲟⲩⲓⲁ;
     - titles, even with a capital: ⲭⲣⲓⲥⲧⲟⲥ, sung with Greek kh (Pi-ekhristos), and ϯⲠⲁⲣⲑⲉⲛⲟⲥ, ⲡⲉⲛⲤⲱⲧⲏⲣ;
-    - the vocative ⲱ̀.
+    - the vocative ⲱ̀, but only as a word on its own. With a prefix before it, a lone ⲱ is Coptic, as in ⲁⲩⲱ, "and".
 
     Proper names, such as Ⲓⲏⲥⲟⲩⲥ, Ⲙⲁⲣⲓⲁⲙ and Ⲉⲙⲙⲁⲛⲟⲩⲏⲗ, are not marked.
     - Examples: ⲛⲉⲛⲯⲩⲭⲏ is ⲛⲉⲛ + ⲯⲩⲭⲏ, ⲡⲓⲡ̀ⲛⲉⲩⲙⲁ is ⲡⲓ + ⲡ̀ⲛⲉⲩⲙⲁ, ϯⲑⲉⲟⲧⲟⲕⲟⲥ is ϯ + ⲑⲉⲟⲧⲟⲕⲟⲥ, and ⲉⲣⲃⲟⲏⲑⲓⲛ is ⲉⲣ + ⲃⲟⲏⲑⲓⲛ.
