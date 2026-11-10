@@ -45,7 +45,7 @@ def prepare(hymn: HymnText) -> PreparedText:
                 )
                 start = end
             word_index += 1
-        compared = _compared(line.words)
+        compared = compared_words(line.words)
         lines.append(
             Line(
                 index=index,
@@ -66,14 +66,14 @@ def prepare(hymn: HymnText) -> PreparedText:
     )
 
 
-def _compared(words: tuple[Word, ...]) -> tuple[str, ...]:
+def compared_words(words: tuple[Word, ...]) -> tuple[str, ...]:
     """The words as rule 28 compares them: expanded, lowercase, without marks."""
     return tuple("".join(char for char in word.letters.lower() if char not in MARKS) for word in words)
 
 
 def _fingerprint(text_lines: tuple[TextLine, ...]) -> str:
     """Rule 30."""
-    words = "\n".join(" ".join(_compared(line.words)) for line in text_lines)
+    words = "\n".join(" ".join(compared_words(line.words)) for line in text_lines)
     return "sha256:" + hashlib.sha256(words.encode("utf-8")).hexdigest()
 
 
