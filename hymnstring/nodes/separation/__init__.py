@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from hymnstring.audio import AudioError, probe
+from hymnstring.audio import AudioError, decoded_duration, probe
 from hymnstring.contracts import SeparationInput, Voice
 from hymnstring.harness import ContractError, Node
 
@@ -11,13 +11,15 @@ def run(given: SeparationInput) -> Voice:
     if given.backend != "bypass":
         raise ContractError(f"separation: the {given.backend} backend isn't built in version 1; use bypass")
     try:
-        info = probe(Path(given.recording.path))
+        path = Path(given.recording.path)
+        info = probe(path)
+        duration_s = decoded_duration(path)
     except AudioError as error:
         raise ContractError(f"separation: {error}") from error
     return Voice(
         path=given.recording.path,
         sample_rate_hz=info.sample_rate_hz,
-        duration_s=info.duration_s,
+        duration_s=duration_s,
         backend="bypass",
         accompaniment_path=None,
     )

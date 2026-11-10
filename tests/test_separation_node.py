@@ -81,3 +81,14 @@ def test_a_text_file_exits_2_without_a_traceback(tmp_path):
     assert done.returncode == 2
     assert "notes.txt" in done.stderr
     assert "Traceback" not in done.stderr
+
+
+def test_a_relative_path_passes_through_unchanged(wav):
+    done = subprocess.run(
+        [sys.executable, "-m", "hymnstring.nodes.separation"],
+        input=json.dumps({"recording": {"path": "hymn.wav"}}),
+        capture_output=True, text=True, encoding="utf-8", cwd=wav.parent,
+        env={**__import__("os").environ, "PYTHONPATH": str(__import__("pathlib").Path(__file__).resolve().parents[1])},
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["path"] == "hymn.wav"

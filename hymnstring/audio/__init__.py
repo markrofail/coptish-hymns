@@ -1,5 +1,9 @@
-"""Reading audio files."""
+"""Reading audio files.
 
-from hymnstring.audio.files import AudioError, AudioInfo, load, probe
+Paths in contracts pass through exactly as given; a relative path is relative to the working
+directory the node runs in. No node rewrites a path it passes on.
+"""
 
-__all__ = ["AudioError", "AudioInfo", "load", "probe"]
+from hymnstring.audio.files import AudioError, AudioInfo, decoded_duration, load, probe
+
+__all__ = ["AudioError", "AudioInfo", "decoded_duration", "load", "probe"]
