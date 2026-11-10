@@ -62,9 +62,15 @@ def _units(word: str) -> list[tuple[str, str]]:
         if here == "ⲟ" and after == "ⲩ":  # rule 10: ⲟⲩ is one vowel, read before ⲩ is judged alone
             units.append((letter + letters[i + 1], VOWEL))
             i += 1
-        elif here == "ⲓ" and i == 0 and after in VOWELS and "".join(bare) != IESOUS:  # rule 12
+        elif (  # rule 12: every letter before is a consonant with a jinkim, or there is none
+            here == "ⲓ"
+            and JINKIM not in letter
+            and after in VOWELS
+            and "".join(bare[i:]) != IESOUS
+            and all(JINKIM in prior and prior[0].lower() not in VOWELS for prior in letters[:i])
+        ):
             units.append(_consonant(letter))
-        elif here == "ⲓ" and JINKIM not in letter and before in I_JOINS and after not in VOWELS:  # rule 16
+        elif here == "ⲓ" and JINKIM not in letter and before in I_JOINS:  # rule 16
             units[-1] = (units[-1][0] + letter, VOWEL)
         elif here in VOWELS and not (here == "ⲩ" and before in V_AFTER):  # rule 11
             units.append((letter, VOWEL))

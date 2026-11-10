@@ -9,6 +9,7 @@ description = "Turns a recording of a Coptic hymn and its text into string notat
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "pydantic==2.14.2",
+    "anthropic==2.7.0",
     "numpy==1.26.4",  # stays on 1.x because torch 2.2.2 is built against it
 ]
 
@@ -17,6 +18,9 @@ dev = ["pytest==8.4.2"]
 
 [tool.setuptools.packages.find]
 include = ["hymnstring*"]
+
+[tool.setuptools.package-data]
+"hymnstring.pronounce" = ["prompt.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

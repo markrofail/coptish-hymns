@@ -102,7 +102,7 @@ def _words(line: str) -> Iterator[str]:
     """The words of a line: runs of Coptic letters, each with its marks. What lies between them is dropped."""
     word = ""
     for char in line:
-        if _is_coptic_letter(char):
+        if is_coptic_letter(char):
             word += char
         elif char in MARKS:
             if not word:
@@ -117,10 +117,13 @@ def _words(line: str) -> Iterator[str]:
         yield word
 
 
-def _is_coptic_letter(char: str) -> bool:
+def is_coptic_letter(char: str) -> bool:
     """A letter of the Coptic block, or one of the seven at U+03E2 to U+03EF, in either case (rule 3)."""
     in_a_block = 0x2C80 <= ord(char) <= 0x2CFF or 0x03E2 <= ord(char) <= 0x03EF
     return in_a_block and unicodedata.category(char).startswith("L")
+
+
+_is_coptic_letter = is_coptic_letter  # the old name, kept for use inside text prep
 
 
 def _refuse_if_unreadable(char: str) -> None:
