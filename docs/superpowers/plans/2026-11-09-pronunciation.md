@@ -12,7 +12,7 @@
 - The `pronunciation` node wraps it.
 - The cantor's check is a list built from the three hymns. The controller publishes it as a page.
 
-**Tech Stack:** Python 3.12, `anthropic==2.7.0` (MIT). Model `claude-opus-5-5` with adaptive thinking (the model's default, which can't be turned off), effort `high`, structured JSON output, and server-side refusal fallbacks.
+**Tech Stack:** Python 3.12, `anthropic==2.7.0` (Apache-2.0, approved by the owner). Model `claude-opus-5-5` with adaptive thinking (the model's default, which can't be turned off), effort `high`, structured JSON output, and server-side refusal fallbacks.
 
 **Spec:**
 - `hymnstring/pronounce/RULES.md`
