@@ -43,6 +43,7 @@ ROWS = [
     (("ⲛ̀", "Ⲓ", "ⲏ", "ⲥⲟⲩⲥ"), False, "e n / i / i / s u s", "4 5"),
     (("ⲁ", "ⲓ"), False, "a / i", "4"),  # not in one syllable, so it doesn't join
     (("ⲏ", "ⲓ"), False, "i / i", "4"),  # not in one syllable, so it isn't silent
+    (("ⲡⲉⲛ", "ⲓⲱⲧ"), False, "p e n / j o t", "4"),  # text prep reads the ⲓ as y after ⲡⲉⲛ
     # rule 5
     (("ⲟⲩ", "ⲁⲓ"), False, "o / w a j", "5"),
     (("ⲟⲩ", "ⲱϣⲧ"), False, "o / o ʃ t", "5"),
@@ -109,6 +110,9 @@ ROWS = [
     (("ⲡⲁ",), False, "p a", "15"),
     (("ⲣⲁ",), False, "r a", "15"),
     (("ⲥⲁ",), False, "s a", "15"),
+    (("ⲥ̀", "ⲙⲟⲩ"), False, "e z / m u", "15 16"),  # ⲥ right before ⲙ is z; the jinkim adds the e
+    (("ⲡⲓ", "ⲥ̀", "ⲙⲟⲩ"), False, "p i / e z / m u", "15 16"),
+    (("ⲕⲟⲥ", "ⲙⲟⲥ"), True, "k o z / m o s", "15"),  # across a syllable break; the second ⲥ is not before ⲙ
     (("ⲧⲁ",), False, "t a", "15"),
     (("ⲫⲁ",), False, "f a", "15"),
     (("ⲯⲁ",), False, "p s a", "15"),

@@ -29,7 +29,7 @@ Rules 3 to 15 read one word at a time, in lowercase, with jinkims set aside. "Be
 12. ϫ is dʒ before ⲉ ⲏ ⲓ ⲩ, and g otherwise: ⲉ̀ϫⲱⲛ e-gon.
 13. ϭ is tʃ, except in ϭⲟⲓⲥ, "Lord", where it is ʃ: ⲡⲉⲛϭⲟⲓⲥ pen-shois.
 14. ϯ is t then i.
-15. The rest have one sound each: ⲍ z, ⲕ k, ⲗ l, ⲙ m, ⲛ n, ⲝ k s, ⲡ p, ⲣ r, ⲥ s, ⲧ t, ⲫ f, ⲯ p s, ϣ ʃ, ϥ f, ϧ x, ϩ h.
+15. The rest have one sound each: ⲍ z, ⲕ k, ⲗ l, ⲙ m, ⲛ n, ⲝ k s, ⲡ p, ⲣ r, ⲥ s, but z right before ⲙ: ⲥ̀ⲙⲟⲩ ez-mu, ⲧ t, ⲫ f, ⲯ p s, ϣ ʃ, ϥ f, ϧ x, ϩ h.
 
 ### Syllables and marks
 

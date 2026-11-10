@@ -9,6 +9,10 @@ VOWELS = frozenset("ⲁⲉⲏⲓⲟⲱⲩ")  # rule 11
 V_AFTER = frozenset("ⲁⲉⲏ")  # ⲩ right after one of these is the consonant v (rule 11)
 I_JOINS = frozenset("ⲁⲉⲏⲟⲱ")  # the vowels that a ⲓ after them can join (rule 16)
 IESOUS = "ⲓⲏⲥⲟⲩⲥ"  # the exception to rule 12
+# The possessive prefixes that end in a consonant (rule 12). Exactly one may stand before the ⲓ; they don't stack.
+POSSESSIVE_PREFIXES = frozenset(
+    "ⲡⲉⲛ ⲧⲉⲛ ⲛⲉⲛ ⲡⲉⲕ ⲧⲉⲕ ⲛⲉⲕ ⲡⲉϥ ⲧⲉϥ ⲛⲉϥ ⲡⲉⲥ ⲧⲉⲥ ⲛⲉⲥ ⲡⲉⲧⲉⲛ ⲧⲉⲧⲉⲛ ⲛⲉⲧⲉⲛ".split()
+)
 
 # What a word is read into (rules 10 to 18).
 CONSONANT = "consonant"
@@ -62,12 +66,12 @@ def _units(word: str) -> list[tuple[str, str]]:
         if here == "ⲟ" and after == "ⲩ":  # rule 10: ⲟⲩ is one vowel, read before ⲩ is judged alone
             units.append((letter + letters[i + 1], VOWEL))
             i += 1
-        elif (  # rule 12: every letter before is a consonant with a jinkim, or there is none
+        elif (  # rule 12: before it are only jinkim consonants, then at most one possessive prefix
             here == "ⲓ"
             and JINKIM not in letter
             and after in VOWELS
             and "".join(bare[i:]) != IESOUS
-            and all(JINKIM in prior and prior[0].lower() not in VOWELS for prior in letters[:i])
+            and _y_before(letters[:i], bare[:i])
         ):
             units.append(_consonant(letter))
         elif here == "ⲓ" and JINKIM not in letter and before in I_JOINS:  # rule 16
@@ -78,6 +82,16 @@ def _units(word: str) -> list[tuple[str, str]]:
             units.append(_consonant(letter))
         i += 1
     return units
+
+
+def _y_before(prior: list[str], bare: list[str]) -> bool:
+    """Whether the letters before a ⲓ let it be y (rule 12): jinkim consonants, then no prefix or exactly one."""
+    for start in range(len(prior) + 1):
+        if not all(JINKIM in letter and letter[0].lower() not in VOWELS for letter in prior[:start]):
+            return False  # a longer run of jinkim consonants can't start fine either
+        if start == len(prior) or "".join(bare[start:]) in POSSESSIVE_PREFIXES:
+            return True
+    return False
 
 
 def _consonant(letter: str) -> tuple[str, str]:

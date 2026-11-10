@@ -1,0 +1,48 @@
+{
+  "key": "c2fc94a6a371601535ede087cad2c48e452e07088a920cf70e3307063bc18f27",
+  "request": {
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "max_tokens": 32000,
+    "user": "{\"greek\":[false,false],\"sounds\":[[\"t\",\"i\"],[\"r\",\"e\",\"n\"]],\"syllables\":[\"ⲧⲏ\",\"ⲣⲉⲛ\"]}",
+    "system_sha256": "760f6ff7f29f01beaaccddddf509ef2102b3ecc3385fd2707f0a34c5440d2269",
+    "schema_sha256": "f5e21eac093220aa2fd11aab221495e871351e69eacaf8396b8d8c141c6e9068"
+  },
+  "response": {
+    "text": "{\"corrections\":[]}",
+    "stop_reason": "end_turn",
+    "model": "claude-opus-5-5",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 3598,
+      "fallback_credit": null,
+      "inference_geo": "global",
+      "input_tokens": 66,
+      "iterations": [
+        {
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 0,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 3598,
+          "input_tokens": 66,
+          "model": null,
+          "output_tokens": 59,
+          "type": "message"
+        }
+      ],
+      "output_tokens": 59,
+      "output_tokens_details": {
+        "thinking_tokens": 48
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}
