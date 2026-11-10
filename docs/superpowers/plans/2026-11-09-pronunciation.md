@@ -145,12 +145,12 @@ Romanised rows: `romanise(("ʃ", "o", "j"))` gives `shoy`, `("θ", "o")` gives `
   - `words_of(text: PreparedText) -> tuple[Word, ...]`: each distinct word once, in order of first appearance, with `index` its position in that tuple. Two words are the same when their syllable texts (as written, case and jinkims kept) and Greek flags are. Sounds come from `word_sounds`. Task 3's recording and Task 4's `pronounce` both build their request from this, so the two requests are byte-identical.
   - `Correction(index: int, sounds: tuple[tuple[str, ...], ...], silent: tuple[tuple[int, int, str], ...], added: tuple[tuple[int, int, str], ...], reason: str)`. Each `silent` or `added` entry is (syllable within the word, position within that syllable's text, letter).
   - `exceptions(words: tuple[Word, ...], recorder: Recorder) -> tuple[Correction, ...]`.
-    - It sends one request for all the words, named `"pronunciation"`.
+    - It sends one request per word, named `"pronunciation"`, on up to four threads, and returns corrections in word order.
     - The system prompt is the stable text of `prompt.md`.
-    - The user message is canonical JSON of the words: index, syllables, Greek flags and table sounds.
+    - The user message is canonical JSON of one word: its syllables, Greek flags and table sounds, with no index, so a word gets the same request in every text.
     - The schema is a JSON schema for `{"corrections": [...]}`.
     - It checks the answer, and raises `LLMError`, naming the word and the problem, when any of these holds:
-      - an index doesn't exist;
+      - more than one correction comes back for a word;
       - a correction's syllable count differs from the word's;
       - a sound is outside `INVENTORY`;
       - a `silent` position is past its syllable's text;

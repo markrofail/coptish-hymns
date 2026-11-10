@@ -1,5 +1,6 @@
 """Shared by the pronunciation tests: a small literal text, Claude's literal answer, and a recording of it."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -52,34 +53,41 @@ TEXT = PreparedText.model_validate(
 )
 
 # Claude's literal answer: it corrects only word 1 (the name), with a red ⲛ in its first
-# syllable and a gray final ⲙ; sounds are its own, not the table's.
+# syllable and a gray final ⲙ; sounds are its own, not the table's. Keyed by the word's
+# index in words_of(TEXT); every other word gets {"corrections": []}.
 ANSWER = {
-    "corrections": [
-        {
-            "index": 1,
-            "sounds": [["a"], ["b", "r", "a"], ["a"]],
-            "silent": [{"syllable": 2, "position": 1, "letter": "ⲙ"}],
-            "added": [{"syllable": 0, "position": 1, "letter": "ⲛ"}],
-            "reason": "a name: ⲃ is b",
-        }
-    ]
+    1: {
+        "corrections": [
+            {
+                "sounds": [["a"], ["b", "r", "a"], ["a"]],
+                "silent": [{"syllable": 2, "position": 1, "letter": "ⲙ"}],
+                "added": [{"syllable": 0, "position": 1, "letter": "ⲛ"}],
+                "reason": "a name: ⲃ is b",
+            }
+        ]
+    }
 }
 
 
+def _sha(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def record(store, answer=ANSWER, text=TEXT):
-    """Write the recording Recorder would have made, exactly as hymnstring/llm/client.py saves one."""
+    """Write the recordings Recorder would have made, one per word, as hymnstring/llm/client.py saves them."""
     recorder = Recorder(store, mode="replay")
-    user = _request(words_of(text))
-    key = recorder.key(PROMPT, user, SCHEMA)
-    recording = {
-        "key": key,
-        "request": recorder._request(PROMPT, user, SCHEMA),
-        "response": {"text": json.dumps(answer, ensure_ascii=False), "stop_reason": "end_turn", "model": "hand", "usage": {}},
-    }
     store.mkdir(parents=True, exist_ok=True)
-    (store / f"pronunciation-{key[:16]}.json").write_text(json.dumps(recording, ensure_ascii=False, indent=2), encoding="utf-8")
+    for index, word in enumerate(words_of(text)):
+        user = _request(word)
+        key = recorder.key(PROMPT, user, SCHEMA)
+        request = recorder._request(PROMPT, user, SCHEMA)
+        request["system_sha256"] = _sha(request.pop("system"))
+        request["schema_sha256"] = _sha(request.pop("schema"))
+        body = answer.get(index, {"corrections": []})
+        recording = {
+            "key": key,
+            "request": request,
+            "response": {"text": json.dumps(body, ensure_ascii=False), "stop_reason": "end_turn", "model": "hand", "usage": {}},
+        }
+        (store / f"pronunciation-{key[:16]}.json").write_text(json.dumps(recording, ensure_ascii=False, indent=2), encoding="utf-8")
     return Recorder(store, mode="replay")
-
-
-
-

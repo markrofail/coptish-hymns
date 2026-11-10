@@ -1,7 +1,9 @@
-"""Claude's exceptions to the rule table (rule 20): one request for every word, and a checked answer."""
+"""Claude's exceptions to the rule table (rule 20): one request per distinct word, run on a few
+threads, and a checked answer for each."""
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
@@ -11,6 +13,8 @@ from hymnstring.llm import LLMError, Recorder
 from hymnstring.pronounce.letters import INVENTORY, word_sounds
 
 PROMPT = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
+
+WORKERS = 4
 
 COPTIC_LETTER = re.compile("[Ⲁ-⳿Ϣ-ϯ]")
 
@@ -32,7 +36,6 @@ SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "index": {"type": "integer"},
                     "sounds": {
                         "type": "array",
                         "items": {"type": "array", "items": {"type": "string", "enum": sorted(INVENTORY)}},
@@ -41,7 +44,7 @@ SCHEMA = {
                     "added": _LETTER_LIST,
                     "reason": {"type": "string"},
                 },
-                "required": ["index", "sounds", "silent", "added", "reason"],
+                "required": ["sounds", "silent", "added", "reason"],
                 "additionalProperties": False,
             },
         }
@@ -88,17 +91,10 @@ def _canonical(value) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
-def _request(words: tuple[Word, ...]) -> str:
+def _request(word: Word) -> str:
+    """One word's request. No index, so a word gets the same request in every text."""
     return _canonical(
-        [
-            {
-                "index": w.index,
-                "syllables": list(w.syllables),
-                "greek": list(w.greek),
-                "sounds": [list(s) for s in w.sounds],
-            }
-            for w in words
-        ]
+        {"syllables": list(word.syllables), "greek": list(word.greek), "sounds": [list(s) for s in word.sounds]}
     )
 
 
@@ -124,32 +120,32 @@ def _entries(word: Word, raw: list[dict], kind: str) -> tuple[tuple[int, int, st
     return tuple(out)
 
 
+def _check(word: Word, raw: dict) -> Correction | None:
+    name = f"word {''.join(word.syllables)!r}"
+    if len(raw["corrections"]) > 1:
+        raise LLMError(f"{name}: {len(raw['corrections'])} corrections came back for one word")
+    if not raw["corrections"]:
+        return None
+    item = raw["corrections"][0]
+    sounds = tuple(tuple(s) for s in item["sounds"])
+    if len(sounds) != len(word.syllables):
+        raise LLMError(f"{name}: {len(sounds)} syllables of sounds for {len(word.syllables)} syllables")
+    for sound in (sound for syllable in sounds for sound in syllable):
+        if sound not in INVENTORY:
+            raise LLMError(f"{name}: the sound {sound!r} is not one of the sounds")
+    silent = _entries(word, item["silent"], "silent")
+    added = _entries(word, item["added"], "added")
+    if not item["reason"].strip():
+        raise LLMError(f"{name}: the reason is empty")
+    if sounds == word.sounds and not silent and not added:
+        return None
+    return Correction(word.index, sounds, silent, added, item["reason"])
+
+
 def exceptions(words: tuple[Word, ...], recorder: Recorder) -> tuple[Correction, ...]:
-    """Ask Claude, in one request, which words the table gets wrong; refuse an answer that doesn't hold up."""
-    raw = recorder.ask_json("pronunciation", PROMPT, _request(words), SCHEMA)
-    by_index = {w.index: w for w in words}
-    done: set[int] = set()
-    corrections = []
-    for item in raw["corrections"]:
-        index = item["index"]
-        if index not in by_index:
-            raise LLMError(f"a correction names the index {index}, which no word has")
-        word = by_index[index]
-        name = f"word {''.join(word.syllables)!r}"
-        if index in done:
-            raise LLMError(f"{name} (index {index}) is corrected twice")
-        done.add(index)
-        sounds = tuple(tuple(s) for s in item["sounds"])
-        if len(sounds) != len(word.syllables):
-            raise LLMError(f"{name}: {len(sounds)} syllables of sounds for {len(word.syllables)} syllables")
-        for sound in (sound for syllable in sounds for sound in syllable):
-            if sound not in INVENTORY:
-                raise LLMError(f"{name}: the sound {sound!r} is not one of the sounds")
-        silent = _entries(word, item["silent"], "silent")
-        added = _entries(word, item["added"], "added")
-        if not item["reason"].strip():
-            raise LLMError(f"{name}: the reason is empty")
-        if sounds == word.sounds and not silent and not added:
-            continue
-        corrections.append(Correction(index, sounds, silent, added, item["reason"]))
-    return tuple(corrections)
+    """Ask Claude about each word in its own request; refuse an answer that doesn't hold up.
+    Corrections come back in word order. The first error raised propagates."""
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        answers = list(pool.map(lambda w: recorder.ask_json("pronunciation", PROMPT, _request(w), SCHEMA), words))
+    checked = (_check(word, raw) for word, raw in zip(words, answers))
+    return tuple(c for c in checked if c is not None)

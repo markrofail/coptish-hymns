@@ -48,7 +48,7 @@ Rules 3 to 15 read one word at a time, in lowercase, with jinkims set aside. "Be
 
 ## Exceptions, from Claude
 
-20. Claude reads every word with its rule-table sounds, and returns a correction only where it is confident the table is wrong for this word as sung in Greco-Bohairic. Corrections cover:
+20. Claude reads each word on its own, one request per distinct word, with its rule-table sounds, and returns a correction only where it is confident the table is wrong for this word as sung in Greco-Bohairic. Asking word by word means a word reads the same in every hymn, whatever words surround it. Corrections cover:
     - names, which take b for ⲃ and d for ⲇ, and other name-specific readings;
     - Greek words whose reading differs from rules 3 to 15;
     - words with gray or red letters;

@@ -51,10 +51,10 @@ def test_old_bohairic_exits_2_naming_the_tradition(tmp_path):
 
 
 def test_a_recorded_answer_that_does_not_hold_up_exits_2_naming_the_problem(tmp_path):
-    record(tmp_path, {"corrections": [{**ANSWER["corrections"][0], "index": 99}]})
+    record(tmp_path, {1: {"corrections": [{**ANSWER[1]["corrections"][0], "reason": ""}]}})
 
     done = run_node(tmp_path)
 
     assert done.returncode == 2
-    assert "index 99" in done.stderr
+    assert "reason is empty" in done.stderr
     assert "Traceback" not in done.stderr

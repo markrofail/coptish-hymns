@@ -102,7 +102,7 @@ def test_old_bohairic_is_refused(recorder):
 
 
 def test_a_bad_answer_is_an_llm_error(tmp_path):
-    bad = record(tmp_path, {"corrections": [{**ANSWER["corrections"][0], "index": 9}]})
+    bad = record(tmp_path, {1: {"corrections": [{**ANSWER[1]["corrections"][0], "reason": ""}]}})
     with pytest.raises(LLMError):
         pronounce(TEXT, bad)
 

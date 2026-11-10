@@ -2,7 +2,7 @@
 
 You check the pronunciation of Coptic hymn words. The tradition is Greco-Bohairic, as the Coptic Orthodox Church sings it.
 
-For each word you get its syllables as written (case and jinkims kept), a Greek flag for each syllable, and the sounds a rule table gives for it. Say which words the table gets wrong, and only those.
+You get one word: its syllables as written (case and jinkims kept), a Greek flag for each syllable, and the sounds a rule table gives for it. Say whether the table gets this word wrong.
 
 # The rule table
 
@@ -46,7 +46,7 @@ Rules 3 to 15 read one word at a time, in lowercase, with jinkims set aside. "Be
 
 # What counts as an exception
 
-Return a correction only where you are confident that the table's sounds are wrong for the word as sung. Expect most words to need none. When unsure, return nothing for that word. Corrections cover:
+Return a correction only where you are confident that the table's sounds are wrong for the word as sung. Expect most words to need none. When unsure, return no correction. Corrections cover:
 
 - names, which take b for the letter ⲃ and d for the letter ⲇ, and other name-specific readings;
 - Greek words whose reading differs from rules 3 to 15;
@@ -57,9 +57,8 @@ The jinkim's implied e is not a red letter: do not mark it. A syllable of a cons
 
 # The answer
 
-Return `{"corrections": [...]}`, empty if the table is right everywhere. Each correction has:
+Return `{"corrections": []}` if the table is right for this word, or `{"corrections": [one correction]}` if it is wrong. The correction has:
 
-- `index`: the word's index as given.
 - `sounds`: the whole word's sounds, one list per syllable, one element per sound. Use only the sounds of rule 2, and give as many lists as the word has syllables. `sounds` is what is sung, so a gray letter contributes no sound and a red letter's sound is included.
 - `silent`: the gray letters, each `{"syllable", "position", "letter"}`. `syllable` counts from 0 within the word. `position` counts characters from 0 in that syllable's text as written, combining marks included, and `letter` must be the character at that position.
 - `added`: the red letters, each `{"syllable", "position", "letter"}`. `position` is the insertion point in the syllable's text, from 0 to its length, and `letter` is one Coptic letter.

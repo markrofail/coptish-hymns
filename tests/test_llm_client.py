@@ -1,4 +1,6 @@
+import hashlib
 import json
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -106,7 +108,7 @@ def test_request_shape(tmp_path):
     assert call["fallbacks"] == "default"
     assert call["betas"] == ["server-side-fallback-2026-07-01"]
     assert call["thinking"] == {"type": "adaptive"}
-    assert call["system"] == "sys"
+    assert call["system"] == [{"type": "text", "text": "sys", "cache_control": {"type": "ephemeral"}}]
     assert call["messages"] == [{"role": "user", "content": "usr"}]
     for banned in ("temperature", "top_p", "top_k"):
         assert banned not in call
@@ -130,11 +132,11 @@ def test_record_without_client_builds_one_lazily(tmp_path, monkeypatch):
 
     built = []
     client = FakeClient()
-    monkeypatch.setattr(anthropic, "Anthropic", lambda: built.append(1) or client)
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: built.append(kw) or client)
     r = Recorder(tmp_path, mode="record")
     assert built == []
     r.ask_json("n", "s", "u", SCHEMA)
-    assert built == [1]
+    assert built == [{"max_retries": 5}]
 
 
 def test_recording_holds_no_secrets(tmp_path):
@@ -154,3 +156,75 @@ def test_answer_that_is_not_json_raises_and_saves_nothing(tmp_path, text):
     with pytest.raises(LLMError, match="not valid JSON"):
         recorder(tmp_path, FakeClient(text=text)).ask_json("n", "s", "u", SCHEMA)
     assert list(tmp_path.glob("*.json")) == []
+
+
+def sha(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def test_record_mode_returns_an_existing_recording_and_makes_no_call(tmp_path):
+    first = FakeClient(text='{"a": "one"}')
+    recorder(tmp_path, first).ask_json("n", "s", "u", SCHEMA)
+    second = FakeClient(text='{"a": "two"}')
+    assert recorder(tmp_path, second).ask_json("n", "s", "u", SCHEMA) == {"a": "one"}
+    assert second.calls == []
+    assert "one" in next(tmp_path.glob("n-*.json")).read_text(encoding="utf-8")
+
+
+def test_a_recording_holds_hashes_not_the_system_and_schema_and_the_key_is_unchanged(tmp_path):
+    recorder(tmp_path, FakeClient()).ask_json("n", "my system", "my user", SCHEMA)
+    (path,) = tmp_path.glob("n-*.json")
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    request = saved["request"]
+    assert request["system_sha256"] == sha("my system")
+    assert request["schema_sha256"] == sha(SCHEMA)
+    assert "system" not in request and "schema" not in request
+    assert request["user"] == "my user"
+    assert {request["model"], request["effort"], request["max_tokens"]} == {config.MODEL, config.EFFORT, config.MAX_TOKENS}
+    full = {
+        "model": config.MODEL,
+        "effort": config.EFFORT,
+        "max_tokens": config.MAX_TOKENS,
+        "system": "my system",
+        "user": "my user",
+        "schema": SCHEMA,
+    }
+    expected = sha(full)
+    assert saved["key"] == expected
+    assert Recorder(tmp_path, mode="replay").key("my system", "my user", SCHEMA) == expected
+    assert path.name == f"n-{expected[:16]}.json"
+
+
+def test_threads_asking_at_once_build_one_client(tmp_path, monkeypatch):
+    import time
+
+    import anthropic
+
+    built = []
+    client = FakeClient()
+
+    def slow_build(**kwargs):
+        built.append(kwargs)
+        time.sleep(0.05)
+        return client
+
+    monkeypatch.setattr(anthropic, "Anthropic", slow_build)
+    r = Recorder(tmp_path, mode="record")
+    start = threading.Barrier(8)
+    errors = []
+
+    def go(i):
+        try:
+            start.wait()
+            r.ask_json("n", "s", f"u{i}", SCHEMA)
+        except Exception as error:  # noqa: BLE001
+            errors.append(error)
+
+    threads = [threading.Thread(target=go, args=(i,)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert len(built) == 1
+    assert len(client.calls) == 8
