@@ -73,6 +73,10 @@ def _gamma(c: Ctx) -> tuple[str, ...]:  # rule 8
     return ("ŋ",) if c.after in NASAL else ("ɣ",)  # before ⲁ ⲟ ⲱ, a consonant or the end
 
 
+def _sigma(c: Ctx) -> tuple[str, ...]:  # rule 15
+    return ("z",) if c.after == "ⲙ" else ("s",)  # the next letter in the word, across a syllable break
+
+
 def _theta(c: Ctx) -> tuple[str, ...]:  # rule 10
     return ("t",) if c.before in ("ⲥ", "ϣ") else ("θ",)
 
@@ -118,7 +122,7 @@ LETTERS: dict[str, Callable[[Ctx], tuple[str, ...]]] = {
     "ⲟ": lambda c: ("o",),
     "ⲡ": lambda c: ("p",),
     "ⲣ": lambda c: ("r",),
-    "ⲥ": lambda c: ("s",),
+    "ⲥ": _sigma,
     "ⲧ": lambda c: ("t",),
     "ⲩ": _upsilon,
     "ⲫ": lambda c: ("f",),

@@ -27,7 +27,7 @@ Rules 3 to 15 read one word at a time, in lowercase, with jinkims set aside. "Be
 12. ϫ is dʒ before ⲉ ⲏ ⲓ ⲩ, and g otherwise: ⲉ̀ϫⲱⲛ e-gon.
 13. ϭ is tʃ, except in ϭⲟⲓⲥ, "Lord", where it is ʃ: ⲡⲉⲛϭⲟⲓⲥ pen-shois.
 14. ϯ is t then i.
-15. The rest have one sound each: ⲍ z, ⲕ k, ⲗ l, ⲙ m, ⲛ n, ⲝ k s, ⲡ p, ⲣ r, ⲥ s, ⲧ t, ⲫ f, ⲯ p s, ϣ ʃ, ϥ f, ϧ x, ϩ h.
+15. The rest have one sound each: ⲍ z, ⲕ k, ⲗ l, ⲙ m, ⲛ n, ⲝ k s, ⲡ p, ⲣ r, ⲥ s, but z right before ⲙ: ⲥ̀ⲙⲟⲩ ez-mu, ⲧ t, ⲫ f, ⲯ p s, ϣ ʃ, ϥ f, ϧ x, ϩ h.
 
 ## Syllables and marks
 
@@ -60,7 +60,8 @@ Rules 3 to 15 read one word at a time, in lowercase, with jinkims set aside. "Be
 
 The cantor's 200-word check will test these.
 
-- ⲉⲓ: rule 4 reads it as e j. It could instead be a plain i.
-- ⲃ before a consonant: tasbeha's guide says some read v and some b, as in ⲧⲱⲃϩ. Rule 7 reads v.
-- ϫⲉ: the guide gives je or ge. Rule 12 reads dʒe.
-- ⲭ between two vowels in a Greek word: some sing ʃ, some k, as in ⲯⲩⲭⲏ. Rule 11 reads ʃ before ⲉ ⲏ ⲓ ⲩ.
+- ⲉⲓ: rule 4 reads it as e j. It could instead be a plain i. The books lean to one syllable with no y (ⲛ̀ⲣⲉϥⲙⲉⲓ enref-me), on too little evidence to change rule 4.
+- An e before ⲯ: the books often write ep-si-shi for ⲯⲩⲭⲏ, even without a jinkim. Rules 3 to 16 give no e.
+- ⲥ before ⲙ across a syllable break, as in ⲑⲏⲉ̀ⲧⲁⲥⲙⲓⲥⲓ: rule 15 gives taz-mi-si; the books' evidence is all ⲥ̀ⲙⲟⲩ.
+
+The books settle three earlier questions: ⲃ before a consonant is v, except in names (ⲧⲱⲃϩ tovh, 59 to 1); ϫⲉ is je; and Greek ⲭ between vowels is ʃ (ⲯⲩⲭⲏ psi-shi). Rule 15's ⲥ before ⲙ is z (ⲥ̀ⲙⲟⲩ ez-mu, 92% of 85+ cases; Greek does the same, kozmos). Source: the printed Psalmody and St Basil (Arabic and Latin spellings), checked by the owner, 2026-11-10.
