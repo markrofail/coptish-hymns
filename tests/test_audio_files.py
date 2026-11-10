@@ -95,3 +95,13 @@ def test_ffmpeg_missing(monkeypatch, sine_wav):
         probe(sine_wav)
     with pytest.raises(AudioError, match="brew install ffmpeg"):
         load(sine_wav, 16000)
+
+
+def test_file_without_audio_stream(tmp_path):
+    path = tmp_path / "silent.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=1",
+                    "-an", str(path)], check=True)
+    with pytest.raises(AudioError, match=path.name):
+        probe(path)
+    with pytest.raises(AudioError, match=path.name):
+        load(path, 16000)
