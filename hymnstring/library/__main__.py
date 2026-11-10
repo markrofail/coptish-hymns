@@ -48,7 +48,7 @@ def _load(path: Path, model: type[T]) -> T:
 def _prepare(path: Path) -> PreparedText:
     try:
         return prepare(HymnText(text=_read_text(path), tradition="greco_bohairic"))
-    except TextError as error:
+    except (TextError, ValidationError) as error:
         raise CommandError(f"{path}: {_one_line(error)}") from error
 
 

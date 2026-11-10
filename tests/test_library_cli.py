@@ -84,6 +84,18 @@ def test_check_reports_a_refused_file_and_leaves_it_out(tmp_path, capsys):
     assert "c-bad.txt" in out + err
 
 
+@pytest.mark.parametrize("content", ["", "  \n \n"])
+def test_check_leaves_out_an_empty_file(tmp_path, capsys, content):
+    (tmp_path / "a-dox.txt").write_text(DOX, "utf-8")
+    (tmp_path / "b-dox.txt").write_text(DOX, "utf-8")
+    (tmp_path / "c-empty.txt").write_text(content, "utf-8")
+    code, out, err = run(capsys, "check", tmp_path)
+    assert code == 0
+    assert out.splitlines()[-1] == "1 pairs, 0 wrong"
+    assert "c-empty.txt" in out + err
+    assert "Traceback" not in out + err
+
+
 @pytest.mark.parametrize("case", ["missing", "not_json", "wrong_contract", "corrupt_entry"])
 def test_errors_exit_2_with_one_line(tmp_path, capsys, case):
     library = tmp_path / "lib"
