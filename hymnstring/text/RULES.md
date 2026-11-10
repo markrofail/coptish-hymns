@@ -103,3 +103,10 @@ The 50 hand-split lines agree with rules 10 to 18 on every word, but they hold n
 
 - A vowel with a jinkim followed by a plain ⲓ, with no vowel after it, as in ⲙⲉ̀ⲓ. Rule 16 joins them into one syllable; the jinkim could instead keep them apart.
 - Where consonants go next to ϯ and jinkim consonants, and around ⲝ and ⲯ. None of these changes a count, only a syllable's letters: ϯⲛⲁⲥ̀ⲙⲟⲩ splits ϯ-ⲛⲁ-ⲥ̀-ⲙⲟⲩ; the books never write ϯⲥⲙⲟⲩ without a jinkim on ⲥ. Ⲇⲟⲝⲁ splits Ⲇⲟ-ⲝⲁ, though the k may close the first syllable; the books weakly support tho-ksa (Arabic usually ذوكسا as one word). ⲥⲧ̀ⲁ splits ⲥⲧ̀-ⲁ.
+- Numerals and rubrics. tasbeha.org pages hold these, and text prep refuses each today:
+  - overlined numerals, such as psalm numbers (ⲣ̅ⲙ̅ⲏ̅, ⲣ̅ⲙ̅ⲑ̅, ⲣ̅ⲛ̅) and a lone ⲉ̅;
+  - the numeral sign ⲋ, as in Ⲥⲟⲟⲩ (ⲋ);
+  - the bracketed rubric (ⲅ̅), meaning 'three times';
+  - the form ⲉ̅ⲑ̅ⲩ̅ⲓ.
+
+  Which of these are sung, and which are instructions to skip? A rubric in brackets is probably not sung, and a repeat mark may mean the line is sung again.
