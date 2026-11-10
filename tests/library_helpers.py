@@ -13,10 +13,10 @@ from hymnstring.text.words import JINKIM, OVERLINE, is_coptic_letter
 
 _LINES = json.loads((Path(__file__).parent.parent / "fixtures/text_prep/hand_counts.json").read_text("utf-8"))["lines"]
 
-EXCERPTS: dict[str, str] = {}
+_GROUPED: dict[str, list[str]] = {}
 for _entry in _LINES:
-    EXCERPTS.setdefault(_entry["hymn"], []).append(_entry["line"])
-EXCERPTS = {name: "\n".join(lines) for name, lines in EXCERPTS.items()}
+    _GROUPED.setdefault(_entry["hymn"], []).append(_entry["line"])
+EXCERPTS: dict[str, str] = {name: "\n".join(lines) for name, lines in _GROUPED.items()}
 
 
 def prepared(raw: str) -> PreparedText:
@@ -105,6 +105,12 @@ def dropped_line(raw: str) -> str:
     return "\n".join(raw.split("\n")[:-1])
 
 
+def _third_letter_changed(word: str) -> str:
+    """The typo rule: the third letter becomes ⲕ, or ⲧ if it is already ⲕ."""
+    at = [i for i, char in enumerate(word) if is_coptic_letter(char)][2]
+    return word[:at] + ("ⲧ" if word[at] == "ⲕ" else "ⲕ") + word[at + 1 :]
+
+
 def typo(raw: str) -> str:
     words = []
     _map_words(raw, lambda word: words.append(word) or word)
@@ -116,11 +122,39 @@ def typo(raw: str) -> str:
         if done or word != longest:
             return word
         done = True
-        letters = [i for i, char in enumerate(word) if is_coptic_letter(char)]
-        at = letters[2]
-        return word[:at] + ("ⲧ" if word[at] == "ⲕ" else "ⲕ") + word[at + 1 :]
+        return _third_letter_changed(word)
 
     return _map_words(raw, change)
+
+
+def dropped_middle_line(raw: str, n: int) -> str:
+    """Drops line n, counting from 0."""
+    lines = raw.split("\n")
+    return "\n".join(lines[:n] + lines[n + 1 :])
+
+
+def _one_letter_after_folding(word: str) -> bool:
+    """Whether the typo rule changes one letter of the folded word: the word has three letters, and the third
+    is neither ϯ, which folds to two letters, nor an ⲓ that folds into the ⲉ before it."""
+    letters = [char.lower() for char in word if is_coptic_letter(char)]
+    return len(letters) >= 3 and letters[2] != "ϯ" and letters[1:3] != ["ⲉ", "ⲓ"]
+
+
+def typo_next_to(raw: str, n: int) -> str:
+    """Makes the typo rule's change to the first word from line n on that it changes by one letter after folding.
+
+    After `dropped_middle_line(raw, n)`, line n is the line that followed the dropped one."""
+    lines = raw.split("\n")
+    done = False
+
+    def change(word: str) -> str:
+        nonlocal done
+        if done or not _one_letter_after_folding(word):
+            return word
+        done = True
+        return _third_letter_changed(word)
+
+    return "\n".join([*lines[:n], _map_words("\n".join(lines[n:]), change)])
 
 
 VARIANTS: dict[str, Callable[[str], str]] = {
@@ -159,6 +193,8 @@ def lines_swapped(raw: str, other: str) -> str:
 TWINS: dict[str, tuple[str, str, str]] = {
     "other_saint": ("doxologies-introduction", "Ⲙⲁⲣⲓⲁⲙ", "Ⲉⲗⲓⲥⲁⲃⲉⲧ"),
     "close_name": ("doxologies-introduction", "Ⲙⲁⲣⲓⲁⲙ", "Ⲙⲁⲣⲑⲁ"),
+    # the close name, with a one-letter change to the word before it
+    "close_name_by_a_spelling": ("doxologies-introduction", "ϮⲠⲁⲣⲑⲉⲛⲟⲥ Ⲙⲁⲣⲓⲁⲙ", "ϮⲠⲁⲣⲇⲉⲛⲟⲥ Ⲙⲁⲣⲑⲁ"),
     "other_angel": ("doxologies-conclusion", "ⲛ̀Ⲉⲙⲙⲁⲛⲟⲩⲏⲗ", "ⲛ̀Ⲅⲁⲃⲣⲓⲏⲗ"),
     "other_city": ("tenthino", "Ⲥⲓⲱⲛ", "Ⲓⲉⲣⲟⲩⲥⲁⲗⲏⲙ"),
 }

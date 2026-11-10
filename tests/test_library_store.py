@@ -1,14 +1,15 @@
 """The hymn library's store: entries kept per hymn, found by their text."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
+from library_helpers import EXCERPTS, TWINS, VARIANTS, lines_swapped, prepared, renamed
 
 from hymnstring.contracts.judgement import HymnString, LibraryEntry, ReviewRecord
 from hymnstring.contracts.text import PreparedText
-from hymnstring.library import Library, LibraryError, default_root
-from tests.library_helpers import EXCERPTS, TWINS, VARIANTS, lines_swapped, prepared, renamed
+from hymnstring.library import Library, LibraryError, compare, default_root, same_hymn, skeleton
 
 FIXTURES = Path(__file__).parent.parent / "fixtures/contracts"
 STRING = HymnString.model_validate_json((FIXTURES / "hymn_string.json").read_text("utf-8"))
@@ -109,6 +110,7 @@ def test_correction_on_a_new_hymn_makes_an_entry(tmp_path):
 def test_two_matching_entries_pick_the_best_score_every_time(tmp_path):
     dropped = prepared(VARIANTS["dropped_line"](RAW))
     assert dropped.fingerprint != TEXT.fingerprint
+    assert same_hymn(compare(skeleton(TEXT), skeleton(dropped)))  # both entries match, so the choice is real
     for text in (dropped, TEXT):
         write_entry(tmp_path, text, LibraryEntry(fingerprint=text.fingerprint, strings=(), corrections=()))
     for _ in range(2):
@@ -150,6 +152,44 @@ def test_fingerprint_directory_mismatch_names_the_file(tmp_path):
     write_entry(tmp_path, TEXT, LibraryEntry(fingerprint="sha256:" + "1" * 64, strings=(), corrections=()))
     with pytest.raises(LibraryError, match="entry.json"):
         Library(tmp_path).find(TEXT)
+
+
+def test_text_json_fingerprint_must_match_its_folder(tmp_path):
+    folder = write_entry(tmp_path, TEXT, LibraryEntry(fingerprint=TEXT.fingerprint, strings=(), corrections=()))
+    moved = TEXT.model_copy(update={"fingerprint": "sha256:" + "2" * 64})
+    (folder / "text.json").write_text(moved.model_dump_json(), "utf-8")
+    with pytest.raises(LibraryError, match="text.json"):
+        Library(tmp_path).find(TEXT)
+
+
+def test_text_json_that_todays_text_prep_refuses_names_the_file(tmp_path):
+    folder = write_entry(tmp_path, TEXT, LibraryEntry(fingerprint=TEXT.fingerprint, strings=(), corrections=()))
+    stored = json.loads(TEXT.model_dump_json())
+    stored["lines"][0]["text"] = "Ⲁ̅ⲃ̅ⲅ̅"  # an abbreviation that isn't in the table, as if removed since
+    (folder / "text.json").write_text(json.dumps(stored, ensure_ascii=False), "utf-8")
+    with pytest.raises(LibraryError, match=r"text\.json.*older text-prep rules"):
+        Library(tmp_path).find(TEXT)
+
+
+def test_a_fingerprint_that_is_not_a_hash_names_no_folder(tmp_path):
+    root = tmp_path / "lib"
+    escaping = TEXT.model_copy(update={"fingerprint": "sha256:../escaped"})
+    with pytest.raises(LibraryError, match=re.escape("sha256:../escaped")):
+        Library(root).add_string(escaping, STRING)
+    assert not (tmp_path / "escaped").exists()
+    assert not root.exists()
+
+
+def test_a_new_entry_never_overwrites_one_with_its_fingerprint(tmp_path):
+    library = Library(tmp_path)
+    library.add_string(TEXT, STRING)
+    folder = tmp_path / hex_of(TEXT)
+    before = {name: (folder / name).read_text("utf-8") for name in ("entry.json", "text.json")}
+    # a different hymn's text, carrying this entry's fingerprint
+    impostor = prepared(EXCERPTS["tenthino"]).model_copy(update={"fingerprint": TEXT.fingerprint})
+    with pytest.raises(LibraryError, match=re.escape(str(folder / "entry.json"))):
+        library.add_correction(impostor, FIX)
+    assert {name: (folder / name).read_text("utf-8") for name in before} == before
 
 
 def test_a_save_leaves_no_temporary_file(tmp_path):

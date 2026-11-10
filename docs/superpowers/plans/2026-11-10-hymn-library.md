@@ -225,16 +225,23 @@ Twins:
 
 ### Task 4: Calibrate on the owner's real texts
 
-This task is blocked until the owner's files are in `work/library-check/`. The controller runs it; nothing here is committed except any change to the constants and RULES.md.
+This task is blocked until the owner's files are in `work/library-check/`. The controller runs it; nothing here is committed except any change to the constants, the rules and RULES.md.
+
+The calibration set should include these kinds of pair:
+- a dropped line next to a spelling difference;
+- dense spelling differences;
+- a one-edit name twin;
+- a section of a hymn;
+- two hymns joined.
 
 - [ ] **Step 1:** Run `.venv/bin/python -m hymnstring.library check work/library-check` and report every pair's line and the summary.
 - [ ] **Step 2:** If any pair is wrong:
-  - work out the smallest change to `fold`, `allowed_edits` or `MIN_SCORE` that makes every pair right without failing the Task 1 tests;
+  - work out the smallest change that makes every pair right without failing the Task 1 tests. It may change a constant (`MIN_SCORE`, or the numbers in `allowed_edits`), or a rule in RULES.md, such as `fold` or rule 3, with the owner's sign-off;
   - record it as a ruling;
   - make it with a test row for the real case, written as a literal of a few folded words, not the hymn text;
   - re-run `check`.
 
   If no such change exists, stop and report.
-- [ ] **Step 3:** Update the open questions in `hymnstring/library/RULES.md` with what the real set showed: the number of pairs, the lowest same-hymn score, and the highest score among different hymns. Run the whole suite and commit: `git commit -m "Calibrate the hymn match on real second sources"`.
+- [ ] **Step 3:** Update the open questions in `hymnstring/library/RULES.md` with what the real set showed: the number of pairs, the lowest same-hymn score, the largest `spelling_margin` over same-hymn pairs, and the smallest `change_margin` over different-hymn pairs. Run the whole suite and commit: `git commit -m "Calibrate the hymn match on real second sources"`.
 
 The milestone is done when Tasks 1 to 3 pass and Task 4's `check` reports 0 wrong on the owner's set.

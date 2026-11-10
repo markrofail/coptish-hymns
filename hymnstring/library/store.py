@@ -1,6 +1,7 @@
 """The hymn library on disk: one folder per hymn, found by its text."""
 
 import os
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,8 +12,11 @@ from pydantic import BaseModel, ValidationError
 from hymnstring.contracts.judgement import HymnString, LibraryEntry, ReviewRecord
 from hymnstring.contracts.text import PreparedText
 from hymnstring.library.match import compare, same_hymn, skeleton
+from hymnstring.text import TextError
 
 T = TypeVar("T", bound=BaseModel)
+
+_FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 class LibraryError(Exception):
@@ -57,29 +61,49 @@ def _read(path: Path, model: type[T]) -> T:
         raise LibraryError(f"{path} is not valid: {error}") from error
 
 
+def _folder_name(fingerprint: str) -> str:
+    """The folder a fingerprint names, once it is known to be a hash and nothing else."""
+    if not _FINGERPRINT.fullmatch(fingerprint):
+        raise LibraryError(f"fingerprint {fingerprint!r} is not sha256: and 64 lowercase hex digits, so it names no folder")
+    return fingerprint.removeprefix("sha256:")
+
+
+def _check_folder(path: Path, fingerprint: str) -> None:
+    if fingerprint != "sha256:" + path.parent.name:
+        raise LibraryError(f"{path} holds fingerprint {fingerprint}, not sha256:{path.parent.name}")
+
+
 class Library:
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
 
-    def _stored(self) -> list[tuple[LibraryEntry, PreparedText]]:
+    def _stored(self) -> list[tuple[LibraryEntry, tuple[str, ...]]]:
+        """Each entry, with the skeleton of its text."""
         if not self.root.is_dir():
             return []
         stored = []
         for folder in sorted(self.root.iterdir()):
-            entry_path = folder / "entry.json"
+            entry_path, text_path = folder / "entry.json", folder / "text.json"
             if not entry_path.is_file():
                 continue
             entry = _read(entry_path, LibraryEntry)
-            if entry.fingerprint.removeprefix("sha256:") != folder.name:
-                raise LibraryError(f"{entry_path} holds fingerprint {entry.fingerprint}, not {folder.name}")
-            stored.append((entry, _read(folder / "text.json", PreparedText)))
+            _check_folder(entry_path, entry.fingerprint)
+            text = _read(text_path, PreparedText)
+            _check_folder(text_path, text.fingerprint)
+            try:
+                words = skeleton(text)
+            except TextError as error:
+                raise LibraryError(
+                    f"{text_path}: today's text prep refuses it, so it may have been made under older text-prep rules: {error}"
+                ) from error
+            stored.append((entry, words))
         return stored
 
     def find(self, text: PreparedText) -> Found | None:
         mine = skeleton(text)
         best: Found | None = None
-        for entry, stored_text in self._stored():
-            comparison = compare(mine, skeleton(stored_text))
+        for entry, words in self._stored():
+            comparison = compare(mine, words)
             if not same_hymn(comparison):
                 continue
             better = best is None or (comparison.score, best.entry.fingerprint) > (best.score, entry.fingerprint)
@@ -92,7 +116,13 @@ class Library:
         return found.entry if found else None
 
     def _save(self, entry: LibraryEntry, text: PreparedText | None) -> None:
-        folder = self.root / entry.fingerprint.removeprefix("sha256:")
+        """Saves the entry, and with a new one its text, which must not land on an existing entry."""
+        folder = self.root / _folder_name(entry.fingerprint)
+        if text is not None and (folder / "entry.json").exists():
+            raise LibraryError(
+                f"{folder / 'entry.json'} already exists under fingerprint {entry.fingerprint}, but its text doesn't match"
+                " the one being added: not overwriting it"
+            )
         folder.mkdir(parents=True, exist_ok=True)
         if text is not None:
             _write_atomically(folder / "text.json", _dump(text))

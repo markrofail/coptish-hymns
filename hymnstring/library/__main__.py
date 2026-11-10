@@ -52,24 +52,34 @@ def _prepare(path: Path) -> PreparedText:
         raise CommandError(f"{path}: {_one_line(error)}") from error
 
 
+def _load_text(path: Path) -> PreparedText:
+    """A --text file, which today's text prep must still read, as the library will."""
+    text = _load(path, PreparedText)
+    try:
+        skeleton(text)
+    except TextError as error:
+        raise CommandError(f"{path}: text prep refuses it: {_one_line(error)}") from error
+    return text
+
+
 def _show(model: BaseModel | None) -> None:
     payload = model.model_dump(mode="json") if model else None
     sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
 
 def _lookup(args: argparse.Namespace) -> int:
-    _show(Library(args.library).lookup(_load(args.text, PreparedText)))
+    _show(Library(args.library).lookup(_load_text(args.text)))
     return 0
 
 
 def _add_string(args: argparse.Namespace) -> int:
-    text, string = _load(args.text, PreparedText), _load(args.string, HymnString)
+    text, string = _load_text(args.text), _load(args.string, HymnString)
     _show(Library(args.library).add_string(text, string))
     return 0
 
 
 def _add_correction(args: argparse.Namespace) -> int:
-    text, correction = _load(args.text, PreparedText), _load(args.correction, ReviewRecord)
+    text, correction = _load_text(args.text), _load(args.correction, ReviewRecord)
     _show(Library(args.library).add_correction(text, correction))
     return 0
 
@@ -78,15 +88,26 @@ def _hymn_of(path: Path) -> str:
     return path.stem.partition("-")[2]
 
 
+def _cut(words: str) -> str:
+    return words if len(words) <= 40 else words[:39] + "…"
+
+
+def _margin(margin: int | None) -> str:
+    return "none" if margin is None else str(margin)
+
+
 def _check(args: argparse.Namespace) -> int:
     if not args.folder.is_dir():
         raise CommandError(f"{args.folder}: not a folder")
     skeletons = {}
     for path in sorted(args.folder.glob("*.txt")):
+        if "-" not in path.stem:
+            print(f"left out: {path}: the name has no '-', so it names no hymn", file=sys.stderr)
+            continue
         try:
             skeletons[path] = skeleton(_prepare(path))
         except CommandError as error:
-            print(f"left out: {error}")
+            print(f"left out: {error}", file=sys.stderr)
     pairs = wrong = 0
     for a, b in combinations(skeletons, 2):
         comparison = compare(skeletons[a], skeletons[b])
@@ -95,12 +116,14 @@ def _check(args: argparse.Namespace) -> int:
         wrong += expected != verdict
         line = (
             f"{a.name} {b.name} expected {'same' if expected else 'different'}"
-            f" verdict {'same' if verdict else 'different'} {comparison.score:.3f}"
+            f" verdict {'same' if verdict else 'different'} score {comparison.score:.3f}"
+            f" changes {len(comparison.word_changes)} spelling_margin {_margin(comparison.spelling_margin)}"
+            f" change_margin {_margin(comparison.change_margin)}"
         )
         if comparison.word_changes:
             old, new = comparison.word_changes[0]
-            line += f" first change {old} -> {new}"
-        print(line)
+            line += f" first change {_cut(old)} -> {_cut(new)}"
+        print(("WRONG " if expected != verdict else "") + line)
     print(f"{pairs} pairs, {wrong} wrong")
     return 0
 
@@ -132,6 +155,10 @@ def main(argv: list[str] | None = None) -> int:
         print(error, file=sys.stderr)
     except LibraryError as error:
         print(f"library: {_one_line(error)}", file=sys.stderr)
+    except TextError as error:
+        print(f"text: {_one_line(error)}", file=sys.stderr)
+    except OSError as error:  # an unwritable --library, or one that is a file
+        print(f"cannot read or write: {_one_line(error)}", file=sys.stderr)
     return 2
 
 
