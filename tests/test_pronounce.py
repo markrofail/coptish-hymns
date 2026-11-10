@@ -182,3 +182,20 @@ def test_hand_checked_uncorrected_word(fifty):
         (("w", "o", "j"), "woy"),
         (("n", "i"), "ni"),
     ]
+
+
+def test_a_letter_no_rule_reads_raises_pronounce_error_naming_it_and_the_word(tmp_path):
+    odd = PreparedText.model_validate(
+        {
+            "fingerprint": "odd",
+            "tradition": "greco_bohairic",
+            "syllables": [
+                {"index": 0, "text": "ⲁ", "word_index": 0, "is_greek": False, "implied_vowel": None},
+                {"index": 1, "text": "ⲋⲁ", "word_index": 0, "is_greek": False, "implied_vowel": None},
+            ],
+            "lines": [{"index": 0, "verse_index": 0, "text": "ⲁⲋⲁ", "first_syllable": 0, "last_syllable": 1, "repeat_of": None}],
+        }
+    )
+    with pytest.raises(PronounceError) as error:
+        pronounce(odd, Recorder(tmp_path, mode="replay"))
+    assert "ⲋ" in str(error.value) and "ⲁⲋⲁ" in str(error.value)

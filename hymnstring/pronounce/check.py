@@ -53,9 +53,9 @@ def _covers(word: _Word, outcome: tuple[str, str]) -> bool:
     """Whether that letter itself gives that sound in the table's reading of the word."""
     letter, sound = outcome
     entries = letter_sounds(word.syllables, word.greek)
-    if letter == "ⲏⲓ":  # rule 4's silent ⲓ: the ⲏ and the ⲓ after it give the sound between them
+    if letter == "ⲏⲓ":  # rule 4's silent ⲓ: only when the ⲓ after the ⲏ gives no sound is the ⲏ's i this rule's
         return any(
-            a == "ⲏ" and b == "ⲓ" and sound in (*a_sounds, *b_sounds)
+            a == "ⲏ" and b == "ⲓ" and not b_sounds and sound in a_sounds
             for (a, a_sounds), (b, b_sounds) in zip(entries, entries[1:])
         )
     return any(entry == letter and sound in sounds for entry, sounds in entries)

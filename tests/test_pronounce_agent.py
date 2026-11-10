@@ -10,10 +10,9 @@ import pytest
 from hymnstring.contracts import HymnText
 from hymnstring.llm import LLMError, Recorder, ReplayMiss
 from hymnstring.pronounce import INVENTORY, word_sounds
+from pronounce_helpers import FIFTY_LINES, JINKIM, RECORDED
 from hymnstring.pronounce.agent import PROMPT, SCHEMA, Correction, Word, _request, exceptions, words_of
 from hymnstring.text import prepare
-
-JINKIM_MARK = "\u0300"
 
 
 class Fake:
@@ -25,13 +24,16 @@ class Fake:
         self.fail = fail  # a user message whose request raises
         self.calls = []
 
-    def ask_json(self, name, system, user, schema):
+    def ask_json(self, name, system, user, schema, check=None):
         if user == self.slow:
             time.sleep(0.2)
         self.calls.append((name, system, user, schema))  # in order of finishing
         if user == self.fail:
             raise LLMError("boom")
-        return self.answers.get(user, {"corrections": []})
+        got = self.answers.get(user, {"corrections": []})
+        if check:
+            check(got)
+        return got
 
 
 def word(index, syllables, greek=None):
@@ -82,6 +84,10 @@ def test_an_empty_answer_gives_no_corrections():
         (dict(added=[entry(7, 0, "ⲁ")]), "syllable"),
         (dict(reason=""), "reason"),
         (dict(reason="  "), "reason"),
+        (dict(sounds=[["a"], [], ["a", "m"]]), "syllable 1 has no sounds"),
+        (dict(silent=[entry(1, 0, "\u0300")]), "letter"),
+        (dict(added=[entry(1, 0, ".")]), "letter"),
+        (dict(added=[entry(1, 0, "\u0300")]), "letter"),
     ],
 )
 def test_each_refused_shape_raises_naming_the_word(fields, problem):
@@ -101,8 +107,10 @@ def test_two_corrections_for_one_word_raise_naming_the_word():
 
 def test_a_silent_position_counts_combining_marks():
     marked = word(0, ("ⲉ̀ⲡ", "ⲙⲁ"))
-    ok = run(dict(sounds=[["e", "p"], ["m", "a"]], silent=[entry(0, 1, "̀")]), words=(marked,))
-    assert ok[0].silent == ((0, 1, "̀"),)
+    ok = run(dict(sounds=[["e", "p"], ["m", "a"]], silent=[entry(0, 2, "ⲡ")]), words=(marked,))
+    assert ok[0].silent == ((0, 2, "ⲡ"),)
+    with pytest.raises(LLMError, match="letter"):  # a mark is not a letter, though it has a position
+        run(dict(sounds=[["e", "p"], ["m", "a"]], silent=[entry(0, 1, "\u0300")]), words=(marked,))
 
 
 def test_an_added_position_may_be_the_end():
@@ -154,7 +162,10 @@ def test_the_same_word_in_two_texts_gives_the_identical_request():
     fakes = (Fake(), Fake())
     exceptions(one, fakes[0])
     exceptions(other, fakes[1])
-    assert _request(mine) in {c[2] for c in fakes[0].calls} & {c[2] for c in fakes[1].calls}
+    assert sorted(c[2] for c in fakes[0].calls) == sorted(_request(w) for w in one)
+    assert sorted(c[2] for c in fakes[1].calls) == sorted(_request(w) for w in other)
+    assert [c[2] for c in fakes[0].calls].count(_request(mine)) == 1
+    assert [c[2] for c in fakes[1].calls].count(_request(yours)) == 1
 
 
 def test_results_come_back_in_word_order_though_the_first_word_answers_last():
@@ -229,14 +240,98 @@ def test_a_miss_in_replay_names_the_file(tmp_path):
 
 
 def test_the_recorded_answer_replays():
-    from pronounce_helpers import FIFTY_LINES, RECORDED
-
     words = words_of(FIFTY_LINES)
     got = exceptions(words, Recorder(RECORDED, mode="replay"))
 
-    emmanuel = ("ⲛ" + JINKIM_MARK, "Ⲉⲙ", "ⲙⲁ", "ⲛⲟⲩ", "ⲏⲗ")
+    emmanuel = ("ⲛ" + JINKIM, "Ⲉⲙ", "ⲙⲁ", "ⲛⲟⲩ", "ⲏⲗ")
     assert len(got) == 1
     assert words[got[0].index].syllables == emmanuel
     assert got[0].sounds == (("e", "n"), ("e", "m"), ("m", "a"), ("n", "u"), ("i", "l"))
     assert got[0].silent == () and got[0].added == ()
     assert got[0].reason
+
+
+CASED = (word(0, ("Ⲭⲉ", "ⲣⲉ"), (True, True)), word(1, ("ⲭⲉ", "ⲣⲉ"), (True, True)))
+
+
+def test_a_word_and_its_capitalised_form_send_the_identical_lowercase_request():
+    upper, lower = CASED
+    assert _request(upper) == _request(lower)
+    assert "Ⲭ" not in _request(upper) and '"ⲭⲉ"' in _request(upper)
+    assert '"greek":[true,true]' in _request(upper)
+    fake = Fake()
+    exceptions(CASED, fake)
+    assert [c[2] for c in fake.calls] == [_request(lower)]  # asked once
+
+
+def test_the_lowercase_request_keeps_the_jinkim_and_leaves_lowercase_words_unchanged():
+    marked = word(0, ("Ⲛ" + JINKIM, "ⲑⲟⲕ"))
+    assert json.loads(_request(marked))["syllables"] == ["ⲛ" + JINKIM, "ⲑⲟⲕ"]
+    assert json.loads(_request(WORDS[0]))["syllables"] == list(WORDS[0].syllables)
+
+
+def test_a_correction_for_a_capitalised_word_applies_to_both_case_variants():
+    upper, lower = CASED
+    fields = dict(sounds=[["ʃ", "e"], ["r", "e"]], silent=[entry(0, 0, "ⲭ")], added=[])
+    fake = Fake({_request(upper): answer(**fields)})
+    got = exceptions(CASED, fake)
+    assert [(c.index, c.sounds) for c in got] == [(0, (("ʃ", "e"), ("r", "e"))), (1, (("ʃ", "e"), ("r", "e")))]
+    # each carries the letter as written in its own word
+    assert got[0].silent == ((0, 0, "Ⲭ"),)
+    assert got[1].silent == ((0, 0, "ⲭ"),)
+
+
+def test_a_silent_letter_given_in_lowercase_for_a_capital_is_accepted_and_the_flag_keeps_the_capital():
+    (got,) = run(dict(sounds=[["e"], ["r", "e"]], silent=[entry(0, 0, "ⲉ")]), words=(word(0, ("Ⲉ", "ⲣⲉ")),))
+    assert got.silent == ((0, 0, "Ⲉ"),)
+    (got,) = run(dict(sounds=[["e"], ["r", "e"]], silent=[entry(0, 0, "Ⲉ")]), words=(word(0, ("ⲉ", "ⲣⲉ")),))
+    assert got.silent == ((0, 0, "ⲉ"),)
+    with pytest.raises(LLMError, match="letter"):
+        run(dict(sounds=[["e"], ["r", "e"]], silent=[entry(0, 0, "ⲣ")]), words=(word(0, ("Ⲉ", "ⲣⲉ")),))
+
+
+def test_words_of_still_keeps_case_variants_apart():
+    words = words_of(text_with("Ⲭⲉⲣⲉ ⲭⲉⲣⲉ"))
+    assert [w.syllables for w in words] == [("Ⲭⲉ", "ⲣⲉ"), ("ⲭⲉ", "ⲣⲉ")]
+    assert [w.index for w in words] == [0, 1]
+
+
+class Mute:
+    """A recorder that raises a given error for every request."""
+
+    def __init__(self, error):
+        self.error = error
+
+    def ask_json(self, name, system, user, schema, check=None):
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error", [LLMError("the call ended with stop_reason refusal"), LLMError("the answer is not valid JSON"), ReplayMiss("no recording x in /store")]
+)
+def test_every_error_for_a_word_names_the_word_and_keeps_its_type(error):
+    with pytest.raises(type(error)) as caught:
+        exceptions(WORDS[:1], Mute(error))
+    assert "ⲁⲃⲣⲁⲁⲙ" in str(caught.value)
+    assert str(error) in str(caught.value)
+
+
+def test_the_first_error_in_word_order_is_raised_after_every_request_finishes():
+    class Both(Fake):
+        def ask_json(self, name, system, user, schema, check=None):
+            if user == _request(WORDS[0]):
+                time.sleep(0.2)
+                raise LLMError("late")
+            return super().ask_json(name, system, user, schema, check)
+
+    fake = Both(fail=_request(WORDS[1]))
+    with pytest.raises(LLMError, match="late") as caught:
+        exceptions(WORDS, fake)
+    assert "ⲁⲃⲣⲁⲁⲙ" in str(caught.value)
+    assert [c[2] for c in fake.calls] == [_request(WORDS[1])]  # the other request had finished first
+
+
+def test_a_replay_miss_names_the_word_and_the_store(tmp_path):
+    with pytest.raises(ReplayMiss) as caught:
+        exceptions(WORDS[:1], Recorder(tmp_path, mode="replay"))
+    assert "ⲁⲃⲣⲁⲁⲙ" in str(caught.value) and str(tmp_path) in str(caught.value)

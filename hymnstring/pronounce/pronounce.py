@@ -5,7 +5,7 @@ from itertools import groupby
 from hymnstring.contracts.text import LetterFlag, PreparedText, Sounds, SyllableSound
 from hymnstring.llm import Recorder
 from hymnstring.pronounce.agent import exceptions, words_of
-from hymnstring.pronounce.letters import romanise
+from hymnstring.pronounce.letters import UnreadableLetter, romanise
 
 
 class PronounceError(ValueError):
@@ -24,7 +24,10 @@ def pronounce(text: PreparedText, recorder: Recorder) -> Sounds:
     Claude's correction if there is one, the rule table's otherwise."""
     if text.tradition != "greco_bohairic":
         raise PronounceError(f"tradition {text.tradition!r} isn't supported: the rules are for Greco-Bohairic only")
-    words = words_of(text)
+    try:
+        words = words_of(text)
+    except UnreadableLetter as error:
+        raise PronounceError(str(error)) from error
     corrections = {c.index: c for c in exceptions(words, recorder)}
     by_key = {(w.syllables, w.greek): w for w in words}
 

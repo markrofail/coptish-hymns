@@ -29,7 +29,7 @@
 - New dependency: `anthropic==2.7.0` and what it pulls in. Pin them in `pyproject.toml` and `requirements.lock`, and check each one's licence is MIT, BSD, Apache or PSF. Stop and report any other licence.
 - **Never write, log, print or commit an API key.** The key lives in the owner's `~/.zshrc` as `ANTHROPIC_API_KEY`. A shell started with `zsh -ic '…'` has it, and the harness's own shell doesn't.
 - **Tests never call the API.** They run in replay mode, and an autouse fixture makes any attempt to build a real client fail.
-- Only Task 3 may make live calls, and only through the wrapper in record mode, on the inputs that task names.
+- Only Task 3 Step 3 and Task 5 Step 3 may make live calls, and only through the wrapper in record mode, on the inputs that task names.
 - Recorded answers are committed only for text already allowed in the repo: the 50 test lines in `fixtures/text_prep/hand_counts.json`, and literal words written in tests. Recordings of the full hymns go in `work/llm/`, which git ignores. Hymn text from `work/` is never committed.
 - Hazzat steps and lengths are relative; nothing here touches pitch.
 - Follow TDD. Expected sounds are hand-written IPA from RULES.md's examples. A test must never take its expected value from the code it checks.
@@ -155,6 +155,7 @@ Romanised rows: `romanise(("ʃ", "o", "j"))` gives `shoy`, `("θ", "o")` gives `
       - a sound is outside `INVENTORY`;
       - a `silent` position is past its syllable's text;
       - a `silent` letter isn't the letter at that position;
+      - a syllable with no sounds;
       - a reason is empty.
     - A correction that equals the table's sounds, with no gray or red letters, is dropped as a no-op.
 
@@ -175,7 +176,7 @@ It says the tradition is Greco-Bohairic as the Coptic Orthodox Church sings it. 
 - [ ] **Step 2: Run them to see them fail, then implement.**
 - [ ] **Step 3: Record the real answer for the 50 test lines.**
   - Build one `PreparedText` from the lines of `fixtures/text_prep/hand_counts.json` with `prepare` (one line per line, one stanza).
-  - Run `words_of` on it, then `exceptions` with `Recorder(Path("fixtures/llm"), mode="record")`, using `zsh -ic` so that the key is in the environment. One request.
+  - Run `words_of` on it, then `exceptions` with `Recorder(Path("fixtures/llm"), mode="record")`, using `zsh -ic` so that the key is in the environment. One request per distinct word.
   - Commit the recording.
   - In your report, give every correction Claude made, with its reason, and the call's usage. Never print the key or the request headers.
 - [ ] **Step 4: Add `test_the_recorded_answer_replays`.** It replays that recording through `exceptions`, and checks that it applies cleanly and that the number of corrections equals what you reported.
@@ -239,7 +240,7 @@ It says the tradition is Greco-Bohairic as the Coptic Orthodox Church sings it. 
 - [ ] **Step 2: Run them to see them fail, then implement.**
 - [ ] **Step 3: Build the real list,** without committing it:
   - `prepare` each of the three hymns in `work/hymns/*/hymn_text.json`.
-  - `pronounce` each, recording to `work/llm` with `zsh -ic`, one request per hymn.
+  - `pronounce` each, recording to `work/llm` with `zsh -ic`, one request per new word, reusing the test lines' recordings.
   - Build `reasons` by replaying `exceptions(words_of(text), recorder)` for each text.
   - Write `pick_words(..., n=200)` to `work/cantor/pronunciation-check.json`.
   - In the report, give the count, how many words Claude corrected, the rule coverage, and the usage of the three calls.

@@ -1,8 +1,8 @@
 import pytest
 
 from hymnstring.contracts.text import Line, PreparedText, Sounds, Syllable, SyllableSound
-from hymnstring.pronounce.check import OUTCOMES, CheckWord, _covers, _Word, Score, pick_words, score
 from hymnstring.pronounce import word_sounds
+from hymnstring.pronounce.check import OUTCOMES, CheckWord, Score, _covers, _Word, pick_words, score
 from hymnstring.text.words import JINKIM
 
 
@@ -226,3 +226,10 @@ def test_score_nothing_checked():
 def test_score_bad_verdict():
     with pytest.raises(ValueError, match="ⲁ"):
         score(WORDS, {"ⲁ": {"verdict": "maybe"}})
+
+
+def test_hi_is_not_covered_when_the_iota_after_it_is_sung():
+    # text prep splits ⲛⲏ | ⲓ̀: the ⲓ starts its own syllable and is sung, so the ⲏ's i is not rule 4's
+    sung = entry(("ⲛⲏ", "ⲓ̀"))
+    assert sung.sounds == (("n", "i"), ("i",))
+    assert not _covers(sung, ("ⲏⲓ", "i"))

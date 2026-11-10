@@ -2,7 +2,6 @@
 threads, and a checked answer for each."""
 
 import json
-import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import groupby
@@ -11,12 +10,11 @@ from pathlib import Path
 from hymnstring.contracts.text import PreparedText
 from hymnstring.llm import LLMError, Recorder
 from hymnstring.pronounce.letters import INVENTORY, word_sounds
+from hymnstring.text.words import is_coptic_letter
 
 PROMPT = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
 
 WORKERS = 4
-
-COPTIC_LETTER = re.compile("[Ⲁ-⳿Ϣ-ϯ]")
 
 _LETTER_LIST = {
     "type": "array",
@@ -92,9 +90,10 @@ def _canonical(value) -> str:
 
 
 def _request(word: Word) -> str:
-    """One word's request. No index, so a word gets the same request in every text."""
+    """One word's request. No index and no capitals, so a word gets the same request in every text,
+    whatever its case there."""
     return _canonical(
-        {"syllables": list(word.syllables), "greek": list(word.greek), "sounds": [list(s) for s in word.sounds]}
+        {"syllables": [syllable.lower() for syllable in word.syllables], "greek": list(word.greek), "sounds": [list(s) for s in word.sounds]}
     )
 
 
@@ -109,12 +108,15 @@ def _entries(word: Word, raw: list[dict], kind: str) -> tuple[tuple[int, int, st
         if kind == "silent":
             if not 0 <= position < len(text):
                 raise LLMError(f"{where}: the position {position} is past the syllable {text!r}")
-            if text[position] != letter:
+            if len(letter) != 1 or not is_coptic_letter(letter):
+                raise LLMError(f"{where}: the letter {letter!r} is not a single Coptic letter")
+            if text[position].lower() != letter.lower():
                 raise LLMError(f"{where}: the letter at position {position} of {text!r} is {text[position]!r}")
+            letter = text[position]  # as written in this word
         else:
             if not 0 <= position <= len(text):
                 raise LLMError(f"{where}: the position {position} is past the syllable {text!r}")
-            if not COPTIC_LETTER.fullmatch(letter):
+            if len(letter) != 1 or not is_coptic_letter(letter):
                 raise LLMError(f"{where}: the letter {letter!r} is not a single Coptic letter")
         out.append((syllable, position, letter))
     return tuple(out)
@@ -133,6 +135,9 @@ def _check(word: Word, raw: dict) -> Correction | None:
     for sound in (sound for syllable in sounds for sound in syllable):
         if sound not in INVENTORY:
             raise LLMError(f"{name}: the sound {sound!r} is not one of the sounds")
+    for number, syllable in enumerate(sounds):
+        if not syllable:
+            raise LLMError(f"{name}: syllable {number} has no sounds")
     silent = _entries(word, item["silent"], "silent")
     added = _entries(word, item["added"], "added")
     if not item["reason"].strip():
@@ -142,10 +147,35 @@ def _check(word: Word, raw: dict) -> Correction | None:
     return Correction(word.index, sounds, silent, added, item["reason"])
 
 
+def _ask(group: list[Word], recorder: Recorder) -> dict:
+    """One request for a group of words with the same request. Its errors name the first word."""
+    first = group[0]
+    name = f"word {''.join(first.syllables)!r}"
+    try:
+        return recorder.ask_json(
+            "pronunciation", PROMPT, _request(first), SCHEMA, check=lambda raw: _check(first, raw)
+        )
+    except LLMError as error:
+        if name in str(error):
+            raise
+        raise type(error)(f"{name}: {error}") from error
+
+
 def exceptions(words: tuple[Word, ...], recorder: Recorder) -> tuple[Correction, ...]:
-    """Ask Claude about each word in its own request; refuse an answer that doesn't hold up.
-    Corrections come back in word order. The first error raised propagates."""
+    """Ask Claude about each distinct request once, in its own request; refuse an answer that doesn't hold up.
+    The words that differ only in case share a request and its answer. Corrections come back in word
+    order. Every request finishes first, then the first error in word order is raised."""
+    groups: dict[str, list[Word]] = {}
+    for word in words:
+        groups.setdefault(_request(word), []).append(word)
+    ordered = list(groups.values())
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        answers = list(pool.map(lambda w: recorder.ask_json("pronunciation", PROMPT, _request(w), SCHEMA), words))
-    checked = (_check(word, raw) for word, raw in zip(words, answers))
-    return tuple(c for c in checked if c is not None)
+        futures = [pool.submit(_ask, group, recorder) for group in ordered]
+    corrections: dict[int, Correction] = {}
+    for group, future in zip(ordered, futures):
+        raw = future.result()  # raises the first error in word order, all requests being done
+        for word in group:
+            correction = _check(word, raw)
+            if correction is not None:
+                corrections[word.index] = correction
+    return tuple(corrections[i] for i in sorted(corrections))

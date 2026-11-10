@@ -26,8 +26,9 @@ class FakeStream:
 
 
 class FakeClient:
-    def __init__(self, text='{"a": "ⲁ"}', stop_reason="end_turn"):
+    def __init__(self, text='{"a": "ⲁ"}', stop_reason="end_turn", raises=None):
         self.calls = []
+        self.raises = raises
         self.message = SimpleNamespace(
             content=[
                 SimpleNamespace(type="thinking", thinking="hmm"),
@@ -41,6 +42,8 @@ class FakeClient:
 
     def _stream(self, **kwargs):
         self.calls.append(kwargs)
+        if self.raises:
+            raise self.raises
         return FakeStream(self.message)
 
 
@@ -52,6 +55,7 @@ def test_replay_miss_names_the_file(tmp_path):
     with pytest.raises(ReplayMiss) as err:
         recorder(tmp_path, mode="replay").ask_json("greet", "s", "u", SCHEMA)
     assert "greet-" in str(err.value)
+    assert str(tmp_path) in str(err.value)
     assert "HYMNSTRING_LLM=record" in str(err.value)
 
 
@@ -228,3 +232,54 @@ def test_threads_asking_at_once_build_one_client(tmp_path, monkeypatch):
     assert errors == []
     assert len(built) == 1
     assert len(client.calls) == 8
+
+
+def refuse(answer):
+    raise LLMError("word 'x': not good")
+
+
+def test_a_refused_answer_in_record_mode_saves_nothing_and_re_raises(tmp_path):
+    client = FakeClient()
+    with pytest.raises(LLMError, match="not good"):
+        recorder(tmp_path, client).ask_json("n", "s", "u", SCHEMA, check=refuse)
+    assert len(client.calls) == 1
+    assert list(tmp_path.glob("*.json")) == []
+
+
+def test_a_checked_answer_is_saved_and_the_check_sees_the_parsed_answer(tmp_path):
+    seen = []
+    got = recorder(tmp_path, FakeClient()).ask_json("n", "s", "u", SCHEMA, check=seen.append)
+    assert seen == [{"a": "ⲁ"}] and got == {"a": "ⲁ"}
+    assert len(list(tmp_path.glob("n-*.json"))) == 1
+
+
+@pytest.mark.parametrize("mode", ["replay", "record"])
+def test_a_stored_recording_that_fails_its_check_names_the_file_and_what_to_do(tmp_path, mode):
+    recorder(tmp_path, FakeClient()).ask_json("n", "s", "u", SCHEMA)
+    (path,) = tmp_path.glob("n-*.json")
+    client = FakeClient()
+    with pytest.raises(LLMError) as error:
+        recorder(tmp_path, client, mode=mode).ask_json("n", "s", "u", SCHEMA, check=refuse)
+    message = str(error.value)
+    assert str(path.resolve()) in message
+    assert "delete it and rerun with HYMNSTRING_LLM=record to ask again" in message
+    assert "not good" in message
+    assert client.calls == [] and path.exists()
+
+
+def test_a_check_that_passes_leaves_a_stored_recording_alone(tmp_path):
+    recorder(tmp_path, FakeClient()).ask_json("n", "s", "u", SCHEMA)
+    assert recorder(tmp_path, mode="replay").ask_json("n", "s", "u", SCHEMA, check=lambda a: None) == {"a": "ⲁ"}
+
+
+def test_an_sdk_error_becomes_an_llm_error_without_the_request_headers(tmp_path):
+    import anthropic
+    import httpx2
+
+    request = httpx2.Request("POST", "https://api.example/v1", headers={"x-api-key": "sk-ant-secret"})
+    client = FakeClient(raises=anthropic.APIConnectionError(message="Connection error.", request=request))
+    with pytest.raises(LLMError) as error:
+        recorder(tmp_path, client).ask_json("n", "s", "u", SCHEMA)
+    assert "Connection error." in str(error.value)
+    assert "sk-ant" not in str(error.value)
+    assert list(tmp_path.glob("*.json")) == []

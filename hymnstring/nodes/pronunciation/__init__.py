@@ -10,7 +10,10 @@ from hymnstring.pronounce import PronounceError, pronounce
 
 
 def run(given: PreparedText) -> Sounds:
-    recorder = Recorder(Path(os.environ.get("HYMNSTRING_LLM_STORE", "work/llm")))
+    try:
+        recorder = Recorder(Path(os.environ.get("HYMNSTRING_LLM_STORE", "work/llm")))
+    except ValueError as error:  # a bad HYMNSTRING_LLM value
+        raise ContractError(f"pronunciation: {error}") from error
     try:
         return pronounce(given, recorder)
     except PronounceError as error:

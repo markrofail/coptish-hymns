@@ -23,6 +23,10 @@ W_WORDS = ("ⲟⲩⲟϩ", "ⲟⲩⲁⲓ")  # the exceptions to rule 5: at the st
 EXCEPTIONS = (*W_WORDS, LORD)
 
 
+class UnreadableLetter(ValueError):
+    """A letter that no rule reads."""
+
+
 @dataclass(frozen=True)
 class Ctx:
     """One letter in its word. The word is its letters in lowercase, without marks."""
@@ -143,7 +147,7 @@ def _read(syllables: tuple[str, ...], greek: tuple[bool, ...]) -> list[tuple[str
     text = "".join(word)
     for letter in word:
         if letter not in LETTERS:
-            raise ValueError(f"no rule reads the letter {letter!r} in the word {''.join(syllables)!r}")
+            raise UnreadableLetter(f"no rule reads the letter {letter!r} in the word {''.join(syllables)!r}")
     syllable_of = tuple(number for _, number in letters)
     starts = {w: len(text) - len(w) for w in EXCEPTIONS if text.endswith(w)}
     out: list[tuple[str, int, tuple[str, ...], int | None]] = []
@@ -157,7 +161,8 @@ def _read(syllables: tuple[str, ...], greek: tuple[bool, ...]) -> list[tuple[str
             i += 2
             continue
         sounds = LETTERS[word[i]](c)
-        if JINKIM in mark_and_letter and word[i] not in VOWELS:  # rule 16
+        consonant_upsilon = word[i] == "ⲩ" and sounds == ("v",)  # rule 6's v is a consonant
+        if JINKIM in mark_and_letter and (word[i] not in VOWELS or consonant_upsilon):  # rule 16
             sounds = ("e", *sounds)
         out.append((word[i], number, sounds, None))
         i += 1

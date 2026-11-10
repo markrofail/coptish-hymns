@@ -120,6 +120,8 @@ ROWS = [
     (("ϧ̀", "ⲁ"), False, "e x / a", "16"),
     (("ⲉ̀", "ⲃ̀", "ⲟⲗ"), False, "e / e v / o l", "16 7"),
     (("ϯ̀",), False, "e t i", "16"),
+    # a jinkim on a ⲩ that rule 6 reads as v (after ⲁ ⲉ ⲏ) is a consonant, so it gets the e
+    (("ⲁ", "ⲩ̀", "ⲥⲱ", "ⲧⲉⲙ"), False, "a / e v / s o / t e m", "6 16"),
     # rule 17: the w moves to the next syllable and the rest keep their order
     (("ⲉ", "ⲑⲟⲩ", "ⲁⲃ", "ⲟⲩ", "ⲉ"), False, "e / θ o / w a v / o / w e", "5 17"),
     # case never changes a sound
