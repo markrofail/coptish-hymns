@@ -4,12 +4,15 @@ import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
 from hymnstring.contracts.judgement import HymnString, LibraryEntry, ReviewRecord
 from hymnstring.contracts.text import PreparedText
 from hymnstring.library.match import compare, same_hymn, skeleton
+
+T = TypeVar("T", bound=BaseModel)
 
 
 class LibraryError(Exception):
@@ -43,7 +46,7 @@ def _write_atomically(path: Path, content: str) -> None:
         raise
 
 
-def _read[T: BaseModel](path: Path, model: type[T]) -> T:
+def _read(path: Path, model: type[T]) -> T:
     try:
         raw = path.read_text("utf-8")
     except (OSError, UnicodeDecodeError) as error:
