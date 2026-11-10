@@ -11,6 +11,8 @@ from hymnstring.pronounce import INVENTORY, word_sounds
 from hymnstring.pronounce.agent import PROMPT, SCHEMA, Correction, Word, exceptions, words_of
 from hymnstring.text import prepare
 
+JINKIM_MARK = "\u0300"
+
 
 class Fake:
     """Stands in for Recorder: returns one literal answer and keeps the request."""
@@ -177,3 +179,17 @@ def test_the_same_letters_with_a_different_greek_flag_are_different_words():
 def test_a_miss_in_replay_names_the_file(tmp_path):
     with pytest.raises(ReplayMiss, match="pronunciation-"):
         exceptions(WORDS, Recorder(tmp_path, mode="replay"))
+
+
+def test_the_recorded_answer_replays():
+    from pronounce_helpers import FIFTY_LINES, RECORDED
+
+    words = words_of(FIFTY_LINES)
+    got = exceptions(words, Recorder(RECORDED, mode="replay"))
+
+    emmanuel = ("ⲛ" + JINKIM_MARK, "Ⲉⲙ", "ⲙⲁ", "ⲛⲟⲩ", "ⲏⲗ")
+    assert len(got) == 1
+    assert words[got[0].index].syllables == emmanuel
+    assert got[0].sounds == (("e", "n"), ("e", "m"), ("m", "a"), ("n", "u"), ("i", "l"))
+    assert got[0].silent == () and got[0].added == ()
+    assert got[0].reason

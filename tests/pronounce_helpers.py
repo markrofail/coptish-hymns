@@ -1,10 +1,24 @@
 """Shared by the pronunciation tests: a small literal text, Claude's literal answer, and a recording of it."""
 
 import json
+from pathlib import Path
 
-from hymnstring.contracts import PreparedText
+from hymnstring.contracts import HymnText, PreparedText
 from hymnstring.llm import Recorder
 from hymnstring.pronounce.agent import PROMPT, SCHEMA, _request, words_of
+from hymnstring.text import prepare
+
+ROOT = Path(__file__).parent.parent
+RECORDED = ROOT / "fixtures/llm"
+
+
+def _fifty_lines():
+    """The 50 hand-counted lines, built exactly as the recording was made."""
+    lines = json.loads((ROOT / "fixtures/text_prep/hand_counts.json").read_text("utf-8"))["lines"]
+    return prepare(HymnText(text="\n".join(entry["line"] for entry in lines), tradition="greco_bohairic"))
+
+
+FIFTY_LINES = _fifty_lines()
 
 JINKIM = "̀"
 

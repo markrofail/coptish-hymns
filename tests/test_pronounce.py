@@ -1,10 +1,12 @@
 """pronounce() on a small literal text, replaying a recording written by hand into tmp_path."""
 
+import re
+
 import pytest
 
-from pronounce_helpers import ANSWER, TEXT, record
+from pronounce_helpers import ANSWER, FIFTY_LINES, RECORDED, TEXT, record
 from hymnstring.contracts import PreparedText, Sounds
-from hymnstring.llm import LLMError
+from hymnstring.llm import LLMError, Recorder
 from hymnstring.pronounce import PronounceError, pronounce
 from hymnstring.pronounce.agent import words_of
 
@@ -103,3 +105,80 @@ def test_a_bad_answer_is_an_llm_error(tmp_path):
     bad = record(tmp_path, {"corrections": [{**ANSWER["corrections"][0], "index": 9}]})
     with pytest.raises(LLMError):
         pronounce(TEXT, bad)
+
+
+# The recorded answer for the 50 lines: one correction, the name Emmanuel.
+EMMANUEL = ("ⲛ\u0300", "Ⲉⲙ", "ⲙⲁ", "ⲛⲟⲩ", "ⲏⲗ")
+EMMANUEL_SOUNDS = [("e", "n"), ("e", "m"), ("m", "a"), ("n", "u"), ("i", "l")]
+
+
+@pytest.fixture(scope="module")
+def fifty():
+    return pronounce(FIFTY_LINES, Recorder(RECORDED, mode="replay"))
+
+
+def _words_by_syllable():
+    """For each syllable index, its words_of entry, found by syllable texts and Greek flags."""
+    table = {(w.syllables, w.greek): w for w in words_of(FIFTY_LINES)}
+    members = {}
+    for s in FIFTY_LINES.syllables:
+        members.setdefault(s.word_index, []).append(s)
+    return {
+        s.index: (table[(tuple(p.text for p in group), tuple(p.is_greek for p in group))], i)
+        for group in members.values()
+        for i, s in enumerate(group)
+    }
+
+
+def test_the_fifty_lines_replay_as_valid_sounds_in_order(fifty):
+    assert Sounds.model_validate(fifty.model_dump(mode="json")) == fifty
+    assert [s.syllable_index for s in fifty.syllables] == list(range(584))
+
+
+def test_the_fifty_lines_give_byte_identical_runs(fifty):
+    again = pronounce(FIFTY_LINES, Recorder(RECORDED, mode="replay"))
+    assert again.model_dump_json() == fifty.model_dump_json()
+
+
+def test_every_romanised_form_of_the_fifty_lines_is_lowercase_letters(fifty):
+    assert all(re.fullmatch(r"[a-z']+", s.romanised) for s in fifty.syllables)
+
+
+def test_emmanuel_carries_claudes_sounds_and_every_other_word_the_tables(fifty):
+    owner = _words_by_syllable()
+    emmanuel_seen = 0
+    for s in fifty.syllables:
+        w, i = owner[s.syllable_index]
+        if w.syllables == EMMANUEL:
+            emmanuel_seen += 1
+            assert s.sounds == EMMANUEL_SOUNDS[i]
+        else:
+            assert s.sounds == w.sounds[i]
+    assert emmanuel_seen >= 5 and emmanuel_seen % 5 == 0
+
+
+def _first_occurrence(result, syllables):
+    texts = [s.text for s in FIFTY_LINES.syllables]
+    n = len(syllables)
+    start = next(k for k in range(len(texts) - n + 1) if tuple(texts[k : k + n]) == syllables)
+    return [(s.sounds, s.romanised) for s in result.syllables[start : start + n]]
+
+
+def test_hand_checked_corrected_word(fifty):
+    assert _first_occurrence(fifty, EMMANUEL) == [
+        (("e", "n"), "en"),
+        (("e", "m"), "em"),
+        (("m", "a"), "ma"),
+        (("n", "u"), "nu"),
+        (("i", "l"), "il"),
+    ]
+
+
+def test_hand_checked_uncorrected_word(fifty):
+    # Rule 5: ⲟⲩ before ⲱ is o, the w opens the next syllable (rule 17); rule 4: ⲓ of ⲱⲓ is j; rule 18: j is y.
+    assert _first_occurrence(fifty, ("ⲡⲓ", "ⲟⲩ", "ⲱⲓ", "ⲛⲓ")) == [
+        (("p", "i"), "pi"),
+        (("o",), "o"),
+        (("w", "o", "j"), "woy"),
+        (("n", "i"), "ni"),
+    ]
