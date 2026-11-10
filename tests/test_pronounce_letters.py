@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from hymnstring.pronounce import INVENTORY, romanise, word_sounds
+from hymnstring.pronounce import INVENTORY, letter_sounds, romanise, word_sounds
 
 # (syllables, Greek flag of each syllable or one flag for all, sounds of each syllable as space-separated text, rules)
 ROWS = [
@@ -187,3 +187,41 @@ def test_no_syllable_of_the_table_rows_is_empty():
     for syllables, greek, _, _ in ROWS:
         flags = greek if isinstance(greek, tuple) else (greek,) * len(syllables)
         assert all(word_sounds(syllables, flags)), syllables
+
+
+# (syllables, Greek flags, each letter with its sounds) worked by hand from RULES.md.
+LETTER_ROWS = [
+    # rule 10 (ⲑ after ⲥ is t), rule 16 (jinkim ⲥ̀ has an e), rule 4 (ⲓ after ⲟ is j)
+    (("ⲡⲓ", "ⲥ̀", "ⲑⲟⲓ"), (False,) * 3,
+     [("ⲡ", "p"), ("ⲓ", "i"), ("ⲥ", "e s"), ("ⲑ", "t"), ("ⲟ", "o"), ("ⲓ", "j")]),
+    # ϯ is t i (14); ⲑ after ϯ is θ (10); the jinkim vowel ⲟ̀ has no e (16)
+    (("ϯ", "ⲑⲉ", "ⲟ̀", "ⲧⲟ", "ⲕⲟⲥ"), (False, True, True, True, True),
+     [("ϯ", "t i"), ("ⲑ", "θ"), ("ⲉ", "e"), ("ⲟ", "o"), ("ⲧ", "t"), ("ⲟ", "o"),
+      ("ⲕ", "k"), ("ⲟ", "o"), ("ⲥ", "s")]),
+    # ⲩ after ⲉ is v (6); a jinkim ⲓ after it is still the vowel i (4)
+    (("ⲙⲉ", "ⲩⲓ̀"), (False, False), [("ⲙ", "m"), ("ⲉ", "e"), ("ⲩ", "v"), ("ⲓ", "i")]),
+    # ⲟⲩ is one entry; between ⲑ and ⲁ it is o with a w (5, 17)
+    (("ⲉ", "ⲑⲟⲩ", "ⲁⲃ"), (False,) * 3,
+     [("ⲉ", "e"), ("ⲑ", "θ"), ("ⲟⲩ", "o w"), ("ⲁ", "a"), ("ⲃ", "b")]),
+    # the silent ⲓ after ⲏ has no sounds (4)
+    (("ⲙ̀", "ⲙⲏⲓ"), (False, False), [("ⲙ", "e m"), ("ⲙ", "m"), ("ⲏ", "i"), ("ⲓ", "")]),
+    # ⲟⲩ before a consonant is u; at the start before a vowel it is a bare o (5)
+    (("ⲟⲩⲛ",), (False,), [("ⲟⲩ", "u"), ("ⲛ", "n")]),
+    (("ⲟⲩ", "ⲁⲛ"), (False, False), [("ⲟⲩ", "o"), ("ⲁ", "a"), ("ⲛ", "n")]),
+    # capitals are lowercased
+    (("Ⲟⲩ",), (False,), [("ⲟⲩ", "u")]),
+]
+
+
+@pytest.mark.parametrize(
+    ("syllables", "greek", "expected"), LETTER_ROWS, ids=["".join(r[0]) for r in LETTER_ROWS]
+)
+def test_letter_sounds(syllables, greek, expected):
+    assert letter_sounds(syllables, greek) == tuple((letter, tuple(s.split())) for letter, s in expected)
+
+
+@pytest.mark.parametrize(("syllables", "greek", "expected"), rows())
+def test_letter_sounds_agree_with_word_sounds(syllables, greek, expected):
+    # a pin on agreement, not a value
+    joined = [sound for _, sounds in letter_sounds(syllables, greek) for sound in sounds]
+    assert joined == [sound for syllable in word_sounds(syllables, greek) for sound in syllable]

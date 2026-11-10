@@ -1,10 +1,10 @@
 """The cantor's list: the words worth checking by hand, and the score of the cantor's answers."""
 
-import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from hymnstring.contracts.text import PreparedText, Sounds, Syllable
+from hymnstring.pronounce.letters import letter_sounds
 from hymnstring.text.words import JINKIM
 
 # RULES.md's context rules: a letter (or letter pair) and a sound it can have.
@@ -46,23 +46,19 @@ class _Word:
     syllables: tuple[str, ...]
     sounds: tuple[tuple[str, ...], ...]
     romanised: tuple[str, ...]
-    greek: bool
-
-
-def _letters(word: str) -> str:
-    plain = unicodedata.normalize("NFD", word.lower())
-    return "".join(c for c in plain if not unicodedata.combining(c))
-
-
-def _has_letter(letters: str, pattern: str) -> bool:
-    if pattern == "ⲩ":
-        return any(c == "ⲩ" and (i == 0 or letters[i - 1] != "ⲟ") for i, c in enumerate(letters))
-    return pattern in letters
+    greek: tuple[bool, ...]  # each syllable's flag
 
 
 def _covers(word: _Word, outcome: tuple[str, str]) -> bool:
+    """Whether that letter itself gives that sound in the table's reading of the word."""
     letter, sound = outcome
-    return _has_letter(_letters(word.word), letter) and any(sound in s for s in word.sounds)
+    entries = letter_sounds(word.syllables, word.greek)
+    if letter == "ⲏⲓ":  # rule 4's silent ⲓ: the ⲏ and the ⲓ after it give the sound between them
+        return any(
+            a == "ⲏ" and b == "ⲓ" and sound in (*a_sounds, *b_sounds)
+            for (a, a_sounds), (b, b_sounds) in zip(entries, entries[1:])
+        )
+    return any(entry == letter and sound in sounds for entry, sounds in entries)
 
 
 def _words(texts: Sequence[PreparedText], sounds: Sequence[Sounds]) -> list[_Word]:
@@ -82,7 +78,7 @@ def _words(texts: Sequence[PreparedText], sounds: Sequence[Sounds]) -> list[_Wor
                 tuple(s.text for s in members),
                 tuple(tuple(by_index[s.index].sounds) for s in members),
                 tuple(by_index[s.index].romanised for s in members),
-                any(s.is_greek for s in members),
+                tuple(s.is_greek for s in members),
             )
     return list(found.values())
 
@@ -92,7 +88,7 @@ def _has_jinkim(word: _Word) -> bool:
 
 
 def _is_greek(word: _Word) -> bool:
-    return word.greek
+    return any(word.greek)
 
 
 def pick_words(

@@ -222,7 +222,7 @@ It says the tradition is Greco-Bohairic as the Coptic Orthodox Church sings it. 
     - `word` is the word as written: its syllable texts joined. `reasons` maps each word Claude corrected, written that way, to Claude's reason; `Sounds` doesn't carry it. A word is `corrected` when it is in `reasons`.
     - It picks distinct words (distinct by `word`), deterministically.
     - First it takes every word Claude corrected.
-    - Then it covers each outcome of RULES.md's context rules, one word per outcome, the first to appear. An outcome is a letter and a sound, and a word covers it when its lowercased letters contain the letter and its sounds contain the sound: ⲓ j, ⲓ i; ⲏⲓ i (rule 4's silent ⲓ); ⲟⲩ u, ⲟⲩ w; ⲩ v, ⲩ i; ⲃ b, ⲃ v; ⲅ g, ⲅ ɣ, ⲅ ŋ; ⲇ ð; ⲑ θ, ⲑ t; ⲭ x, ⲭ ʃ, ⲭ k; ϫ dʒ, ϫ g; ϭ tʃ, ϭ ʃ. For ⲩ, an ⲩ inside ⲟⲩ doesn't count. Then one word with a jinkim and one with a Greek flag, if not already taken.
+    - Then it covers each outcome of RULES.md's context rules, one word per outcome, the first to appear. An outcome is a letter and a sound, and a word covers it when that letter itself gives that sound in the table's reading (`letter_sounds`); for ⲏⲓ, when an ⲏ followed by ⲓ gives it between them: ⲓ j, ⲓ i; ⲏⲓ i (rule 4's silent ⲓ); ⲟⲩ u, ⲟⲩ w; ⲩ v, ⲩ i; ⲃ b, ⲃ v; ⲅ g, ⲅ ɣ, ⲅ ŋ; ⲇ ð; ⲑ θ, ⲑ t; ⲭ x, ⲭ ʃ, ⲭ k; ϫ dʒ, ϫ g; ϭ tʃ, ϭ ʃ. ⲟⲩ is one entry, so its ⲩ never counts as ⲩ. Then one word with a jinkim and one with a Greek flag, if not already taken.
     - Then it takes the rest in order of first appearance until it has `n`.
     - Fewer than `n` distinct words gives all of them.
   - `score(words: Sequence[CheckWord], answers: Mapping[str, Mapping]) -> Score`. `Score(checked, matched, rate, wrong: tuple[str, ...])`.

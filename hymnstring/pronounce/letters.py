@@ -131,10 +131,9 @@ LETTERS: dict[str, Callable[[Ctx], tuple[str, ...]]] = {
 }
 
 
-def word_sounds(syllables: tuple[str, ...], greek: tuple[bool, ...]) -> tuple[tuple[str, ...], ...]:
-    """The sounds of each syllable of one word (rules 3 to 17).
-
-    The syllables are as text prep wrote them, with case and jinkims; `greek` is each syllable's flag."""
+def _read(syllables: tuple[str, ...], greek: tuple[bool, ...]) -> list[tuple[str, int, tuple[str, ...], int | None]]:
+    """Read one word once: for each letter (ⲟⲩ is one), its lowercase form, its syllable, the sounds
+    it gives in its own syllable, and the syllable that a w opens (rule 17), if any."""
     if len(syllables) != len(greek):
         raise ValueError(f"{len(syllables)} syllables but {len(greek)} Greek flags")
     letters = []  # (letter with its marks, syllable)
@@ -147,24 +146,45 @@ def word_sounds(syllables: tuple[str, ...], greek: tuple[bool, ...]) -> tuple[tu
             raise ValueError(f"no rule reads the letter {letter!r} in the word {''.join(syllables)!r}")
     syllable_of = tuple(number for _, number in letters)
     starts = {w: len(text) - len(w) for w in EXCEPTIONS if text.endswith(w)}
-    out: list[list[str]] = [[] for _ in syllables]
+    out: list[tuple[str, int, tuple[str, ...], int | None]] = []
     i = 0
     while i < len(letters):
         mark_and_letter, number = letters[i]
         c = Ctx(word, syllable_of, greek[number], i, starts)
         if word[i] == "ⲟ" and c.after == "ⲩ":  # rule 5
             sound, w = _ou(c)
-            out[number].append(sound)
-            if w:  # rule 17: the w is the first sound of the syllable the next vowel begins
-                out[syllable_of[i + 2]].insert(0, "w")
+            out.append(("ⲟⲩ", number, (sound,), syllable_of[i + 2] if w else None))
             i += 2
             continue
         sounds = LETTERS[word[i]](c)
         if JINKIM in mark_and_letter and word[i] not in VOWELS:  # rule 16
             sounds = ("e", *sounds)
-        out[number] += sounds
+        out.append((word[i], number, sounds, None))
         i += 1
+    return out
+
+
+def word_sounds(syllables: tuple[str, ...], greek: tuple[bool, ...]) -> tuple[tuple[str, ...], ...]:
+    """The sounds of each syllable of one word (rules 3 to 17).
+
+    The syllables are as text prep wrote them, with case and jinkims; `greek` is each syllable's flag."""
+    out: list[list[str]] = [[] for _ in syllables]
+    for _, number, sounds, w_syllable in _read(syllables, greek):
+        out[number] += sounds
+        if w_syllable is not None:  # rule 17: the w is the first sound of the syllable the next vowel begins
+            out[w_syllable].insert(0, "w")
     return tuple(tuple(sounds) for sounds in out)
+
+
+def letter_sounds(
+    syllables: tuple[str, ...], greek: tuple[bool, ...]
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Each letter of one word in order (lowercase, marks set aside; ⲟⲩ is one), with the sounds the
+    rules give it. A w that rule 5 puts at the start of the next syllable belongs to the ⲟⲩ."""
+    return tuple(
+        (letter, (*sounds, "w") if w_syllable is not None else sounds)
+        for letter, _, sounds, w_syllable in _read(syllables, greek)
+    )
 
 
 def romanise(sounds: tuple[str, ...]) -> str:
