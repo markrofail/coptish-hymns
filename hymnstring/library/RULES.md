@@ -41,6 +41,18 @@ These rules decide whether two texts are the same hymn despite small spelling di
 
 ## Open questions
 
-- The threshold `MIN_SCORE = 0.8` and the edit allowance `1 + length // 8` are first guesses. They await the owner's real texts (Task 4).
+- Calibrated on tasbeha.org, 2026-11-10 (plan Task 4). Data: 41 texts in all.
+  - 13 hymns appear both on tasbeha's main pages and in its St. Antony Monastery edition of the Midnight Praises. 11 of these pairs differ in their text.
+  - 15 near-twins: the four Cymbals verses (Apostles, Martyrs, Saints, Fathers), four female-martyr doxologies including 'Any Female Martyr', four archangel doxologies, and three St. Mary doxologies.
+
+  Results, with tasbeha's psalm numbers and rubrics stripped (see text prep's open questions):
+  - 780 pairs, 0 wrong. The 12 same-hymn pairs that could be checked all matched, with scores from 0.962 to 1.0. One pair, the Fourth Hoos, couldn't be checked: its page holds psalm numbers text prep refuses.
+  - All 768 different-hymn pairs stayed apart.
+  - The margins are tight. The largest `spelling_margin` among same-hymn pairs was 0, so real variants use the full allowance and it can't be tightened. The smallest `change_margin` among different pairs was 1, so it shouldn't be loosened either.
+  - Two different-hymn pairs had no word change at all, and were kept apart only by their score (0.13 and 0.18). Each was a short hymn against one that largely contains it.
+- Sections, measured: each of the seven parts of the Sunday Theotokia, against the whole Theotokia, shows no word change but scores only 0.13 to 0.32, so a part is judged a different hymn. The sections-and-joins question below decides whether that is right.
 - One-edit twins: a one-letter name or pronoun difference (Ⲙⲁⲣⲓⲁ/Ⲙⲁⲣⲑⲁ, Ⲑⲉⲟⲇⲱⲣⲟⲥ/Ⲑⲉⲟⲇⲱⲣⲁ, ⲡⲉⲛⲛⲟⲩϯ/ⲡⲉⲕⲛⲟⲩϯ, ⲛⲁⲛ/ⲛⲁⲕ) is within the spelling allowance, so such twins match. Should names, or words capitalised mid-line, have to match exactly?
 - Sections and joins: a text that is most of another (the first 12 of 19 lines), or one hymn followed by another, scores just over 0.8 and matches. Is a section, or a concatenation, the same hymn?
+- A name change can hide inside a re-split pair, where the two texts divide words differently at that spot (ϮⲠⲁⲣⲑⲉⲛⲟⲥ Ⲙⲁⲣⲓⲁⲙ against ϮⲠⲁⲣⲑⲉⲛⲟⲥⲘⲁⲣⲑⲁ).
+- A changed word right next to a dropped stretch can be read as part of the drop (ⲕⲁⲧⲁ ⲙⲁⲣⲓⲁⲙ against ⲕⲁⲧⲉ).
+- `compare` depends on argument order in rare cases (3 in 20,000 random probes). `Library.find` always compares the text looked up against the stored text, and `check` compares files in sorted name order, so results are repeatable.

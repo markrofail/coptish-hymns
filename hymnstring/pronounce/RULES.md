@@ -60,8 +60,12 @@ Rules 3 to 15 read one word at a time, in lowercase, with jinkims set aside. "Be
 
 The cantor's 200-word check will test these.
 
-- ⲉⲓ: rule 4 reads it as e j. It could instead be a plain i. The books lean to one syllable with no y (ⲛ̀ⲣⲉϥⲙⲉⲓ enref-me), on too little evidence to change rule 4.
-- An e before ⲯ: the books often write ep-si-shi for ⲯⲩⲭⲏ, even without a jinkim. Rules 3 to 16 give no e.
+- ⲉⲓ: rule 4 reads it as e j. It could instead be a plain i. The books lean to one syllable with no y (ⲛ̀ⲣⲉϥⲙⲉⲓ enref-me), on too little evidence to change rule 4. tasbeha.org's Latin writes ⲛ̀ⲣⲉϥⲙⲉⲓ as enrefmei and ⲡⲓⲉⲣⲫⲉⲓ as pierfei, which supports e then a y glide.
+- An e before ⲯ: the books often write ep-si-shi for ⲯⲩⲭⲏ, even without a jinkim. Rules 3 to 16 give no e. tasbeha.org writes no e: ⲧⲁⲯⲩⲭⲏ tapsishee, ⲛⲉⲛⲯⲩⲭⲏ nenpsishee, ⲯⲩⲭⲏ psishee.
 - ⲥ before ⲙ across a syllable break, as in ⲑⲏⲉ̀ⲧⲁⲥⲙⲓⲥⲓ: rule 15 gives taz-mi-si; the books' evidence is all ⲥ̀ⲙⲟⲩ.
+  - tasbeha.org's Latin always writes s (esmou, kosmos), so it doesn't settle s against z.
+  - And a refinement: when the ⲙ carries a jinkim it is sung em, so the ⲥ stands before a vowel, as in ⲙ̀ⲡⲉⲥⲙ̀ⲕⲁϩⲛ̀ϩⲏⲧ (tasbeha: empesemkahenheet). Rule 15 still gives z there, which is probably wrong. None of the three hymns has this.
+- ⲛⲟⲩϯ, 'God': rules 5 and 14 give nu-ti (ⲡⲉⲛⲚⲟⲩϯ pen-nu-ti). tasbeha.org writes noti (pennoti, empennoti, timasnoti).
+- Second opinion on the cantor's 200 words: compared with tasbeha.org's transliterations after evening out spelling conventions, 185 of the 193 words found agree. The rest are 5 words with ⲥ before ⲙ (z against tasbeha's s), 3 with ⲛⲟⲩϯ (nu against no) and Emmanuel (tasbeha enemmanoweel, the letter rules' reading, against Claude's en-em-ma-nu-il).
 
 The books settle three earlier questions: ⲃ before a consonant is v, except in names (ⲧⲱⲃϩ tovh, 59 to 1); ϫⲉ is je; and Greek ⲭ between vowels is ʃ (ⲯⲩⲭⲏ psi-shi). Rule 15's ⲥ before ⲙ is z (ⲥ̀ⲙⲟⲩ ez-mu, 92% of 85+ cases; Greek does the same, kozmos). Source: the printed Psalmody and St Basil (Arabic and Latin spellings), checked by the owner, 2026-11-10.
