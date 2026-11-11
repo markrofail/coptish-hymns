@@ -112,7 +112,7 @@ ROWS = [
     (("ⲥⲁ",), False, "s a", "15"),
     (("ⲥ̀", "ⲙⲟⲩ"), False, "e s / m u", "15 16"),  # ⲥ is s even before ⲙ; the jinkim adds the e
     (("ⲡⲓ", "ⲥ̀", "ⲙⲟⲩ"), False, "p i / e s / m u", "15 16"),
-    (("ⲑⲏ", "ⲉ̀", "ⲧⲁⲥ", "ⲙⲓ", "ⲥⲓ"), False, "θ i / e / t a s / m i / s i", "15"), 
+    (("ⲑⲏ", "ⲉ̀", "ⲧⲁⲥ", "ⲙⲓ", "ⲥⲓ"), False, "θ i / e / t a s / m i / s i", "15"),
     (("ⲕⲟⲥ", "ⲙⲟⲥ"), True, "k o s / m o s", "15"),  # Greek too
     # rule 5, ⲛⲟⲩϯ: the ⲟⲩ is o, and no w follows
     (("ⲫ̀", "ⲛⲟⲩ", "ϯ"), False, "e f / n o / t i", "5 16"),
