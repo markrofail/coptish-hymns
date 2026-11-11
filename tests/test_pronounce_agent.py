@@ -239,16 +239,10 @@ def test_a_miss_in_replay_names_the_file(tmp_path):
         exceptions(WORDS, Recorder(tmp_path, mode="replay"))
 
 
-def test_the_recorded_answer_replays():
-    words = words_of(FIFTY_LINES)
-    got = exceptions(words, Recorder(RECORDED, mode="replay"))
+def test_the_fifty_lines_recorded_answers_all_replay_and_give_no_corrections():
+    got = exceptions(words_of(FIFTY_LINES), Recorder(RECORDED, mode="replay"))  # a ReplayMiss would raise
 
-    emmanuel = ("ⲛ" + JINKIM, "Ⲉⲙ", "ⲙⲁ", "ⲛⲟⲩ", "ⲏⲗ")
-    assert len(got) == 1
-    assert words[got[0].index].syllables == emmanuel
-    assert got[0].sounds == (("e", "n"), ("e", "m"), ("m", "a"), ("n", "u"), ("i", "l"))
-    assert got[0].silent == () and got[0].added == ()
-    assert got[0].reason
+    assert not got
 
 
 CASED = (word(0, ("Ⲭⲉ", "ⲣⲉ"), (True, True)), word(1, ("ⲭⲉ", "ⲣⲉ"), (True, True)))

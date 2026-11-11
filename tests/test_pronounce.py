@@ -107,9 +107,8 @@ def test_a_bad_answer_is_an_llm_error(tmp_path):
         pronounce(TEXT, bad)
 
 
-# The recorded answer for the 50 lines: one correction, the name Emmanuel.
+# The recorded answer for the 50 lines makes no correction; the name Emmanuel reads by rule 5.
 EMMANUEL = ("ⲛ\u0300", "Ⲉⲙ", "ⲙⲁ", "ⲛⲟⲩ", "ⲏⲗ")
-EMMANUEL_SOUNDS = [("e", "n"), ("e", "m"), ("m", "a"), ("n", "u"), ("i", "l")]
 
 
 @pytest.fixture(scope="module")
@@ -144,16 +143,15 @@ def test_every_romanised_form_of_the_fifty_lines_is_lowercase_letters(fifty):
     assert all(re.fullmatch(r"[a-z']+", s.romanised) for s in fifty.syllables)
 
 
-def test_emmanuel_carries_claudes_sounds_and_every_other_word_the_tables(fifty):
+def test_every_syllable_of_the_fifty_lines_carries_the_tables_sounds_and_emmanuel_reads_by_rule_5(fifty):
     owner = _words_by_syllable()
     emmanuel_seen = 0
     for s in fifty.syllables:
         w, i = owner[s.syllable_index]
         if w.syllables == EMMANUEL:
             emmanuel_seen += 1
-            assert s.sounds == EMMANUEL_SOUNDS[i]
-        else:
-            assert s.sounds == w.sounds[i]
+            assert [x for x in s.romanised.split()] == [("en", "em", "ma", "no", "wil")[i]]
+        assert s.sounds == w.sounds[i]
     assert emmanuel_seen >= 5 and emmanuel_seen % 5 == 0
 
 
@@ -164,13 +162,13 @@ def _first_occurrence(result, syllables):
     return [(s.sounds, s.romanised) for s in result.syllables[start : start + n]]
 
 
-def test_hand_checked_corrected_word(fifty):
+def test_hand_checked_name_follows_rule_5(fifty):
     assert _first_occurrence(fifty, EMMANUEL) == [
         (("e", "n"), "en"),
         (("e", "m"), "em"),
         (("m", "a"), "ma"),
-        (("n", "u"), "nu"),
-        (("i", "l"), "il"),
+        (("n", "o"), "no"),
+        (("w", "i", "l"), "wil"),
     ]
 
 
