@@ -19,7 +19,7 @@ Rules 3 to 15 read one word at a time, in lowercase, with jinkims set aside. "Be
 4. ⲓ is j where text prep reads it as the consonant y (its rule 12); it then shares a syllable with the vowel after it: Ⲓⲁⲕⲱⲃ ya-kob, ⲛ̀Ⲓⲁⲕⲱⲃ en-ya-kob. It is also j when it joins the vowel before it into one syllable (text prep's rule 16): ⲁⲓ a j, ⲟⲓ o j, ⲱⲓ o j, ⲉⲓ e j, even with a vowel after it, as in ⲁⲓⲉⲣⲉ̀ⲡⲓⲑⲩⲙⲓⲛ ay-e-re-pi-thi-min. After ⲏ it is silent: ⲏⲓ is just i, as in ⲙ̀ⲙⲏⲓ em-mee and ⲛⲏⲓ nee.
 5. ⲟⲩ is u. Inside a word before a vowel other than ⲓ, it is o, and a w opens the next syllable: ⲉⲑⲟⲩⲁⲃ e-tho-wab. Names follow it too: Ⲉⲙⲙⲁⲛⲟⲩⲏⲗ em-ma-no-wil. At the start of a word before a vowel other than ⲓ it is a short o with no w (ⲟⲩⲱϣⲧ o-osht, ⲟⲩⲟⲛ o-on), except in ⲟⲩⲟϩ and ⲟⲩⲁⲓ, which take the w. Before ⲓ it stays u: ⲙⲟⲩⲓ mou-i, ⲁⲗⲗⲏⲗⲟⲩⲓⲁ al-lee-lou-i-a. In ⲛⲟⲩϯ, 'God', ending a word, the ⲟⲩ is o: ⲫ̀ⲛⲟⲩϯ ef-no-ti, ⲡⲉⲛⲛⲟⲩϯ pen-no-ti. Names ending in it keep u (ϣⲉⲛⲟⲩϯ she-nu-ti, from rule 20), and so does ⲙⲟⲩϯ, 'call'.
 6. ⲩ is i, except right after ⲁ, ⲉ or ⲏ, where it is v: ⲉⲩⲁⲅⲅⲉⲗⲓⲟⲛ e-van-ge-li-on.
-7. ⲃ is v. It is b when doubled, at the end of a word, or in a name (rule 20): ϩⲱⲃ hob, ⲉⲑⲟⲩⲁⲃ ethowab.
+7. ⲃ is v: ⲛⲓⲃⲉⲛ ni-ven, ⲉ̀ⲃⲟⲗ e-vol. It is b when doubled, at the end of a word, or in a name (rule 20): ϩⲱⲃ hob, ⲉⲑⲟⲩⲁⲃ ethowab.
 8. ⲅ is g before ⲉ ⲏ ⲓ ⲩ; ɣ before ⲁ ⲟ ⲱ, before a consonant, or at the end of a word; and ŋ before ⲅ ⲕ ⲭ ⲝ: ⲁⲅⲅⲉⲗⲟⲥ aŋ-ge-los.
 9. ⲇ is ð, as in "then". It is d in a name (rule 20).
 10. ⲑ is θ, as in "think". It is t after ⲥ or ϣ: ⲡⲓⲥ̀ⲑⲟⲓⲛⲟⲩϥⲓ.
