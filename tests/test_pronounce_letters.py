@@ -110,9 +110,18 @@ ROWS = [
     (("ⲡⲁ",), False, "p a", "15"),
     (("ⲣⲁ",), False, "r a", "15"),
     (("ⲥⲁ",), False, "s a", "15"),
-    (("ⲥ̀", "ⲙⲟⲩ"), False, "e z / m u", "15 16"),  # ⲥ right before ⲙ is z; the jinkim adds the e
-    (("ⲡⲓ", "ⲥ̀", "ⲙⲟⲩ"), False, "p i / e z / m u", "15 16"),
-    (("ⲕⲟⲥ", "ⲙⲟⲥ"), True, "k o z / m o s", "15"),  # across a syllable break; the second ⲥ is not before ⲙ
+    (("ⲥ̀", "ⲙⲟⲩ"), False, "e s / m u", "15 16"),  # ⲥ is s even before ⲙ; the jinkim adds the e
+    (("ⲡⲓ", "ⲥ̀", "ⲙⲟⲩ"), False, "p i / e s / m u", "15 16"),
+    (("ⲑⲏ", "ⲉ̀", "ⲧⲁⲥ", "ⲙⲓ", "ⲥⲓ"), False, "θ i / e / t a s / m i / s i", "15"), 
+    (("ⲕⲟⲥ", "ⲙⲟⲥ"), True, "k o s / m o s", "15"),  # Greek too
+    # rule 5, ⲛⲟⲩϯ: the ⲟⲩ is o, and no w follows
+    (("ⲫ̀", "ⲛⲟⲩ", "ϯ"), False, "e f / n o / t i", "5 16"),
+    (("ⲡⲉⲛ", "ⲛⲟⲩ", "ϯ"), False, "p e n / n o / t i", "5"),
+    (("ⲟⲩ", "ⲛⲟⲩ", "ϯ"), False, "u / n o / t i", "5"),
+    (("ϯ", "ⲙⲉⲑ", "ⲛⲟⲩ", "ϯ"), False, "t i / m e θ / n o / t i", "5"),
+    (("ⲥⲉ", "ⲙⲟⲩ", "ϯ"), False, "s e / m u / t i", "5"),  # ⲙⲟⲩϯ, 'call', and names ending in it, keep u
+    (("ⲑⲱ", "ⲟⲩ", "ϯ"), False, "θ o / u / t i", "5"),
+    (("ⲉ", "ⲙ", "ⲙⲁ", "ⲛⲟⲩ", "ⲏⲗ"), False, "e / m / m a / n o / w i l", "5"),  # names follow rule 5
     (("ⲧⲁ",), False, "t a", "15"),
     (("ⲫⲁ",), False, "f a", "15"),
     (("ⲯⲁ",), False, "p s a", "15"),

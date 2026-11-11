@@ -17,7 +17,7 @@ Rules 3 to 15 read one word at a time, in lowercase, with jinkims set aside. "Be
 
 3. Plain vowels: ⲁ a, ⲉ e, ⲏ i, ⲟ o, ⲱ o. ⲓ is i, but rule 4 makes some ⲓ a y.
 4. ⲓ is j where text prep reads it as the consonant y (its rule 12); it then shares a syllable with the vowel after it: Ⲓⲁⲕⲱⲃ ya-kob, ⲛ̀Ⲓⲁⲕⲱⲃ en-ya-kob. It is also j when it joins the vowel before it into one syllable (text prep's rule 16): ⲁⲓ a j, ⲟⲓ o j, ⲱⲓ o j, ⲉⲓ e j, even with a vowel after it, as in ⲁⲓⲉⲣⲉ̀ⲡⲓⲑⲩⲙⲓⲛ ay-e-re-pi-thi-min. After ⲏ it is silent: ⲏⲓ is just i, as in ⲙ̀ⲙⲏⲓ em-mee and ⲛⲏⲓ nee.
-5. ⲟⲩ is u. Inside a word before a vowel other than ⲓ, it is o, and a w opens the next syllable: ⲉⲑⲟⲩⲁⲃ e-tho-wab. At the start of a word before a vowel other than ⲓ it is a short o with no w (ⲟⲩⲱϣⲧ o-osht, ⲟⲩⲟⲛ o-on), except in ⲟⲩⲟϩ and ⲟⲩⲁⲓ, which take the w. Before ⲓ it stays u: ⲙⲟⲩⲓ mou-i, ⲁⲗⲗⲏⲗⲟⲩⲓⲁ al-lee-lou-i-a.
+5. ⲟⲩ is u. Inside a word before a vowel other than ⲓ, it is o, and a w opens the next syllable: ⲉⲑⲟⲩⲁⲃ e-tho-wab. Names follow it too: Ⲉⲙⲙⲁⲛⲟⲩⲏⲗ em-ma-no-wil. At the start of a word before a vowel other than ⲓ it is a short o with no w (ⲟⲩⲱϣⲧ o-osht, ⲟⲩⲟⲛ o-on), except in ⲟⲩⲟϩ and ⲟⲩⲁⲓ, which take the w. Before ⲓ it stays u: ⲙⲟⲩⲓ mou-i, ⲁⲗⲗⲏⲗⲟⲩⲓⲁ al-lee-lou-i-a. In ⲛⲟⲩϯ, 'God', ending a word, the ⲟⲩ is o: ⲫ̀ⲛⲟⲩϯ ef-no-ti, ⲡⲉⲛⲛⲟⲩϯ pen-no-ti. Names ending in it keep u (ϣⲉⲛⲟⲩϯ she-nu-ti, from rule 20), and so does ⲙⲟⲩϯ, 'call'.
 6. ⲩ is i, except right after ⲁ, ⲉ or ⲏ, where it is v: ⲉⲩⲁⲅⲅⲉⲗⲓⲟⲛ e-van-ge-li-on.
 7. ⲃ is v. It is b when doubled, at the end of a word, or in a name (rule 20): ϩⲱⲃ hob, ⲉⲑⲟⲩⲁⲃ ethowab.
 8. ⲅ is g before ⲉ ⲏ ⲓ ⲩ; ɣ before ⲁ ⲟ ⲱ, before a consonant, or at the end of a word; and ŋ before ⲅ ⲕ ⲭ ⲝ: ⲁⲅⲅⲉⲗⲟⲥ aŋ-ge-los.
@@ -27,7 +27,7 @@ Rules 3 to 15 read one word at a time, in lowercase, with jinkims set aside. "Be
 12. ϫ is dʒ before ⲉ ⲏ ⲓ ⲩ, and g otherwise: ⲉ̀ϫⲱⲛ e-gon.
 13. ϭ is tʃ, except in ϭⲟⲓⲥ, "Lord", where it is ʃ: ⲡⲉⲛϭⲟⲓⲥ pen-shois.
 14. ϯ is t then i.
-15. The rest have one sound each: ⲍ z, ⲕ k, ⲗ l, ⲙ m, ⲛ n, ⲝ k s, ⲡ p, ⲣ r, ⲥ s, but z right before ⲙ: ⲥ̀ⲙⲟⲩ ez-mu, ⲧ t, ⲫ f, ⲯ p s, ϣ ʃ, ϥ f, ϧ x, ϩ h.
+15. The rest have one sound each: ⲍ z, ⲕ k, ⲗ l, ⲙ m, ⲛ n, ⲝ k s, ⲡ p, ⲣ r, ⲥ s, even before ⲙ (ⲥ̀ⲙⲟⲩ es-mu), ⲧ t, ⲫ f, ⲯ p s, ϣ ʃ, ϥ f, ϧ x, ϩ h.
 
 ## Syllables and marks
 
@@ -58,14 +58,19 @@ Rules 3 to 15 read one word at a time, in lowercase, with jinkims set aside. "Be
 
 ## Open questions
 
-The cantor's 200-word check will test these.
+tasbeha.org stood in for the cantor's check, at the owner's direction (2026-11-11).
 
-- ⲉⲓ: rule 4 reads it as e j. It could instead be a plain i. The books lean to one syllable with no y (ⲛ̀ⲣⲉϥⲙⲉⲓ enref-me), on too little evidence to change rule 4. tasbeha.org's Latin writes ⲛ̀ⲣⲉϥⲙⲉⲓ as enrefmei and ⲡⲓⲉⲣⲫⲉⲓ as pierfei, which supports e then a y glide.
-- An e before ⲯ: the books often write ep-si-shi for ⲯⲩⲭⲏ, even without a jinkim. Rules 3 to 16 give no e. tasbeha.org writes no e: ⲧⲁⲯⲩⲭⲏ tapsishee, ⲛⲉⲛⲯⲩⲭⲏ nenpsishee, ⲯⲩⲭⲏ psishee.
-- ⲥ before ⲙ across a syllable break, as in ⲑⲏⲉ̀ⲧⲁⲥⲙⲓⲥⲓ: rule 15 gives taz-mi-si; the books' evidence is all ⲥ̀ⲙⲟⲩ.
-  - tasbeha.org's Latin always writes s (esmou, kosmos), so it doesn't settle s against z.
-  - And a refinement: when the ⲙ carries a jinkim it is sung em, so the ⲥ stands before a vowel, as in ⲙ̀ⲡⲉⲥⲙ̀ⲕⲁϩⲛ̀ϩⲏⲧ (tasbeha: empesemkahenheet). Rule 15 still gives z there, which is probably wrong. None of the three hymns has this.
-- ⲛⲟⲩϯ, 'God': rules 5 and 14 give nu-ti (ⲡⲉⲛⲚⲟⲩϯ pen-nu-ti). tasbeha.org writes noti (pennoti, empennoti, timasnoti).
-- Second opinion on the cantor's 200 words: compared with tasbeha.org's transliterations after evening out spelling conventions, 185 of the 193 words found agree. The rest are 5 words with ⲥ before ⲙ (z against tasbeha's s), 3 with ⲛⲟⲩϯ (nu against no) and Emmanuel (tasbeha enemmanoweel, the letter rules' reading, against Claude's en-em-ma-nu-il).
+Settled by tasbeha.org:
 
-The books settle three earlier questions: ⲃ before a consonant is v, except in names (ⲧⲱⲃϩ tovh, 59 to 1); ϫⲉ is je; and Greek ⲭ between vowels is ʃ (ⲯⲩⲭⲏ psi-shi). Rule 15's ⲥ before ⲙ is z (ⲥ̀ⲙⲟⲩ ez-mu, 92% of 85+ cases; Greek does the same, kozmos). Source: the printed Psalmody and St Basil (Arabic and Latin spellings), checked by the owner, 2026-11-10.
+- ⲥ before ⲙ is s, which overrules the books' z;
+- ⲛⲟⲩϯ is no;
+- Emmanuel follows rule 5;
+- no e before ⲯ (tapsishee, psishee, aripsalin);
+- ⲉⲓ is e then y (enrefmei, pierfei, enowerfei).
+
+Still open:
+
+- ⲙⲉ̀ⲓ: no example on tasbeha.org.
+- Ⲇⲟⲝⲁ's syllable break: the English letters write thoksa 62 times, which doesn't show it. tho-ksa stays, as Greek divides.
+
+The books settle three earlier questions: ⲃ before a consonant is v, except in names (ⲧⲱⲃϩ tovh, 59 to 1); ϫⲉ is je; and Greek ⲭ between vowels is ʃ (ⲯⲩⲭⲏ psi-shi). The books read rule 15's ⲥ before ⲙ as z (ⲥ̀ⲙⲟⲩ ez-mu, 92% of 85+ cases; Greek does the same, kozmos), but tasbeha.org's recordings overrule them: it is s. Source: the printed Psalmody and St Basil (Arabic and Latin spellings), checked by the owner, 2026-11-10.

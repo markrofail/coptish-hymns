@@ -19,8 +19,9 @@ NASAL = frozenset("ⲅⲕⲭⲝ")  # the letters that make ⲅ ŋ (rule 8)
 
 LORD = "ϭⲟⲓⲥ"  # the exception to rule 13
 W_WORDS = ("ⲟⲩⲟϩ", "ⲟⲩⲁⲓ")  # the exceptions to rule 5: at the start of a word, ⲟⲩ takes the w
+NOUTI = "ⲛⲟⲩϯ"  # the exception to rule 5: at the end of a word, its ⲟⲩ is o, with no w
 # The exceptions of rules 5 and 13, found in a word that equals or ends with them.
-EXCEPTIONS = (*W_WORDS, LORD)
+EXCEPTIONS = (*W_WORDS, LORD, NOUTI)
 
 
 class UnreadableLetter(ValueError):
@@ -73,10 +74,6 @@ def _gamma(c: Ctx) -> tuple[str, ...]:  # rule 8
     return ("ŋ",) if c.after in NASAL else ("ɣ",)  # before ⲁ ⲟ ⲱ, a consonant or the end
 
 
-def _sigma(c: Ctx) -> tuple[str, ...]:  # rule 15
-    return ("z",) if c.after == "ⲙ" else ("s",)  # the next letter in the word, across a syllable break
-
-
 def _theta(c: Ctx) -> tuple[str, ...]:  # rule 10
     return ("t",) if c.before in ("ⲥ", "ϣ") else ("θ",)
 
@@ -96,6 +93,8 @@ def _kjima(c: Ctx) -> tuple[str, ...]:  # rule 13
 
 
 def _ou(c: Ctx) -> tuple[str, bool]:  # rule 5: the sound of ⲟⲩ, and whether a w opens the next syllable
+    if c.starts.get(NOUTI) == c.i - 1:  # the ⲟⲩ of ⲛⲟⲩϯ is o, with no w
+        return "o", False
     if c.i + 2 >= len(c.word) or c.word[c.i + 2] not in VOWELS or c.word[c.i + 2] == "ⲓ":  # before ⲓ it stays u
         return "u", False
     if c.i == 0:  # at the start of the word: a short o, with a w only in ⲟⲩⲟϩ and ⲟⲩⲁⲓ
@@ -122,7 +121,7 @@ LETTERS: dict[str, Callable[[Ctx], tuple[str, ...]]] = {
     "ⲟ": lambda c: ("o",),
     "ⲡ": lambda c: ("p",),
     "ⲣ": lambda c: ("r",),
-    "ⲥ": _sigma,
+    "ⲥ": lambda c: ("s",),
     "ⲧ": lambda c: ("t",),
     "ⲩ": _upsilon,
     "ⲫ": lambda c: ("f",),
