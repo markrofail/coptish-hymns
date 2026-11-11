@@ -124,9 +124,9 @@ Phase 0 needs only one review from you; the first real input is hymn texts for P
 
 - [x] Phase 0: approve the string format once I draft it.
 - [x] Phase 1: 3 to 5 hymn texts in Unicode Coptic, and whether your cantor uses Greco-Bohairic or Old Bohairic. Greco-Bohairic, with three hymns from tasbeha.org: Tenthino, and the Introduction and Conclusion of the Doxologies.
-- [ ] Phase 1: a cantor's check of about 200 word pronunciations, from a list I prepare.
-- [ ] Phase 2: one recording of a short hymn by a single cantor, with its text.
-- [ ] Phase 2: syllable starts tapped along to 2 minutes of that recording, on a page I build.
+- [x] Phase 1: a cantor's check of about 200 word pronunciations, from a list I prepare. tasbeha.org stood in for the cantor, at your direction (2026-11-11): its English letters agree with all 191 of the 200 words it has.
+- [x] Phase 2: one recording of a short hymn by a single cantor, with its text. From tasbeha.org: Ibrahim Ayad's annual Doxology conclusion, and 75 lesson recordings timed word by word, 56 of them his.
+- [ ] Phase 2: syllable starts tapped along to 2 minutes of that recording, on a page I build. tasbeha.org's word timings may stand in, decided at the aligner milestone: they sit a median 80 ms from the audio in the Institute's lessons.
 - [ ] Phase 3 onwards: cantor time to review strings on the review page.
 - [ ] Live runs: a Claude API key on your computer for the two agents.
 

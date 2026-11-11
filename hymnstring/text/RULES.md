@@ -110,3 +110,8 @@ The 50 hand-split lines agree with rules 10 to 18 on every word, but they hold n
   - the form ⲉ̅ⲑ̅ⲩ̅ⲓ.
 
   Which of these are sung, and which are instructions to skip? A rubric in brackets is probably not sung, and a repeat mark may mean the line is sung again.
+
+  What tasbeha.org's English letters show:
+  - overlined abbreviations are read in full: ⲡⲭ̅ⲥ̅ pi-ekhristos, ⲡ̀ⲟ̅ⲥ̅ epshois, ⲉ̅ⲑ̅ⲩ̅ ethowab, ⲁ̅ⲗ̅ alleelouia, ⲓⲗ̅ⲏ̅ⲙ̅ ierousaleem;
+  - numerals are read as Coptic number words: ⲁ̅ ouai, ⲅ̅ shomt, ⲉ̅ etiou, ⲋ soou;
+  - whether a "(ⲅ̅)", meaning three times, is sung or obeyed isn't shown.
