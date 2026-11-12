@@ -10,8 +10,8 @@ rate and passes every other test; but its pitch only ever rises, or only ever fa
 falls as far as it rises.
 
 The constants were tuned on RMVPE tracks of random hymns 0 to 199, recorded under
-`evaluate.conditions`. There, the detector finds 608 of the 618 vibratos long enough to measure
-(recall 0.984), and 4 of the 530 spans it reports are false alarms (0.008). Each constant's comment
+`evaluate.conditions`. There, the detector finds 609 of the 618 vibratos long enough to measure
+(recall 0.985), and 4 of the 531 spans it reports are false alarms (0.008). Each constant's comment
 gives the same two figures with that one constant moved.
 
 The window is short, to fit inside vibratos lasting just over two cycles, so it holds little of a
@@ -20,6 +20,7 @@ slow one. On clean sines, rates of 4.4 to 8.6 Hz are measured to within 0.1 Hz; 
 peaks looked at are the whole lags 12 to 33 frames, which lie inside 3 to 9 Hz).
 """
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -28,38 +29,46 @@ from numpy.lib.stride_tricks import sliding_window_view
 from hymnstring.contracts.audio import Vibrato
 
 MAX_GAP_FRAMES = 3  # silent gaps this short are bridged; a longer one ends a run
-LOWEST_HZ, HIGHEST_HZ = 3.0, 9.0  # the rates searched
+LOWEST_HZ, HIGHEST_HZ = 3.0, 9.0  # the rates searched, and the range a reported rate is clipped to
+MAX_HOP_S = 1 / (2 * HIGHEST_HZ)  # two frames per cycle of the fastest rate; the node uses 0.01
 
 # Most misses are vibratos lasting just over two cycles, so the window is short enough to fit inside
-# more of them. 0.4 s: recall 0.961, false alarms 0.000, but its misses bunch in a few hymns, and 7%
-# of the runs of 24 dev hymns in a row fall under recall 0.9; at 0.35 s none do. 0.3 s: 0.974, 0.010.
+# more of them. 0.4 s: recall 0.963, false alarms 0.002, but its misses bunch in a few hymns, and 7%
+# of the runs of 24 dev hymns in a row fall under recall 0.9; at 0.35 s none do. 0.3 s: 0.976, 0.010.
 WINDOW_S = 0.35
-STEP_S = 0.02  # 0.01 s: 0.985, 0.008; 0.03 s: 0.982, 0.006
-RHO = 0.25  # 0.2: 0.985, 0.022; 0.3: 0.977, 0.000
-MIN_WIDTH = 30.0  # cents, peak to peak. 10: 0.984, 0.013 (RMVPE's jitter); 40: 0.984, 0.006
+STEP_S = 0.02  # 0.01 s: 0.987, 0.009; 0.03 s: 0.981, 0.004
+RHO = 0.25  # 0.2: 0.987, 0.020; 0.3: 0.981, 0.000
+MIN_WIDTH = 30.0  # cents, peak to peak. 10: 0.985, 0.009 (RMVPE's jitter); 40: 0.985, 0.006
 # ±150 cents: wider than sung vibrato goes, so wider swings are notes. The planted widths are 60 to
-# 140; 200: 0.984, 0.004; 600: 0.984, 0.008.
+# 140; 200: 0.985, 0.006; 600: 0.985, 0.009.
 MAX_WIDTH = 300.0
 # Once its width and rate are measured, a sine's third-steepest move in a window reaches up to 1.14 of
 # the bound, and that of 0.1 s notes sliding over 0.04 s at least 1.33; 1.25 sits between.
-# 1.2: 0.972, 0.006; 1.3: 0.985, 0.013.
+# 1.2: 0.976, 0.006; 1.3: 0.987, 0.011.
 STEEP = 1.25
 # Two of a window's 34 moves (at a 10 ms hop) may be steep, for one step or a glitch; three may not,
-# so quick notes with abrupt steps fail. 0.05 (one move): 0.945, 0.000; 0.1 (three): 0.984, 0.015.
+# so quick notes with abrupt steps fail. 0.05 (one move): 0.951, 0.004; 0.1 (three): 0.985, 0.011.
 MAX_STEEP = 0.07
 # The further, sine-like test. A vibrato's window balances at 0.5 to 1, by where its part cycle falls,
-# so a slow one loses a few windows; a staircase's at 0. With no balance test (0): 0.990, 0.277;
-# 0.4: 0.984, 0.009; 0.6: 0.972, 0.006.
+# so a slow one loses a few windows; a staircase's at 0. With no balance test (0): 0.994, 0.292;
+# 0.4: 0.985, 0.009; 0.6: 0.979, 0.008.
 MIN_BALANCE = 0.5
 
 _TOLERANCE = 1e-9  # seconds; so that "at least half" holds at exactly half despite float rounding
 
 
 def find_vibrato(f0_hz: np.ndarray, hop_s: float) -> tuple[Vibrato, ...]:
-    """Vibrato spans in time order, never overlapping and never across a silence. f0 is NaN where silent."""
+    """Vibrato spans in time order, never overlapping and never across a silence. A frame is silent
+    where f0 is NaN, and also where it is 0, negative or infinite. Raises ValueError for a hop over
+    MAX_HOP_S."""
+    if not (math.isfinite(hop_s) and 0 < hop_s <= MAX_HOP_S):
+        raise ValueError(
+            f"find_vibrato: hop_s must be over 0 and at most {MAX_HOP_S:.4f} s, two frames per cycle at "
+            f"{HIGHEST_HZ:g} Hz; got {hop_s!r}"
+        )
     f0 = np.asarray(f0_hz, dtype=float).reshape(-1)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        cents = 1200 * np.log2(f0 / 10.0)  # above 10 Hz; only differences are used
+    f0 = np.where(np.isfinite(f0) & (f0 > 0), f0, np.nan)
+    cents = 1200 * np.log2(f0 / 10.0)  # above 10 Hz; only differences are used
     cents = _bridged(cents)
     spans: list[Vibrato] = []
     for lo, hi in _runs(cents):
@@ -193,7 +202,8 @@ def _periodicity(residual: np.ndarray, hop_s: float) -> tuple[np.ndarray, np.nda
     vibrato's own period outscore twice its period. That weighting also tilts the curve towards short
     lags, and a slow vibrato's peak lands well short of its period. So the rate comes from R(k) / (window
     − k), the mean product over the overlap, which has no tilt: from the chosen peak, climb that curve to
-    its own top, and fit the parabola there. ρ stays the chosen peak's height."""
+    its own top, and fit the parabola there. ρ stays the chosen peak's height. The climb may end on the
+    lag just past either end of the range, so the rate is clipped to 3 to 9 Hz."""
     count, size = residual.shape
     shortest = max(1, int(np.ceil(1 / (HIGHEST_HZ * hop_s))))
     longest = min(size - 2, int(np.floor(1 / (LOWEST_HZ * hop_s))))
@@ -221,7 +231,7 @@ def _periodicity(residual: np.ndarray, hop_s: float) -> tuple[np.ndarray, np.nda
     with np.errstate(divide="ignore", invalid="ignore"):
         shift = np.where(curve < 0, 0.5 * (left - right) / curve, 0.0)
     lag = lags[top] + np.clip(shift, -0.5, 0.5)
-    return 1 / (lag * hop_s), rho
+    return np.clip(1 / (lag * hop_s), LOWEST_HZ, HIGHEST_HZ), rho
 
 
 def _climb(curve: np.ndarray, start: np.ndarray) -> np.ndarray:

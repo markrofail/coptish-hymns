@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from numpy.lib.stride_tricks import sliding_window_view
 
 from hymnstring.contracts.audio import Vibrato
 from hymnstring.nodes.pitch_contour import vibrato
@@ -199,6 +200,52 @@ def test_a_gap_of_three_frames_is_bridged():
 @pytest.mark.parametrize("f0", [np.array([]), np.full(300, np.nan), hz(steady(0.2))])
 def test_nothing_or_too_little_to_measure(f0):
     assert find_vibrato(f0, HOP) == ()
+
+
+@pytest.mark.parametrize("silent", [1, 5])
+def test_silence_at_the_very_first_and_last_frames(silent):
+    cents = sine(2.0, 5.5, 100.0)
+    cents[:silent] = cents[-silent:] = np.nan
+    found = find_vibrato(hz(cents), HOP)
+    assert len(found) == 1 and covered(found, 0.05, 1.95) >= 0.9
+
+
+@pytest.mark.parametrize("bad", [0.0, -150.0, np.inf, -np.inf])
+def test_zero_negative_or_infinite_f0_is_silence(bad):
+    f0 = hz(sine(2.0, 5.5, 100.0))
+    f0[0] = f0[-1] = bad
+    f0[frames(0.9) : frames(1.1)] = bad
+    found = find_vibrato(f0, HOP)
+    assert len(found) == 2 and found[0].end_s <= 0.9 and found[1].start_s >= 1.1
+    assert found == find_vibrato(np.where(f0 == bad, np.nan, f0), HOP)  # just as NaN would be
+
+
+@pytest.mark.parametrize("hop", [0.001, 0.02, vibrato.MAX_HOP_S])
+def test_any_hop_up_to_two_frames_per_cycle_at_9_hz(hop):
+    t = np.arange(round(3.0 / hop)) * hop
+    found = find_vibrato(hz(50 * np.sin(2 * np.pi * 5.5 * t)), hop)
+    assert len(found) == 1 and covered(found, 0.0, 3.0) >= 0.9
+    assert found[0].rate_hz == pytest.approx(5.5, abs=0.4)
+
+
+@pytest.mark.parametrize("hop", [0.06, 0.1, 0.0, -0.01, float("nan"), float("inf")])
+def test_a_hop_too_coarse_for_9_hz_or_not_positive_is_refused(hop):
+    with pytest.raises(ValueError, match=r"hop_s must be over 0 and at most 0\.0556 s"):
+        find_vibrato(np.full(100, BASE_HZ), hop)
+
+
+def test_a_rate_refined_past_3_hz_is_clipped_to_it():
+    # a 2.8 Hz swing: from its peak, the curve that sets the rate climbs to the lag just past 3 Hz
+    windows = sliding_window_view(sine(2.0, 2.8, 100.0), round(vibrato.WINDOW_S / HOP))
+    rate = vibrato._features(windows, HOP)[0]
+    assert (rate == vibrato.LOWEST_HZ).any()
+    assert ((rate >= vibrato.LOWEST_HZ) & (rate <= vibrato.HIGHEST_HZ)).all()
+
+
+@pytest.mark.parametrize("rate", [2.5, 3.1, 4.5, 8.6, 9.5, 12.0])
+def test_reported_rates_stay_within_3_to_9_hz(rate):
+    for found in find_vibrato(hz(sine(2.0, rate, 100.0)), HOP):
+        assert vibrato.LOWEST_HZ <= found.rate_hz <= vibrato.HIGHEST_HZ
 
 
 def test_spans_are_in_time_order_and_do_not_overlap():
