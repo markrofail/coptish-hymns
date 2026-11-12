@@ -35,7 +35,18 @@ RMVPE = Weights(
     "MIT: RVC-Project rmvpe.pt, from Dream-High/RMVPE (Apache-2.0); ONNX export by Scicom-intl",
 )
 
-KNOWN = {"rmvpe": RMVPE}
+MMS_FA = Weights(
+    "mms_fa",
+    "mms_fa/model.onnx",
+    "https://huggingface.co/onnx-community/mms-300m-1130-forced-aligner-ONNX/resolve/"
+    "2100fb247d8e43962eef24491597fbeb8b469531/onnx/model.onnx",
+    1262529881,
+    "429e5d05c62acc8a9264db874a1b131e359fc626e40c253ac7b1fe52b11149b4",
+    "CC-BY-NC 4.0 (non-commercial only): Meta's MMS-300M forced-alignment model (torchaudio MMS_FA), "
+    "converted by MahmoudAshraf, ONNX export by onnx-community",
+)
+
+KNOWN = {"rmvpe": RMVPE, "mms_fa": MMS_FA}
 
 _CHUNK = 1 << 20
 

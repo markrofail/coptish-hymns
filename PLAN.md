@@ -66,7 +66,7 @@ Phase 2 builds the six audio parts in data order; each is tested first on synthe
 
 1. **Separation (audio model, skipped in version 1).** One node with three backends chosen by a setting: `bypass` (the default for now), `demucs` and `roformer`. Version 1 builds only the bypass; pitch and pulse then run on the full mix. When separation is needed, try `audio-separator` 0.24.1 on PyTorch 2.2.2 first. If it fails, use Demucs 4.1.0. As a last resort, separate on another machine and cache the stems. Tested with: synthetic voice mixed with cymbals and room echo. Done when: the bypass passes the full mix through unchanged, and any separation backend keeps pitch error within 10 cents of the clean voice.
 2. **Pitch contour (audio model).** RMVPE on your computer, CREPE or pYIN in my workspace, giving pitch every 10 ms with a confidence. A vibrato detector reports rate and width. Tested with: synthetic steps, glides and vibrato at several speeds and noise levels. Done when: median error is under 20 cents, and at least 90% of planted vibratos are found with under 5% false alarms.
-3. **Lyric aligner (audio model).** torchaudio 2.2.2's `MMS_FA` pipeline with `torchaudio.functional.forced_align` on your computer, with a catch-all token for audio not in the text; in my workspace, a fallback splits the audio by the known syllable count. It outputs each syllable's start, end and confidence. Tested with: 2 minutes of a real recording, with syllable starts tapped by hand on a page I build. Done when: median start error is at most 100 ms, and 90% of syllables land within 250 ms.
+3. **Lyric aligner (audio model).** MMS forced alignment on your computer: Meta's MMS aligner as an ONNX export on onnxruntime, with a numpy CTC aligner and a star token at each end for audio not in the text (owner's decision, 2026-11-12). The `split` backend, which divides the audio by the known syllable count, stays as a fallback behind the same setting. It outputs each syllable's start, end and confidence. Tested with: 2 minutes of a real recording, with syllable starts tapped by hand on a page I build. Done when: median start error is at most 100 ms, and 90% of syllables land within 250 ms.
 4. **Note onsets (audio model).** Inside each syllable, finds new notes from pitch changes and from re-sung notes on the same pitch, plus breaths. It must not use the pulse unit, because pulse runs after onsets. Tested with: synthetic audio with planted same-pitch repeats and breaths, then 30 seconds of hand-tapped real notes. Done when: F1 is at least 0.9 within 50 ms on synthetic audio.
 5. **Pulse unit (code).** Estimates the half-note length per section from note durations, or from cymbal hits with Beat This! when cymbals are present. It defaults to one section per hymn, split at verse boundaries from text prep or at long pauses. Tested with: synthetic hymns at known tempos with up to 15% timing wobble. Done when: within 10% of the true unit in 95% of cases.
 6. **Step size (code).** Estimates how big one level is, once per section, from the intervals between adjacent stable notes, and passes it to the interpreter and the round-trip check. Tested with: synthetic hymns at known step sizes with noise and drift. Done when: within 10% of the true step in 95% of sections.
@@ -112,7 +112,7 @@ Everything can be built and tested in my workspace except the stronger models, w
 | --- | --- | --- |
 | Separation | Bypass only, unless its models download from GitHub (checked in Phase 2) | Bypass by default; `demucs` or `roformer` by setting |
 | Pitch contour | CREPE or pYIN | RMVPE |
-| Lyric aligner | Fallback that splits by syllable count | torchaudio `MMS_FA` forced aligner |
+| Lyric aligner | Fallback that splits by syllable count | MMS aligner as an ONNX export on onnxruntime, with a numpy CTC aligner |
 | Pronunciation and interpreter agents | Stored LLM answers | Live calls with your Claude API key |
 | All other parts | Full | Full |
 
@@ -126,7 +126,7 @@ Phase 0 needs only one review from you; the first real input is hymn texts for P
 - [x] Phase 1: 3 to 5 hymn texts in Unicode Coptic, and whether your cantor uses Greco-Bohairic or Old Bohairic. Greco-Bohairic, with three hymns from tasbeha.org: Tenthino, and the Introduction and Conclusion of the Doxologies.
 - [x] Phase 1: a cantor's check of about 200 word pronunciations, from a list I prepare. tasbeha.org stood in for the cantor, at your direction (2026-11-11): its English letters agree with all 191 of the 200 words it has.
 - [x] Phase 2: one recording of a short hymn by a single cantor, with its text. From tasbeha.org: Ibrahim Ayad's annual Doxology conclusion, and 75 lesson recordings timed word by word, 56 of them his.
-- [ ] Phase 2: syllable starts tapped along to 2 minutes of that recording, on a page I build. tasbeha.org's word timings may stand in, decided at the aligner milestone: they sit a median 80 ms from the audio in the Institute's lessons.
+- [ ] Phase 2: syllable starts tapped on the tap page (https://claude.ai/artifact/FYXz2annpMh1uLVZ3LUrWF) for the Conclusion of the Doxologies, 158 syllables. tasbeha.org's word timings were made by the same MMS model, so they serve only as an agreement check.
 - [ ] Phase 3 onwards: cantor time to review strings on the review page.
 - [ ] Live runs: a Claude API key on your computer for the two agents.
 
@@ -142,7 +142,7 @@ The biggest risk is aligning syllables inside long melismas, so the plan tests i
 | Cantors pronounce differently | Aligner confidence drops | Tradition set per cantor; low-confidence syllables flagged |
 | Church acoustics: echo, cymbals, congregation | Noisy pitch track | Recording guidance, a note of which recordings work, and a separation backend when needed |
 | Intel Mac caps PyTorch at 2.2.2 | Some model packages won't install | ONNX routes where they exist, separation bypassed in version 1, and the fallback order in Phase 2 |
-| torchaudio removed forced alignment in 2.9 | Upgrading breaks the aligner | Pin 2.2.2 and keep it behind the node's interface |
+| torchaudio removed forced alignment in 2.9 | Upgrading breaks the aligner | Avoided: the aligner runs Meta's MMS aligner as an ONNX export on onnxruntime, with a numpy CTC aligner, so it needs no torchaudio (owner's decision, 2026-11-12) |
 | LLM answers drift | Same input gives different strings | Pinned model, stored answers, schema checks, regression runs |
 | Strong models blocked in my workspace | Full quality testable only on your computer | Fallbacks here, same code path on your computer |
 | Aligner licence is non-commercial | Blocks any paid use | Swap the aligner before charging for anything |

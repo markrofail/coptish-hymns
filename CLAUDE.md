@@ -32,7 +32,7 @@ The design was made in a Claude chat you can't see. Read CONTEXT.md (design deci
 
 - Coptic letters span two Unicode blocks (CONTEXT.md, section 5). Normalise before matching.
 - Hazzat steps and lengths are relative. Never quantise to semitones, absolute pitches or BPM.
-- torchaudio's forced-alignment API was removed in torchaudio 2.9, so use torchaudio 2.2.2's `MMS_FA` pipeline with `torchaudio.functional.forced_align` and its star token, behind the aligner node's interface.
+- The MMS aligner runs as an ONNX export on onnxruntime, with a numpy CTC aligner, so it needs no PyTorch (owner's decision, 2026-11-12). Don't add torchaudio for it: its forced-alignment API was removed in 2.9.
 - The MMS aligner weights are licensed for non-commercial use only (CC-BY-NC 4.0).
 
 ## Suggested layout
