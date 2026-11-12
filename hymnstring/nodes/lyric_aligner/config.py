@@ -7,4 +7,6 @@ CONTEXT_S = 2  # audio either side of a window that is run but not kept
 RATE_HZ = 16000
 HOP = 320  # samples between frames: 20 ms
 FIRST_FRAME = 400  # samples the first frame reads, and the least the graph accepts
-MAX_CELLS = 400_000_000  # frames times path states the aligner may hold
+# frames times path states the aligner may hold: 1 byte per cell of int8 back-pointers, about 27 minutes of
+# dense text; the emissions are finished by then, so it stays below the inference peak
+MAX_CELLS = 1_000_000_000

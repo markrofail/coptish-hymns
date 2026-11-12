@@ -112,6 +112,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         text = prepare(HymnText.model_validate_json(args.text.read_text(encoding="utf-8")))
         taps = read_taps(args.taps, text)
+        made_on = json.loads(args.taps.read_text(encoding="utf-8")).get("recording")
+        if made_on and made_on != args.recording.name:
+            print(f"evaluate: warning: the taps were made on {made_on!r} but the recording is {args.recording.name!r}",
+                  file=sys.stderr)
         sounds = pronunciation.run(text)
         voice = separation.run(SeparationInput(recording=Recording(path=str(args.recording)), backend="bypass"))
         backend = config.BACKEND

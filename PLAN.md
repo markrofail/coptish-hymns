@@ -142,7 +142,7 @@ The biggest risk is aligning syllables inside long melismas, so the plan tests i
 | Cantors pronounce differently | Aligner confidence drops | Tradition set per cantor; low-confidence syllables flagged |
 | Church acoustics: echo, cymbals, congregation | Noisy pitch track | Recording guidance, a note of which recordings work, and a separation backend when needed |
 | Intel Mac caps PyTorch at 2.2.2 | Some model packages won't install | ONNX routes where they exist, separation bypassed in version 1, and the fallback order in Phase 2 |
-| torchaudio removed forced alignment in 2.9 | Upgrading breaks the aligner | Pin 2.2.2 and keep it behind the node's interface |
+| torchaudio removed forced alignment in 2.9 | Upgrading breaks the aligner | Avoided: the aligner runs Meta's MMS aligner as an ONNX export on onnxruntime, with a numpy CTC aligner, so it needs no torchaudio (owner's decision, 2026-11-12) |
 | LLM answers drift | Same input gives different strings | Pinned model, stored answers, schema checks, regression runs |
 | Strong models blocked in my workspace | Full quality testable only on your computer | Fallbacks here, same code path on your computer |
 | Aligner licence is non-commercial | Blocks any paid use | Swap the aligner before charging for anything |

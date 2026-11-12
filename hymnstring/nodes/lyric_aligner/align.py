@@ -8,6 +8,11 @@ Conventions:
   breaks. The stars soak up the audio before and after the hymn, and that audio becomes `catch_all`.
 - A syllable starts at the first frame of its first letter and ends where the next syllable starts, or at
   the closing star. A held vowel and the blanks after it belong to the syllable.
+
+Known limit: the closing star costs nothing per frame, so the best path starts it right after the last
+letter's frame. A last syllable that ends in a held vowel therefore loses that vowel to `catch_all`. When
+the frames inside the text are costly, both stars can pull text audio into `catch_all`. `note_onsets` must
+not rely on the last syllable's end until the owner decides how to treat it.
 """
 from __future__ import annotations
 
@@ -21,7 +26,7 @@ from hymnstring.contracts.text import Sounds
 from hymnstring.harness import ContractError
 from hymnstring.models import ModelError
 from hymnstring.nodes.lyric_aligner import config, mms
-from hymnstring.nodes.lyric_aligner.ctc import AlignError, force_align, frames_needed
+from hymnstring.nodes.lyric_aligner.ctc import AlignError, cells_needed, force_align, frames_needed
 
 OUTSIDE = -1  # the owner of a star
 
@@ -53,17 +58,22 @@ def times_from_path(
     first: dict[int, int] = {}
     end: dict[int, int] = {}
     score: dict[int, list[float]] = {}
-    for position, t in enumerate(emitted):
+    # One pass backwards, carrying the nearest later emitted frame whose owner differs from this one's.
+    other_after: dict[int, int] = {}
+    carried, last_t = total, None
+    for t in reversed(emitted):
+        if last_t is not None and owner_at[t] != owner_at[last_t]:
+            carried = last_t
+        other_after[t] = carried
+        last_t = t
+    for t in emitted:
         owner = owner_at[t]
         if owner == OUTSIDE:
             continue
         if owner not in first:
             first[owner] = t
-            end[owner] = total
+        end[owner] = other_after[t]
         score.setdefault(owner, []).append(float(np.exp(log_probs[t, targets[int(path[t])]])))
-        later = [u for u in emitted[position + 1:] if owner_at[u] != owner]
-        if later:
-            end[owner] = later[0]
 
     syllables = tuple(
         SyllableTime(
@@ -110,6 +120,13 @@ def _align(given: AlignerInput) -> SyllableTimes:
         seconds = (config.FIRST_FRAME + config.HOP * (needed - 1)) / config.RATE_HZ
         raise AlignError(
             f"the text needs at least {seconds:.2f} s of audio; the recording has {len(samples) / config.RATE_HZ:.2f} s"
+        )
+    frames = mms.frames(len(samples))
+    cells = cells_needed(frames, targets)
+    if cells > config.MAX_CELLS:
+        raise AlignError(
+            f"the recording ({len(samples) / config.RATE_HZ / 60:.1f} min) and text ({len(targets)} tokens) need "
+            f"{cells:,} aligner cells, over MAX_CELLS = {config.MAX_CELLS:,} in hymnstring/nodes/lyric_aligner/config.py"
         )
     log_probs = mms.emissions(samples)
     path = force_align(log_probs, targets, max_cells=config.MAX_CELLS)

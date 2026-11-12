@@ -57,7 +57,7 @@ def prepared(count_line=0):
 
 
 def write_taps(path, text, taps, **over):
-    doc = {"piece": "x", "fingerprint": text.fingerprint, "recording": "r.wav", "syllables": len(text.syllables),
+    doc = {"piece": "x", "fingerprint": text.fingerprint, "recording": "sung.wav", "syllables": len(text.syllables),
            "taps": taps, "not_sung": [], "edits": 0, "saved_at": "now", **over}
     path.write_text(json.dumps(doc), encoding="utf-8")
     return path
@@ -143,3 +143,14 @@ def test_cli_bad_input_exits_2_without_traceback(setup, capsys, monkeypatch):
     assert main(argv(tmp_path, text_path, wav, taps)) == 2
     err = capsys.readouterr().err
     assert "Traceback" not in err and err.count("\n") == 4
+
+
+def test_cli_warns_when_the_taps_are_for_another_recording(setup, capsys):
+    tmp_path, text_path, wav, text, starts = setup
+    taps = write_taps(tmp_path / "taps.json", text, starts, recording="other.mp3")
+    assert main(argv(tmp_path, text_path, wav, taps)) == 0
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "other.mp3" in err and wav.name in err
+    same = write_taps(tmp_path / "same.json", text, starts, recording=wav.name)
+    assert main(argv(tmp_path, text_path, wav, same)) == 0
+    assert capsys.readouterr().err == ""

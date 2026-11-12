@@ -52,6 +52,7 @@ def test_run_mms_on_synth(tmp_path, mms_weights):
     for gap in times.catch_all:
         assert all(gap.end_s <= s.start_s or gap.start_s >= s.end_s for s in times.syllables)
     assert all(a.end_s == b.start_s for a, b in zip(times.syllables, times.syllables[1:]))
+    assert len(times.catch_all) == 2
 
 
 def test_text_too_long_exits_2(tmp_path):

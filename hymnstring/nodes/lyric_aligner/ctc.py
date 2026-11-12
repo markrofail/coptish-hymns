@@ -16,11 +16,16 @@ def frames_needed(targets: Sequence[int]) -> int:
     return len(tgt) + sum(a == b for a, b in zip(tgt, tgt[1:]))
 
 
+def cells_needed(frames: int, targets: Sequence[int]) -> int:
+    """The cells of back-pointers the aligner holds: frames times path states (a blank around each target)."""
+    return frames * (2 * len(targets) + 1)
+
+
 def force_align(
     log_probs: np.ndarray,
     targets: Sequence[int],
     blank: int = 0,
-    max_cells: int = 400_000_000,
+    max_cells: int = 1_000_000_000,
 ) -> np.ndarray:
     """Return, per frame, the index into `targets` emitted there, or -1 for blank.
 
@@ -42,10 +47,11 @@ def force_align(
     if n_frames < needed:
         raise AlignError(f"the text needs {needed} frames; the audio has {n_frames}")
     n_states = 2 * n_tok + 1
-    if n_frames * n_states > max_cells:
+    cells = cells_needed(n_frames, tgt)
+    if cells > max_cells:
         raise AlignError(
             f"the recording is too long to align in one pass: "
-            f"{n_frames} frames by {n_states} states"
+            f"{n_frames} frames by {n_states} states is {cells:,} cells, over the limit of {max_cells:,}"
         )
 
     lp = lp.astype(np.float64, copy=False)

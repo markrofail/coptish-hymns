@@ -2,10 +2,11 @@ import numpy as np
 import pytest
 
 from hymnstring.contracts import SyllableTimes
+from hymnstring.contracts.text import Sounds, SyllableSound
 from hymnstring.harness import ContractError, run_node
 from hymnstring.nodes.lyric_aligner import NODE, config
 from hymnstring.nodes.lyric_aligner.align import split, targets_for, times_from_path
-from hymnstring.nodes.lyric_aligner.ctc import force_align, frames_needed
+from hymnstring.nodes.lyric_aligner.ctc import AlignError, cells_needed, force_align, frames_needed
 from hymnstring.nodes.lyric_aligner.mms import STAR
 
 from aligner_helpers import example_input, sounds_of
@@ -23,8 +24,40 @@ def test_targets_for():
 
 
 def test_targets_for_rejects_a_letter_the_model_lacks():
-    with pytest.raises(ValueError, match="Z"):
-        targets_for(sounds_of("enZ"))
+    # model_construct skips the contract's letter pattern, so targets_for itself must refuse the letter
+    bad = Sounds.model_construct(
+        tradition="greco_bohairic",
+        syllables=(SyllableSound.model_construct(syllable_index=0, sounds=("x",), romanised="enZ",
+                                                 silent=(), added=()),),
+    )
+    with pytest.raises(AlignError) as raised:
+        targets_for(bad)
+    assert type(raised.value) is AlignError
+    assert str(raised.value) == "syllable 0: the model has no letter 'Z'"
+
+
+def test_cells_needed():
+    assert cells_needed(10, [3, 4]) == 50
+    assert cells_needed(6, [1, 2]) == 30
+
+
+def test_run_refuses_an_over_long_alignment_before_the_model(tmp_path, monkeypatch):
+    from hymnstring.contracts import AlignerInput, Voice
+    from hymnstring.nodes.lyric_aligner import align as align_module
+    from hymnstring.synth import write_wav
+
+    path = tmp_path / "quiet.wav"
+    write_wav(path, np.zeros(16000 * 2, dtype=np.float32), 16000)
+    voice = Voice(path=str(path), sample_rate_hz=16000, duration_s=2.0, backend="bypass", accompaniment_path=None)
+
+    def never(samples):
+        pytest.fail("mms.emissions was called before the size check")
+
+    monkeypatch.setattr(config, "MAX_CELLS", 100)
+    monkeypatch.setattr(align_module.mms, "emissions", never)
+    with pytest.raises(ContractError, match="MAX_CELLS") as raised:
+        align_module.run(AlignerInput(voice=voice, sounds=sounds_of("la", "ma")))
+    assert "100" in str(raised.value) and "aligner cells" in str(raised.value)
 
 
 def test_times_from_path():
