@@ -9,6 +9,7 @@ Xing header, MP3s joined with `cat`, a video that outlasts its audio).
 import json
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -121,13 +122,19 @@ def decoded_duration(path: str | Path) -> float:
     path, resolved = _resolve(path)
     _check_tools()
     total = 0
-    with subprocess.Popen(_decode_command(resolved, DURATION_RATE_HZ), stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE) as process:
-        # stderr stays small under "-v error", so it cannot fill its pipe and stall the decode.
-        while chunk := process.stdout.read(CHUNK_BYTES):
-            total += len(chunk)
-        stderr = process.stderr.read()
-        returncode = process.wait()
+    # stderr goes to a file, not a pipe, so a long message cannot fill a pipe and stall the decode.
+    with tempfile.TemporaryFile() as errors:
+        with subprocess.Popen(_decode_command(resolved, DURATION_RATE_HZ), stdout=subprocess.PIPE,
+                              stderr=errors) as process:
+            try:
+                while chunk := process.stdout.read(CHUNK_BYTES):
+                    total += len(chunk)
+                returncode = process.wait()
+            except BaseException:
+                process.kill()
+                raise
+        errors.seek(0)
+        stderr = errors.read()
     if returncode != 0:
         raise _fail(path, returncode, stderr)
     samples = total // 4

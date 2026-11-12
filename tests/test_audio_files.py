@@ -1,6 +1,9 @@
 """Reading audio files through ffmpeg."""
 
 import subprocess
+import sys
+import threading
+import time
 import wave
 
 import numpy as np
@@ -89,12 +92,64 @@ def test_bad_files_name_the_path(tmp_path, make, call):
         probe(path) if call == "probe" else load(path, 16000)
 
 
-def test_ffmpeg_missing(monkeypatch, sine_wav):
+@pytest.mark.parametrize("call", ["probe", "load", "decoded_duration"])
+def test_ffmpeg_missing(monkeypatch, sine_wav, call):
     monkeypatch.setattr(files.shutil, "which", lambda name: None)
+    run = {"probe": probe, "load": lambda p: load(p, 16000), "decoded_duration": decoded_duration}[call]
     with pytest.raises(AudioError, match="brew install ffmpeg"):
-        probe(sine_wav)
-    with pytest.raises(AudioError, match="brew install ffmpeg"):
-        load(sine_wav, 16000)
+        run(sine_wav)
+
+
+def test_long_stderr_does_not_stall_decoded_duration(monkeypatch, sine_wav):
+    child = "import sys; sys.stderr.write('x' * 300000); sys.stdout.buffer.write(bytes(32000))"
+    monkeypatch.setattr(files, "_decode_command", lambda resolved, rate: [sys.executable, "-c", child])
+    result = []
+    thread = threading.Thread(target=lambda: result.append(decoded_duration(sine_wav)), daemon=True)
+    thread.start()
+    thread.join(10)
+    assert not thread.is_alive(), "decoded_duration stalled on a long stderr"
+    assert result == [1.0]
+
+
+def test_interrupt_kills_ffmpeg(monkeypatch, sine_wav):
+    # The child ignores a closed pipe and gives up only after 6 s, so only a kill ends it sooner.
+    child = ("import sys, time\nend = time.time() + 6\nwhile time.time() < end:\n"
+             "    try: sys.stdout.buffer.write(bytes(65536)); sys.stdout.buffer.flush()\n"
+             "    except OSError: time.sleep(0.05)")
+    monkeypatch.setattr(files, "_decode_command", lambda resolved, rate: [sys.executable, "-c", child])
+    started = []
+
+    class Interrupting:
+        def __init__(self, stream):
+            self.stream, self.calls = stream, 0
+
+        def read(self, size):
+            self.calls += 1
+            if self.calls == 2:
+                raise KeyboardInterrupt
+            return self.stream.read(size)
+
+        def close(self):
+            self.stream.close()
+
+    class Popen(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.stdout = Interrupting(self.stdout)
+            started.append(self)
+
+    monkeypatch.setattr(files.subprocess, "Popen", Popen)
+    try:
+        begun = time.monotonic()
+        with pytest.raises(KeyboardInterrupt):
+            decoded_duration(sine_wav)
+        assert len(started) == 1 and started[0].poll() is not None
+        assert time.monotonic() - begun < 4, "ffmpeg was waited for, not killed"
+    finally:
+        for process in started:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
 
 
 def test_file_without_audio_stream(tmp_path):
@@ -152,6 +207,7 @@ def test_vbr_mp3_without_xing_header(tmp_path):
             "-filter_complex", "[0:a]atrim=duration=5[s];[s][1:a]concat=n=2:v=0:a=1",
             "-c:a", "libmp3lame", "-q:a", "9", "-write_xing", "0", path)
     assert decoded_duration(path) == pytest.approx(60, abs=0.1)
+    assert abs(probe(path).duration_s - decoded_duration(path)) > 1
     from hymnstring.harness import run_node
     from hymnstring.nodes.separation import NODE
     voice = run_node(NODE, {"recording": {"path": str(path)}, "backend": "bypass"})
