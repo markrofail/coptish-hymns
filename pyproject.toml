@@ -11,6 +11,7 @@ dependencies = [
     "pydantic==2.14.2",
     "anthropic==2.7.0",
     "numpy==1.26.4",  # stays on 1.x because torch 2.2.2 is built against it
+    "onnxruntime==1.23.2",
 ]
 
 [project.optional-dependencies]
