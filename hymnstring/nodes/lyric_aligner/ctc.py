@@ -10,6 +10,12 @@ class AlignError(ValueError):
     """The recording and the text can't be aligned."""
 
 
+def frames_needed(targets: Sequence[int]) -> int:
+    """The fewest frames that hold the targets: one each, plus a blank between equal neighbours."""
+    tgt = [int(x) for x in targets]
+    return len(tgt) + sum(a == b for a, b in zip(tgt, tgt[1:]))
+
+
 def force_align(
     log_probs: np.ndarray,
     targets: Sequence[int],
@@ -32,7 +38,7 @@ def force_align(
         if x == blank or not 0 <= x < vocab:
             raise AlignError(f"target {x} is the blank or outside [0, {vocab})")
     n_tok = len(tgt)
-    needed = n_tok + sum(a == b for a, b in zip(tgt, tgt[1:]))
+    needed = frames_needed(tgt)
     if n_frames < needed:
         raise AlignError(f"the text needs {needed} frames; the audio has {n_frames}")
     n_states = 2 * n_tok + 1
