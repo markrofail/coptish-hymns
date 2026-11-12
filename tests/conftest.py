@@ -22,3 +22,14 @@ def rmvpe_weights():
         return weights_path(RMVPE)
     except ModelError as error:
         pytest.skip(str(error))
+
+
+@pytest.fixture(scope="session")
+def mms_weights():
+    """The path to the MMS aligner weights, or a skip that names the fetch command."""
+    from hymnstring.models import MMS_FA, ModelError, weights_path
+
+    try:
+        return weights_path(MMS_FA)
+    except ModelError as error:
+        pytest.skip(str(error))

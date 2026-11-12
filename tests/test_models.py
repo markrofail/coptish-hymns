@@ -66,6 +66,14 @@ def test_cli_check_missing(weights, capsys):
     assert "Traceback" not in err
 
 
+def test_mms_fa_is_known_and_check_says_how_to_fetch(weights, capsys):
+    assert models.KNOWN["mms_fa"] is models.MMS_FA
+    assert models.main(["check", "mms_fa"]) == 2
+    err = capsys.readouterr().err
+    assert "python -m hymnstring.models fetch mms_fa" in err
+    assert "Traceback" not in err
+
+
 def test_cli_unknown_name(weights, capsys):
     assert models.main(["fetch", "nosuch"]) == 2
     assert "rmvpe" in capsys.readouterr().err
