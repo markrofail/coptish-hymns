@@ -1,4 +1,10 @@
-"""The pitch contour node scored on synthetic hymns."""
+"""The pitch contour node scored on synthetic hymns.
+
+Seeds 1000 to 1199 are held out: no constant or detector was tuned on them (tuning used 0 to 199).
+Seeds 1000 to 1023 also sit inside the test suite. Any change to the detector must therefore report
+the full 200-seed run of this CLI (`--first-seed 1000 --count 200`), and must not be tuned until the
+in-suite test passes. The CLI exits 1 if a Done-when criterion fails.
+"""
 
 import argparse
 import tempfile
@@ -156,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     for name, number, ok in criteria:
         print(f"{name}: {number} {'PASS' if ok else 'FAIL'}")
-    return 0
+    return 0 if all(ok for *_, ok in criteria) else 1
 
 
 if __name__ == "__main__":

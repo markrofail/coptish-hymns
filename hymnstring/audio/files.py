@@ -111,6 +111,9 @@ def load(path: str | Path, sample_rate_hz: int) -> np.ndarray:
     samples = np.frombuffer(raw, dtype="<f4").astype(np.float32)
     if samples.size == 0:
         raise AudioError(f"cannot read audio file {path}: no audio (zero length)")
+    bad = int(samples.size - np.count_nonzero(np.isfinite(samples)))
+    if bad:
+        raise AudioError(f"cannot read audio file {path}: {bad} samples are not finite")
     return samples
 
 

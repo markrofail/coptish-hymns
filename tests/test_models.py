@@ -76,3 +76,11 @@ def test_cli_fetch_and_check(weights, monkeypatch, capsys):
     assert models.main(["fetch", "toy"]) == 0
     assert models.main(["check", "toy"]) == 0
     assert capsys.readouterr().out.strip().splitlines()[-1].endswith("toy.bin")
+
+
+def test_fetch_says_what_it_downloads(weights, capsys):
+    models.fetch(weights)
+    err = capsys.readouterr().err
+    assert err.startswith("fetching toy (0 MB) from file://")
+    models.fetch(weights)  # cached: nothing to download, nothing printed
+    assert capsys.readouterr().err == ""

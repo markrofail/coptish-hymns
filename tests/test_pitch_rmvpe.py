@@ -109,3 +109,12 @@ def test_a_short_tail_is_folded_in(rmvpe_weights, monkeypatch):
     sal = rmvpe.salience(np.zeros(n, dtype=np.float32), window_s=1)
     assert sal.shape == (n // 160 + 1, 360)
     assert len(seen) == 2 and min(seen) >= 1
+
+
+def test_track_equals_decode_of_salience_across_windows(rmvpe_weights):
+    samples = long_singing(6)
+    got = rmvpe.track(samples, window_s=1)
+    want = rmvpe.decode(rmvpe.salience(samples, window_s=1))
+    for a, b in zip(got, want):
+        np.testing.assert_array_equal(a, b)
+    assert len(got[0]) == len(samples) // 160 + 1

@@ -1,5 +1,6 @@
 import json
 import os
+import struct
 import subprocess
 import sys
 import wave
@@ -33,6 +34,14 @@ def hymn16(tmp_path_factory, rmvpe_weights):
     sung = clean(16000)
     write_wav(path, sung.samples, 16000)
     return path, sung
+
+
+@pytest.fixture
+def quiet_wav(tmp_path):
+    """A short WAV that needs no model."""
+    path = tmp_path / "quiet.wav"
+    write_wav(path, 0.3 * np.sin(2 * np.pi * 220 * np.arange(8000) / 16000), 16000)
+    return path
 
 
 def voice_json(path, rate=16000):
@@ -80,10 +89,10 @@ def test_44k_stereo_matches_the_16k_mono_track(hymn16, tmp_path):
     assert abs(score_pitch(truth, got).median_cents - score_pitch(truth, base).median_cents) < 1
 
 
-def test_an_unbuilt_backend_is_refused(hymn16, monkeypatch):
+def test_an_unbuilt_backend_is_refused(quiet_wav, monkeypatch):
     monkeypatch.setattr(config, "BACKEND", "crepe")
     with pytest.raises(ContractError, match="crepe backend isn't built in version 1; use rmvpe"):
-        run_node(NODE, voice_json(hymn16[0]))
+        run_node(NODE, voice_json(quiet_wav))
 
 
 def test_cli_prints_a_pitch_track(hymn16, tmp_path):
@@ -110,15 +119,46 @@ def test_cli_exits_2_for_text_given_as_audio(tmp_path):
     assert "Traceback" not in done.stderr
 
 
-def test_cli_exits_2_naming_the_fetch_command_when_weights_are_missing(hymn16, tmp_path):
+def test_cli_exits_2_naming_the_fetch_command_when_weights_are_missing(quiet_wav, tmp_path):
     empty = tmp_path / "models"
     empty.mkdir()
 
-    done = run_cli(voice_json(hymn16[0]), tmp_path, env={**os.environ, "HYMNSTRING_MODELS": str(empty)})
+    done = run_cli(voice_json(quiet_wav), tmp_path, env={**os.environ, "HYMNSTRING_MODELS": str(empty)})
 
     assert done.returncode == 2
     assert "python -m hymnstring.models fetch rmvpe" in done.stderr
     assert "Traceback" not in done.stderr
+
+
+def test_cli_exits_2_for_weights_of_the_right_size_that_will_not_load(quiet_wav, tmp_path):
+    from hymnstring.models import RMVPE
+
+    models = tmp_path / "models"
+    weights = models / RMVPE.relative_path
+    weights.parent.mkdir(parents=True)
+    with weights.open("wb") as handle:
+        handle.truncate(RMVPE.size)  # sparse: all zeros, so not a valid graph
+
+    done = run_cli(voice_json(quiet_wav), tmp_path, env={**os.environ, "HYMNSTRING_MODELS": str(models)})
+
+    assert done.returncode == 2
+    assert "python -m hymnstring.models fetch rmvpe" in done.stderr and str(weights) in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_cli_exits_2_for_a_float_wav_with_nan(tmp_path):
+    path = tmp_path / "nan.wav"
+    samples = np.full(1600, 0.1, dtype="<f4")
+    samples[10] = np.nan
+    data = samples.tobytes()
+    header = (b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 3, 1, 16000, 64000, 4, 32)
+              + b"data" + struct.pack("<I", len(data)))
+    path.write_bytes(header + data)
+
+    done = run_cli(voice_json(path), tmp_path)
+
+    assert done.returncode == 2
+    assert "not finite" in done.stderr and "Traceback" not in done.stderr
 
 
 # -- score_pitch, with no model

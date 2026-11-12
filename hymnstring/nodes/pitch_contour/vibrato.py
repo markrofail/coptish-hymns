@@ -18,6 +18,13 @@ The window is short, to fit inside vibratos lasting just over two cycles, so it 
 slow one. On clean sines, rates of 4.4 to 8.6 Hz are measured to within 0.1 Hz; a vibrato of 3.1 to
 4.3 Hz is found but reported at 4.0 to 4.4 Hz; one of 3 Hz, or of 8.7 Hz and over, is not found (the
 peaks looked at are the whole lags 12 to 33 frames, which lie inside 3 to 9 Hz).
+
+On real recordings. Nothing here has been scored on real singing; the figures above are synthetic.
+On the doxology conclusion (183 s) the detector reports 76 spans covering 34% of the voiced time,
+with widths of 109 to 274 cents (5th to 95th percentile) against the 60 to 140 planted. The widest
+spans, read frame by frame, are a melodic run, a minor-third trill and the overshoot after a leap.
+The Psalm 150 lesson gives 8%. So a span on real audio is a candidate that may include trills and
+runs, and stays unvalidated until `find_vibrato` is scored on a hand-labelled real excerpt.
 """
 
 import math
@@ -39,8 +46,9 @@ WINDOW_S = 0.35
 STEP_S = 0.02  # 0.01 s: 0.987, 0.009; 0.03 s: 0.981, 0.004
 RHO = 0.25  # 0.2: 0.987, 0.020; 0.3: 0.981, 0.000
 MIN_WIDTH = 30.0  # cents, peak to peak. 10: 0.985, 0.009 (RMVPE's jitter); 40: 0.985, 0.006
-# ±150 cents: wider than sung vibrato goes, so wider swings are notes. The planted widths are 60 to
-# 140; 200: 0.985, 0.006; 600: 0.985, 0.009.
+# ±150 cents. A wider swing is unlikely to be vibrato, but on real audio notes, trills and runs of
+# 200 to 300 cents also pass, so this is not a note filter. The planted widths are 60 to 140;
+# 200: 0.985, 0.006; 600: 0.985, 0.009.
 MAX_WIDTH = 300.0
 # Once its width and rate are measured, a sine's third-steepest move in a window reaches up to 1.14 of
 # the bound, and that of 0.1 s notes sliding over 0.04 s at least 1.33; 1.25 sits between.

@@ -103,6 +103,7 @@ def fetch(weights: Weights) -> Path:
         request = urllib.request.Request(weights.url, headers={"User-Agent": "hymnstring (model fetch)"})
         digest = hashlib.sha256()
         total = 0
+        print(f"fetching {weights.name} ({weights.size / 1e6:.0f} MB) from {weights.url}", file=sys.stderr)
         fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".part")
         with os.fdopen(fd, "wb") as out, urllib.request.urlopen(request, timeout=60) as response:
             while chunk := response.read(_CHUNK):

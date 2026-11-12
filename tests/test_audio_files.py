@@ -1,5 +1,6 @@
 """Reading audio files through ffmpeg."""
 
+import struct
 import subprocess
 import sys
 import threading
@@ -251,3 +252,16 @@ def test_signal_killed_reports_the_return_code(monkeypatch, sine_wav):
     monkeypatch.setattr(files.subprocess, "run", lambda *a, **k: Dead())
     with pytest.raises(AudioError, match="-9"):
         probe(sine_wav)
+
+
+def test_nan_samples_are_refused(tmp_path):
+    samples = np.full(1600, 0.1, dtype="<f4")
+    samples[[3, 40]] = [np.nan, np.inf]
+    data = samples.tobytes()
+    header = (b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 3, 1, 16000, 64000, 4, 32)
+              + b"data" + struct.pack("<I", len(data)))
+    path = tmp_path / "nan.wav"
+    path.write_bytes(header + data)
+
+    with pytest.raises(AudioError, match="2 samples are not finite"):
+        load(path, 16000)
