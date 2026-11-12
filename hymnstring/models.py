@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import http.client
 import os
 import sys
 import tempfile
@@ -115,7 +116,7 @@ def fetch(weights: Weights) -> Path:
         os.replace(temporary, path)
         temporary = None
         return path
-    except (OSError, ValueError, ModelError) as error:
+    except (OSError, ValueError, http.client.HTTPException, ModelError) as error:
         raise ModelError(f"cannot fetch {weights.name} weights from {weights.url}: {error}") from error
     finally:
         if temporary is not None:
