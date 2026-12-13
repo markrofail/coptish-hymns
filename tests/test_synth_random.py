@@ -1,4 +1,5 @@
 import ast
+import hashlib
 import inspect
 import math
 import re
@@ -8,6 +9,7 @@ from typing import NamedTuple
 import pytest
 
 import hymnstring.synth.random_hymns as generator
+from hymnstring.contracts import HymnString
 from hymnstring.synth import random_hymn, random_settings, true_values
 
 # Every token in SPEC.md's table, as a pattern that finds it in a hymn's text (one line per phrase).
@@ -73,6 +75,33 @@ def test_the_same_seed_gives_the_same_hymn():
 
 def test_another_seed_gives_another_hymn():
     assert random_hymn(7).string != random_hymn(8).string
+
+
+# the SHA-256 of seeds 0 to 9's `string.model_dump_json()` joined, taken before `phrases` was added
+DEFAULT_FINGERPRINT = "caaee3408a67bfb045b5a35e36855985f30ffa85b3f97f1e96b59601cbc6aa15"
+
+
+def test_default_hymns_unchanged():
+    for seed in (*range(50), *range(1000, 1050)):
+        assert random_hymn(seed) == random_hymn(seed, phrases=None)
+    joined = "".join(random_hymn(seed).string.model_dump_json() for seed in range(10))
+    assert hashlib.sha256(joined.encode()).hexdigest() == DEFAULT_FINGERPRINT
+
+
+@pytest.mark.parametrize("count", (1, 6, 18))
+def test_phrases_sets_the_count(count):
+    for seed in range(20):
+        hymn = random_hymn(seed, phrases=count)
+        assert len(hymn.string.phrases) == count
+        assert HymnString.model_validate(hymn.string.model_dump()) == hymn.string
+        notes = sum(1 for event in hymn.events if event.kind != "pause")
+        assert notes and {event.phrase for event in hymn.events} == set(range(count))
+
+
+@pytest.mark.parametrize("count", (0, -1))
+def test_phrases_must_be_positive(count):
+    with pytest.raises(ValueError):
+        random_hymn(0, phrases=count)
 
 
 # -- the milestone's check: the true values match the string

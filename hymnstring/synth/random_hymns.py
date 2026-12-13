@@ -41,10 +41,14 @@ class RandomHymn:
     events: tuple[PlannedEvent, ...]
 
 
-def random_hymn(seed: int) -> RandomHymn:
-    """A valid, canonical string and the events it should sing. `HymnString` is the first check."""
+def random_hymn(seed: int, phrases: int | None = None) -> RandomHymn:
+    """A valid, canonical string and the events it should sing. `HymnString` is the first check. With
+    `phrases` the hymn has that many, and no draw decides it; without, it has 1 to 4, as ever."""
+    if phrases is not None and phrases < 1:
+        raise ValueError(f"a hymn needs at least one phrase, not {phrases}")
     writer = _Writer(random.Random(seed))
-    phrases = tuple(writer.phrase(index) for index in range(writer.rng.randint(1, 4)))
+    count = writer.rng.randint(1, 4) if phrases is None else phrases
+    phrases = tuple(writer.phrase(index) for index in range(count))
     return RandomHymn(HymnString(format_version=1, phrases=phrases), tuple(writer.events))
 
 
