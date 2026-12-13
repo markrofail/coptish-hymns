@@ -126,3 +126,105 @@ def test_no_syllables(monkeypatch):
     payload["sounds"]["syllables"] = []
     with pytest.raises(ContractError, match="^lyric_aligner: nothing to align$"):
         run_node(NODE, payload)
+
+
+# --- hold_last: the last syllable keeps its held vowel ---
+
+def _tone(seconds, amplitude=0.3, start=0.0):
+    t = np.arange(round(seconds * 16000)) / 16000
+    return (amplitude * np.sin(2 * np.pi * 220 * t) * (t >= start)).astype(np.float32)
+
+
+def _times(last_end, closing, opening=(0.0, 0.5)):
+    from hymnstring.contracts.audio import SyllableTime
+    from hymnstring.contracts.base import TimeSpan
+
+    spans = [TimeSpan(start_s=a, end_s=b) for a, b in ([opening] if opening else []) + ([closing] if closing else [])]
+    return SyllableTimes(
+        syllables=(
+            SyllableTime(syllable_index=0, start_s=0.5, end_s=1.0, confidence=0.9),
+            SyllableTime(syllable_index=1, start_s=1.0, end_s=last_end, confidence=0.9),
+        ),
+        catch_all=tuple(spans),
+    )
+
+
+def _spans(times):
+    return [(s.start_s, s.end_s) for s in times.catch_all]
+
+
+def test_hold_extends_to_the_silence():
+    from hymnstring.nodes.lyric_aligner.align import hold_last
+
+    samples = np.concatenate([_tone(3.0), np.zeros(16000 * 3, dtype=np.float32)])
+    got = hold_last(_times(2.0, (2.0, 6.0)), samples)
+    assert got.syllables[-1].end_s == pytest.approx(3.0, abs=1e-9)
+    assert got.syllables[0].end_s == 1.0
+    assert _spans(got) == [(0.0, 0.5), (3.0, 6.0)]
+    SyllableTimes.model_validate(got.model_dump())
+
+
+def test_hold_stops_at_a_fade():
+    from hymnstring.nodes.lyric_aligner.align import hold_last
+
+    samples = np.concatenate([_tone(2.5), _tone(3.5, 0.003)])
+    got = hold_last(_times(2.0, (2.0, 6.0)), samples)
+    assert got.syllables[-1].end_s == pytest.approx(2.5, abs=0.04)
+
+
+def test_hold_is_capped():
+    from hymnstring.nodes.lyric_aligner.align import hold_last
+
+    got = hold_last(_times(2.0, (2.0, 12.0)), _tone(12.0))
+    assert got.syllables[-1].end_s == pytest.approx(10.0, abs=1e-9)
+    assert _spans(got)[-1] == pytest.approx((10.0, 12.0))
+    SyllableTimes.model_validate(got.model_dump())
+
+
+def test_hold_to_the_end_drops_the_span():
+    from hymnstring.nodes.lyric_aligner.align import hold_last
+
+    got = hold_last(_times(2.0, (2.0, 6.0)), _tone(6.0))
+    assert got.syllables[-1].end_s == pytest.approx(6.0, abs=1e-9)
+    assert _spans(got) == [(0.0, 0.5)]
+    SyllableTimes.model_validate(got.model_dump())
+
+
+def test_hold_leaves_alone():
+    from hymnstring.nodes.lyric_aligner.align import hold_last
+
+    loud = _tone(6.0)
+    no_closing = _times(2.0, None)
+    assert hold_last(no_closing, loud) == no_closing
+    silent = _times(2.0, (2.0, 6.0))
+    assert hold_last(silent, np.zeros(16000 * 6, dtype=np.float32)) == silent
+    # a closing span that doesn't start at the last syllable's end is not the closing span
+    apart = _times(2.0, (3.0, 6.0))
+    assert hold_last(apart, loud) == apart
+    only_opening = _times(2.0, None, opening=(0.0, 0.5))
+    assert hold_last(only_opening, loud) == only_opening
+
+
+def test_align_holds_the_last_vowel(tmp_path, monkeypatch):
+    from hymnstring.contracts import AlignerInput, Voice
+    from hymnstring.nodes.lyric_aligner import align as align_module
+    from hymnstring.nodes.lyric_aligner import mms
+    from hymnstring.synth import write_wav
+
+    samples = _tone(4.0)
+    path = tmp_path / "held.wav"
+    write_wav(path, samples, 16000)
+    voice = Voice(path=str(path), sample_rate_hz=16000, duration_s=4.0, backend="bypass", accompaniment_path=None)
+    given = AlignerInput(voice=voice, sounds=sounds_of("la", "ma"))
+    targets, owners = targets_for(given.sounds)
+    count = mms.frames(len(samples))
+    log_probs = np.full((count, 29), -10.0)
+    log_probs[:, STAR] = 0.0
+    for k, token in enumerate(targets[1:-1]):
+        log_probs[5 + 10 * k : 15 + 10 * k, token] = 0.0  # inside the first second
+    monkeypatch.setattr(mms, "emissions", lambda audio: log_probs)
+    monkeypatch.setattr(config, "BACKEND", "mms")
+    plain = times_from_path(force_align(log_probs, targets), targets, owners, log_probs, mms.FRAME_S)
+    got = align_module.run(given)
+    assert got.syllables[-1].end_s > plain.syllables[-1].end_s
+    SyllableTimes.model_validate(got.model_dump())

@@ -10,3 +10,5 @@ FIRST_FRAME = 400  # samples the first frame reads, and the least the graph acce
 # frames times path states the aligner may hold: 1 byte per cell of int8 back-pointers, about 27 minutes of
 # dense text; the emissions are finished by then, so it stays below the inference peak
 MAX_CELLS = 1_000_000_000
+HOLD_DB = 20.0  # how far below the last syllable's loud level a frame may fall and still be its held vowel
+HOLD_MAX_S = 8.0  # the longest a final vowel is held past the closing star's start
