@@ -2,7 +2,7 @@ import pytest
 
 from hymnstring.contracts import PulseUnit, SyllableTimes
 from hymnstring.contracts.audio import PulseSection
-from hymnstring.nodes.pulse_unit.evaluate import hear, score, synthetic_text, test_hymn as make_hymn
+from hymnstring.nodes.pulse_unit.evaluate import hear, main, score, synthetic_text, test_hymn as make_hymn
 from hymnstring.synth import true_values
 
 
@@ -70,3 +70,26 @@ def test_held_out_check_with_true_notes(tmp_path):
     ratios = [r for seed in range(1000, 1024) for r in hear(seed, tmp_path, true_notes=True)]
 
     assert sum(abs(r - 1) <= 0.1 for r in ratios) / len(ratios) >= 0.95
+
+
+def test_cli_prints_the_lines_and_the_exit_code_follows_pass_or_fail(capsys):
+    code = main(["--first-seed", "0", "--count", "3", "--true-notes"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("seeds 0 to 2 (3 hymns, 6 sections)")
+    assert lines[1].startswith("overall: within 10% in ")
+    assert any(line.startswith("sections 3 (") for line in lines)
+    last = lines[-1]
+    assert last.startswith("unit within 10% in at least 95% of sections: ")
+    assert last.endswith(("PASS", "FAIL"))
+    assert code == (0 if last.endswith("PASS") else 1)
+
+
+def test_cli_count_zero_exits_2_with_no_traceback(capsys):
+    code = main(["--first-seed", "0", "--count", "0", "--true-notes"])
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    assert "--count must be at least 1" in captured.err
+    assert "Traceback" not in captured.err
