@@ -9,10 +9,13 @@ Conventions:
 - A syllable starts at the first frame of its first letter and ends where the next syllable starts, or at
   the closing star. A held vowel and the blanks after it belong to the syllable.
 
-Known limit: the closing star costs nothing per frame, so the best path starts it right after the last
-letter's frame. A last syllable that ends in a held vowel therefore loses that vowel to `catch_all`. When
-the frames inside the text are costly, both stars can pull text audio into `catch_all`. `note_onsets` must
-not rely on the last syllable's end until the owner decides how to treat it.
+Held final vowel: the closing star costs nothing per frame, so the best path starts it right after the
+last letter's frame, and a held last vowel would fall into `catch_all`. `hold_last` gives it back: from
+the closing span's first frame it takes every frame whose level is within `HOLD_DB` of the last syllable's
+own loud level (its 90th percentile), up to `HOLD_MAX_S` and the span's end. Limits: a final melisma longer
+than 8 s still loses its tail to `catch_all`, and singing that runs on without a pause into audio not in
+the text adds up to 8 s to the last syllable. When the frames inside the text are costly, both stars can
+still pull text audio into `catch_all`.
 """
 from __future__ import annotations
 
@@ -96,6 +99,40 @@ def times_from_path(
     return SyllableTimes(syllables=syllables, catch_all=tuple(catch_all))
 
 
+def hold_last(times: SyllableTimes, samples: np.ndarray) -> SyllableTimes:
+    """Give the last syllable the loud frames that follow it, which the closing star would otherwise take."""
+    frame_s = mms.FRAME_S
+    if not times.syllables or not times.catch_all:
+        return times
+    last, closing = times.syllables[-1], times.catch_all[-1]
+    first, stop = round(last.end_s / frame_s), round(closing.end_s / frame_s)
+    if round(closing.start_s / frame_s) != first or stop <= first:
+        return times
+
+    def level(t: int) -> float | None:
+        chunk = samples[config.HOP * t : config.HOP * t + config.FIRST_FRAME].astype(np.float64)
+        return None if chunk.size == 0 else float(10 * np.log10(np.mean(chunk**2) + 1e-12))
+
+    own = [level(t) for t in range(round(last.start_s / frame_s), first)]
+    own = [v for v in own if v is not None]
+    if not own:
+        return times
+    reference = float(np.percentile(own, 90))
+    if reference < -60:
+        return times
+    end = first
+    while end < stop and end - first < round(config.HOLD_MAX_S / frame_s):
+        v = level(end)
+        if v is None or v < reference - config.HOLD_DB:
+            break
+        end += 1
+    if end == first:
+        return times
+    syllables = (*times.syllables[:-1], last.model_copy(update={"end_s": end * frame_s}))
+    rest = () if end >= stop else (TimeSpan(start_s=end * frame_s, end_s=closing.end_s),)
+    return SyllableTimes(syllables=syllables, catch_all=(*times.catch_all[:-1], *rest))
+
+
 def split(duration_s: float, count: int) -> SyllableTimes:
     """The lighter fallback: the recording cut into equal parts."""
     return SyllableTimes(
@@ -130,7 +167,7 @@ def _align(given: AlignerInput) -> SyllableTimes:
         )
     log_probs = mms.emissions(samples)
     path = force_align(log_probs, targets, max_cells=config.MAX_CELLS)
-    return times_from_path(path, targets, owners, log_probs, mms.FRAME_S)
+    return hold_last(times_from_path(path, targets, owners, log_probs, mms.FRAME_S), samples)
 
 
 def run(given: AlignerInput) -> SyllableTimes:

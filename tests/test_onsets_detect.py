@@ -1,0 +1,307 @@
+import time
+
+import numpy as np
+import pytest
+from onset_helpers import sung
+
+from hymnstring.contracts import NoteStarts, PitchTrack, SyllableTimes
+from hymnstring.contracts.audio import NoteStart, SyllableTime, Vibrato
+from hymnstring.contracts.base import TimeSpan
+from hymnstring.nodes.note_onsets.config import RATE_HZ
+from hymnstring.nodes.note_onsets.detect import note_starts
+from hymnstring.nodes.note_onsets.evaluate import score_breaths
+from hymnstring.nodes.note_onsets.features import band_energy_db, cents, steady
+from hymnstring.synth import random_hymn, random_settings, synthesise
+
+HOP = 0.01
+
+
+def _track(f0, hop=HOP, vibrato=()):
+    f0 = tuple(None if f is None else float(f) for f in f0)
+    return PitchTrack(hop_s=hop, f0_hz=f0, confidence=tuple(0.0 if f is None else 1.0 for f in f0),
+                      vibrato=tuple(vibrato))
+
+
+def _syllables(*spans, catch_all=(), confidence=1.0):
+    return SyllableTimes(
+        syllables=tuple(SyllableTime(start_s=a, end_s=b, syllable_index=i, confidence=confidence)
+                        for i, (a, b) in enumerate(spans)),
+        catch_all=tuple(TimeSpan(start_s=a, end_s=b) for a, b in catch_all),
+    )
+
+
+def _energy(samples, track):
+    return band_energy_db(samples, len(track.f0_hz), track.hop_s)
+
+
+def _detect(text, **settings):
+    samples, truth = sung(text, **settings)
+    track = truth.pitch_track
+    return note_starts(track, _energy(samples, track), truth.syllable_times)
+
+
+def _inside(notes):
+    return [(n.cause, n.start_s) for n in notes.notes if n.cause != "syllable_start"]
+
+
+def _sine(hz, amplitude, seconds=1.0):
+    return amplitude * np.sin(2 * np.pi * hz * np.arange(round(seconds * RATE_HZ)) / RATE_HZ)
+
+
+# -- features
+
+
+def test_cents_from_10_hz():
+    out = cents([10.0, 20.0, None])
+    assert out[:2] == pytest.approx([0.0, 1200.0])
+    assert np.isnan(out[2])
+
+
+def test_steady_averages_out_a_vibrato():
+    t = np.arange(200) * HOP
+    raw = 3000 + 50 * np.sin(2 * np.pi * 5.5 * t)  # 100 cents peak to peak
+    span = Vibrato(start_s=0.0, end_s=2.0, rate_hz=5.5, width_cents=100.0)
+    middle = steady(raw, [span], HOP)[50:150]
+    assert np.max(np.abs(middle - 3000)) < 10
+
+
+def test_steady_removes_a_one_frame_spike():
+    raw = np.full(50, 3000.0)
+    raw[25] += 80
+    assert steady(raw, [], HOP) == pytest.approx(np.full(50, 3000.0))
+
+
+def test_steady_keeps_a_frame_beside_silence():
+    raw = np.array([3000.0, 3100.0, np.nan, 3200.0, 3000.0, 3000.0])
+    out = steady(raw, [], HOP)
+    assert out[[0, 1, 3]] == pytest.approx([3000.0, 3100.0, 3200.0])  # a neighbour is silent
+    assert np.isnan(out[2])
+    assert out[4] == pytest.approx(3000.0)
+
+
+def test_band_energy_of_a_sine_in_the_band():
+    level = band_energy_db(_sine(440, 0.5), 100, HOP)
+    assert level[5:95] == pytest.approx(np.full(90, 20 * np.log10(0.5 / np.sqrt(2))), abs=0.5)
+
+
+def test_band_energy_leaves_out_a_high_sine():
+    inside = band_energy_db(_sine(440, 0.5), 100, HOP)
+    outside = band_energy_db(_sine(5000, 0.5), 100, HOP)
+    assert np.all(outside[5:95] <= inside[5:95] - 40)
+
+
+def test_band_energy_of_silence_is_the_floor():
+    assert band_energy_db(np.zeros(RATE_HZ), 100, HOP) == pytest.approx(np.full(100, -120.0))
+
+
+def test_band_energy_gives_one_value_per_frame():
+    level = band_energy_db(_sine(440, 0.5), 130, HOP)  # 30 frames more than the audio fills
+    assert len(level) == 130
+    assert level[102:] == pytest.approx(np.full(28, -120.0))
+
+
+# -- the detector on sung strings: a half-note unit is 0.25 s and a level is 150 cents
+
+
+def test_a_resung_note():
+    got = _detect("p1 ltr: a:4 4")
+    assert got.notes[0] == NoteStart(start_s=0.0, syllable_index=0, cause="syllable_start", confidence=1.0)
+    [(cause, start)] = _inside(got)
+    assert cause == "resung" and start == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_slide_starts_where_it_arrives():
+    [(cause, start)] = _inside(_detect("p1 ltr: a:4 ^ 4"))
+    assert cause == "pitch_change" and start == pytest.approx(1.0, abs=0.04)
+
+
+def test_an_abrupt_move():
+    [(cause, start)] = _inside(_detect("p1 ltr: a:4 !^ 4"))
+    assert cause == "pitch_change" and start == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_breath():
+    got = _detect("p1 ltr: a:4 .4 4")
+    assert score_breaths([TimeSpan(start_s=1.0, end_s=2.0)], got.breaths, min_iou=0.8).matched == 1
+    assert len(got.breaths) == 1
+    [(cause, start)] = _inside(got)
+    assert cause == "resung" and start == pytest.approx(2.0, abs=0.02)
+
+
+def test_a_vibrato_is_one_note():
+    got = _detect("p1 ltr: a:~8", vibrato_rate_hz=4.5, vibrato_width_cents=140.0)
+    assert _inside(got) == []
+
+
+def test_a_slide_into_a_vibrato_whose_span_starts_early():
+    # the pitch node's span often starts on the slide; its mean over a period must not time the arrival
+    t = np.arange(200) * HOP
+    rise = np.where(t < 0.88, 0.0, 150 * (t - 0.88) / 0.12)  # a 0.12 s slide that arrives at 1.0
+    level = np.where(t < 1.0, rise, 150 + 50 * np.sin(2 * np.pi * 5.5 * (t - 1.0)))
+    span = Vibrato(start_s=0.93, end_s=2.0, rate_hz=5.5, width_cents=100.0)
+    track = _track(130 * 2 ** (level / 1200), vibrato=[span])
+    [(cause, start)] = _inside(note_starts(track, np.full(200, -10.0), _syllables((0.0, 2.0))))
+    assert cause == "pitch_change" and start == pytest.approx(1.0, abs=0.04)
+
+
+def test_quick_alternating_notes():
+    got = _inside(_detect("p1 ltr: a:2 ^ 1 v 1 ^ 1 v 2"))
+    assert [cause for cause, _ in got] == ["pitch_change"] * 4
+    assert [start for _, start in got] == pytest.approx([0.5, 0.75, 1.0, 1.25], abs=0.04)
+
+
+def test_a_new_syllable_is_its_own_note():
+    got = _detect("p1 ltr: a:4 e:4")  # the synthesiser dips at the second syllable
+    assert [(n.cause, n.start_s, n.syllable_index) for n in got.notes] == [
+        ("syllable_start", 0.0, 0),
+        ("syllable_start", 1.0, 1),
+    ]
+
+
+# -- a consonant against a breath, with hand-built audio and track
+
+
+def _tone(seconds):
+    t = np.arange(round(seconds * RATE_HZ)) / RATE_HZ
+    return 0.3 * sum(np.sin(2 * np.pi * 150 * k * t) / k for k in range(1, 11))
+
+
+def _hand_built(*parts, syllables=None, noise_db=None):
+    """Stretches of ("tone" | "noise" | "silence", seconds), voiced at 150 Hz only in the tone. One
+    syllable over all of it unless `syllables` gives (start, end) spans; `noise_db` adds noise throughout."""
+    rng = np.random.default_rng(0)
+    rms = np.sqrt(np.mean(_tone(1.0) ** 2))
+    pieces, f0 = [], []
+    for kind, seconds in parts:
+        size = round(seconds * RATE_HZ)
+        pieces.append({"tone": _tone(seconds), "noise": rng.normal(0.0, rms, size),
+                       "silence": np.zeros(size)}[kind])
+        f0 += [150.0 if kind == "tone" else None] * round(seconds / HOP)
+    samples = np.concatenate(pieces)
+    if noise_db is not None:
+        samples = samples + rng.normal(0.0, 10 ** (noise_db / 20), len(samples))
+    track = _track(f0)
+    times = _syllables(*(syllables or [(0.0, len(f0) * HOP)]))
+    return note_starts(track, _energy(samples, track), times)
+
+
+def test_a_loud_unvoiced_stretch_is_no_breath():
+    got = _hand_built(("tone", 1.0), ("noise", 0.15), ("tone", 1.0), ("silence", 0.5), ("tone", 1.0))
+    [breath] = got.breaths  # the silence, not the noise
+    assert score_breaths([TimeSpan(start_s=2.15, end_s=2.65)], [breath], min_iou=0.8).matched == 1
+    [(cause, start)] = _inside(got)
+    assert cause == "resung" and start == pytest.approx(breath.end_s)
+    assert start == pytest.approx(2.65, abs=0.02)
+
+
+def test_a_short_silence_is_a_breath():
+    got = _hand_built(("tone", 1.0), ("silence", 0.15), ("tone", 1.0))
+    [breath] = got.breaths
+    assert score_breaths([TimeSpan(start_s=1.0, end_s=1.15)], [breath], min_iou=0.8).matched == 1
+    [(cause, start)] = _inside(got)
+    assert cause == "resung" and start == pytest.approx(breath.end_s)
+
+
+# -- a breath that the aligner's tiled windows end inside, or just after
+
+
+@pytest.mark.parametrize("second", [1.45, 1.57])  # 50 ms inside the breath's end, 70 ms after it
+def test_a_syllable_start_at_a_breath_is_its_only_note(second):
+    got = _hand_built(("tone", 1.0), ("silence", 0.5), ("tone", 1.0),
+                      syllables=[(0.0, second), (second, 2.5)])
+    [breath] = got.breaths
+    assert breath.end_s == pytest.approx(1.5)
+    assert [(n.cause, n.start_s) for n in got.notes] == [("syllable_start", 0.0), ("syllable_start", second)]
+
+
+def test_the_note_after_a_breath_stays_when_no_syllable_starts_near_it():
+    got = _hand_built(("tone", 1.0), ("silence", 0.5), ("tone", 1.0), syllables=[(0.0, 2.0), (2.0, 2.5)])
+    [(cause, start)] = _inside(got)
+    assert cause == "resung" and start == pytest.approx(1.5)
+
+
+def test_a_long_pause_in_noise_is_one_breath():
+    # in a 10 s pause, the local loud level is the noise itself; the pause belongs to the first syllable
+    got = _hand_built(("tone", 4.0), ("silence", 10.0), ("tone", 4.0), syllables=[(0.0, 14.0), (14.0, 18.0)],
+                      noise_db=-40.0)
+    [breath] = got.breaths
+    assert score_breaths([TimeSpan(start_s=4.0, end_s=14.0)], [breath], min_iou=0.9).matched == 1
+    assert [n.start_s for n in got.notes if 4.0 < n.start_s < 14.0] == []
+
+
+# -- outside the text
+
+
+@pytest.mark.parametrize(
+    "text, start",
+    [
+        ("p1 ltr: a:4 4", 1.5),  # the dip at 1.0 is before the text
+        ("p1 ltr: a:2 .2 4 4", 2.5),  # so are the rest at 0.5 to 1.0 and the dip at 2.0
+    ],
+)
+def test_nothing_is_reported_outside_the_text(text, start):
+    samples, truth = sung(text)
+    track = truth.pitch_track
+    end = len(samples) / RATE_HZ
+    times = _syllables((start, end), catch_all=[(0.0, start)], confidence=0.7)
+    got = note_starts(track, _energy(samples, track), times)
+    assert got.notes == (NoteStart(start_s=start, syllable_index=0, cause="syllable_start", confidence=0.7),)
+    assert got.breaths == ()
+
+
+def test_no_syllables_give_nothing():
+    samples, truth = sung("p1 ltr: a:4 .4 4")
+    track = truth.pitch_track
+    got = note_starts(track, _energy(samples, track), _syllables())
+    assert got == NoteStarts(notes=(), breaths=())
+
+
+def test_the_loudness_must_fit_the_track():
+    with pytest.raises(ValueError, match="one loudness value per pitch frame"):
+        note_starts(_track([150.0] * 10), np.zeros(9), _syllables((0.0, 0.1)))
+
+
+# -- always valid, and fast
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_output_is_valid_on_random_hymns(seed):
+    hymn = random_hymn(seed).string
+    sung_hymn = synthesise(hymn, random_settings(seed, len(hymn.phrases)))  # with whatever hop it draws
+    track, times = sung_hymn.truth.pitch_track, sung_hymn.truth.syllable_times
+    got = note_starts(track, _energy(sung_hymn.samples, track), times)
+    NoteStarts.model_validate_json(got.model_dump_json())
+    firsts = [(n.start_s, n.syllable_index) for n in got.notes if n.cause == "syllable_start"]
+    assert firsts == [(s.start_s, s.syllable_index) for s in times.syllables]
+
+
+def test_ten_minutes_run_in_seconds():
+    rng = np.random.default_rng(0)
+    frames = 60_000  # 10 minutes at a 0.01 hop
+    levels = 130 * 2 ** (rng.integers(0, 8, frames // 40).repeat(40) * 150 / 1200)  # 0.4 s notes
+    voiced = (np.arange(frames) // 70) % 5 != 4  # unvoiced for 0.7 s in every 3.5 s
+    track = _track(
+        [float(hz) if v else None for hz, v in zip(levels, voiced)],
+        vibrato=[Vibrato(start_s=6.0 * k, end_s=6.0 * k + 1.0, rate_hz=5.5, width_cents=100.0)
+                 for k in range(100)],
+    )
+    energy = rng.uniform(-60.0, 0.0, frames)
+    times = _syllables(*[(1.5 * k, 1.5 * (k + 1)) for k in range(400)])
+    start = time.perf_counter()
+    note_starts(track, energy, times)
+    assert time.perf_counter() - start < 10
+
+
+def test_band_energy_of_ten_minutes_runs_in_seconds():
+    noise = np.random.default_rng(0).normal(0.0, 0.1, 600 * RATE_HZ)
+    start = time.perf_counter()
+    band_energy_db(noise, 60_000, HOP)
+    assert time.perf_counter() - start < 10
+
+
+def test_a_syllable_past_the_track_finds_no_breath_and_does_not_crash():
+    track = _track([200.0] * 10)
+    got = note_starts(track, np.full(10, -30.0), _syllables((0.2, 0.3)))
+
+    assert [(n.cause, n.start_s) for n in got.notes] == [("syllable_start", 0.2)]
+    assert got.breaths == ()
