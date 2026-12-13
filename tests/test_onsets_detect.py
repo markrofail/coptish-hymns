@@ -166,9 +166,9 @@ def _tone(seconds):
     return 0.3 * sum(np.sin(2 * np.pi * 150 * k * t) / k for k in range(1, 11))
 
 
-def _hand_built(*parts):
-    """Stretches of ("tone" | "noise" | "silence", seconds), voiced at 150 Hz only in the tone, in one
-    syllable."""
+def _hand_built(*parts, syllables=None, noise_db=None):
+    """Stretches of ("tone" | "noise" | "silence", seconds), voiced at 150 Hz only in the tone. One
+    syllable over all of it unless `syllables` gives (start, end) spans; `noise_db` adds noise throughout."""
     rng = np.random.default_rng(0)
     rms = np.sqrt(np.mean(_tone(1.0) ** 2))
     pieces, f0 = [], []
@@ -177,8 +177,12 @@ def _hand_built(*parts):
         pieces.append({"tone": _tone(seconds), "noise": rng.normal(0.0, rms, size),
                        "silence": np.zeros(size)}[kind])
         f0 += [150.0 if kind == "tone" else None] * round(seconds / HOP)
+    samples = np.concatenate(pieces)
+    if noise_db is not None:
+        samples = samples + rng.normal(0.0, 10 ** (noise_db / 20), len(samples))
     track = _track(f0)
-    return note_starts(track, _energy(np.concatenate(pieces), track), _syllables((0.0, len(f0) * HOP)))
+    times = _syllables(*(syllables or [(0.0, len(f0) * HOP)]))
+    return note_starts(track, _energy(samples, track), times)
 
 
 def test_a_loud_unvoiced_stretch_is_no_breath():
@@ -196,6 +200,33 @@ def test_a_short_silence_is_a_breath():
     assert score_breaths([TimeSpan(start_s=1.0, end_s=1.15)], [breath], min_iou=0.8).matched == 1
     [(cause, start)] = _inside(got)
     assert cause == "resung" and start == pytest.approx(breath.end_s)
+
+
+# -- a breath that the aligner's tiled windows end inside, or just after
+
+
+@pytest.mark.parametrize("second", [1.45, 1.57])  # 50 ms inside the breath's end, 70 ms after it
+def test_a_syllable_start_at_a_breath_is_its_only_note(second):
+    got = _hand_built(("tone", 1.0), ("silence", 0.5), ("tone", 1.0),
+                      syllables=[(0.0, second), (second, 2.5)])
+    [breath] = got.breaths
+    assert breath.end_s == pytest.approx(1.5)
+    assert [(n.cause, n.start_s) for n in got.notes] == [("syllable_start", 0.0), ("syllable_start", second)]
+
+
+def test_the_note_after_a_breath_stays_when_no_syllable_starts_near_it():
+    got = _hand_built(("tone", 1.0), ("silence", 0.5), ("tone", 1.0), syllables=[(0.0, 2.0), (2.0, 2.5)])
+    [(cause, start)] = _inside(got)
+    assert cause == "resung" and start == pytest.approx(1.5)
+
+
+def test_a_long_pause_in_noise_is_one_breath():
+    # in a 10 s pause, the local loud level is the noise itself; the pause belongs to the first syllable
+    got = _hand_built(("tone", 4.0), ("silence", 10.0), ("tone", 4.0), syllables=[(0.0, 14.0), (14.0, 18.0)],
+                      noise_db=-40.0)
+    [breath] = got.breaths
+    assert score_breaths([TimeSpan(start_s=4.0, end_s=14.0)], [breath], min_iou=0.9).matched == 1
+    assert [n.start_s for n in got.notes if 4.0 < n.start_s < 14.0] == []
 
 
 # -- outside the text

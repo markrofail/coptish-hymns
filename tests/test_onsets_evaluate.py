@@ -16,6 +16,12 @@ def test_breaths_inside_text_drops_a_trailing_rest():
     assert breaths_inside_text(spans, 0.2, 2.0) == [span(0.5, 0.8)]
 
 
+@pytest.mark.parametrize("count", ["0", "-3"])
+def test_synthetic_needs_at_least_one_hymn(count, capsys):
+    assert main(["synthetic", "--count", count]) == 2
+    assert "--count" in capsys.readouterr().err
+
+
 def test_main_needs_a_subcommand():
     with pytest.raises(SystemExit) as stop:
         main([])
@@ -70,6 +76,7 @@ def test_read_note_taps_sorts_and_ignores_other_fields(tmp_path):
 
 @pytest.mark.parametrize("window, taps", [
     ((0, 10), [11.0]), ((0, 10), [-1.0]), ((0, 10), ["a"]), ((0, 10), [True]), ((5, 5), []), ((6, 5), []),
+    ((float("nan"), 10), []), ((0, float("inf")), []), ((0, 10), [float("nan")]),  # json reads NaN, Infinity
 ])
 def test_read_note_taps_rejects_bad_documents(tmp_path, window, taps):
     from hymnstring.nodes.note_onsets.evaluate import read_note_taps
@@ -82,7 +89,7 @@ def test_taps_command_on_a_sung_hymn(tmp_path, rmvpe_weights, capsys):
     import re
 
     from hymnstring.synth import write_wav
-    from tests.onset_helpers import sung
+    from onset_helpers import sung
 
     samples, truth = sung("p1 ltr: a:4 4 ^ 4")
     audio = tmp_path / "hymn.wav"

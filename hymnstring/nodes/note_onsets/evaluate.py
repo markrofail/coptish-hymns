@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import statistics
 import sys
 import tempfile
@@ -134,8 +135,9 @@ class NoteTaps:
 
 
 def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{what} is not a number: {value!r}")
+    """A finite number; json reads NaN and Infinity, which no time can be."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{what} is not a finite number: {value!r}")
     return float(value)
 
 
@@ -258,6 +260,8 @@ def _line(rows: list[_Row]) -> str:
 
 
 def _synthetic(args: argparse.Namespace) -> int:
+    if args.count < 1:  # with no hymns, nothing is pooled and every score would read 1.000
+        return _fail(f"evaluate: --count must be at least 1, not {args.count}")
     seeds = range(args.first_seed, args.first_seed + args.count)
     rows = _collect(seeds)
     inside_, notes, breaths = _pooled(rows)

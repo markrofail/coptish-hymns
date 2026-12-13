@@ -1,21 +1,26 @@
 """Note starts and breaths, found on the pitch track's frames from the pitch and the loudness.
 
 - A breath is a run of frames that are unvoiced and quiet, inside the text. Quiet is relative: below a
-  share of the way from the recording's quiet floor up to the local loud level. Both are needed,
-  because a consonant is unvoiced but loud.
+  share of the way from the recording's quiet floor up to the local loud level, taken as at least
+  MIN_SPREAD_DB above the floor, because deep in a long pause the local level is the noise itself.
+  Both are needed, because a consonant is unvoiced but loud.
 - A pitch change is a new held level, at least MIN_CHANGE_CENTS from the one before; its note starts
   where the pitch arrives near the new level. Levels are taken on the steady pitch, but the arrival on
   the pitch with only one-frame spikes taken out, because the pitch node's vibrato span often starts on
   the slide before a vibrato note, and a period's mean there would put the arrival at the span's start.
 - A re-sung note is a short loudness dip with the same pitch either side.
-- The frame after each breath starts a note.
+- The frame after each breath starts a note, unless a syllable starts inside the breath or within
+  AFTER_BREATH_S after it: that syllable's start is the note.
 
 Every syllable's first note is at its start. The other notes are kept only inside a syllable's window,
 away from its start, so nothing is reported in `catch_all` or before the first syllable. No threshold
 uses the tempo or the step size, which are measured after this node.
 
-Known limit: the quiet floor is a percentile of the loudness over the text, so a text with no real
-silence can't set it, and long unvoiced consonants there could be called breaths.
+Known limits: the quiet floor is a percentile of the loudness over the text, so a text with no real
+silence can't set it, and long unvoiced consonants there could be called breaths. MIN_SPREAD_DB widens
+that risk, since it keeps the threshold at least QUIET_SHARE x MIN_SPREAD_DB above the floor even when
+the floor is the quietest singing (on the dev hymns it added 5 false breaths in 200). Noise that swings
+by more than that inside a long pause can still split its breath.
 """
 
 import math
@@ -65,7 +70,7 @@ def note_starts(track: PitchTrack, energy_db: np.ndarray, times: SyllableTimes) 
     breaths = _breaths(voiced, energy, hop, syllables[0].start_s, syllables[-1].end_s)
     held = _held(voiced, pitch, hop)
     candidates = [*_changes(held, breaths, voiced, spikeless), *_dips(voiced, pitch, energy, hop),
-                  *_after_breaths(held, breaths, len(energy))]
+                  *_after_breaths(held, breaths, len(energy), syllables, hop)]
     return NoteStarts(
         notes=_assemble(candidates, syllables, hop),
         breaths=tuple(TimeSpan(start_s=first * hop, end_s=(last + 1) * hop) for first, last in breaths),
@@ -103,7 +108,8 @@ def _breaths(voiced: np.ndarray, energy: np.ndarray, hop: float, start_s: float,
         return []
     floor = np.percentile(text, config.FLOOR_PCT)
     level = _loud_level(energy, round(config.LEVEL_S / hop))
-    quiet = ~voiced & (energy < floor + config.QUIET_SHARE * (level - floor))
+    spread = np.maximum(level - floor, config.MIN_SPREAD_DB)
+    quiet = ~voiced & (energy < floor + config.QUIET_SHARE * spread)
     return [
         (a, b) for a, b in _runs(quiet)
         if a >= first and b + 1 <= after and (b - a + 1) * hop >= config.MIN_BREATH_S - _EPS
@@ -166,13 +172,20 @@ def _dips(voiced: np.ndarray, pitch: np.ndarray, energy: np.ndarray, hop: float)
     ]
 
 
-def _after_breaths(held: list[_Held], breaths: list[tuple[int, int]], frames: int) -> list[_Candidate]:
-    """A note on the frame after each breath: a pitch change when the held levels either side differ."""
+def _after_breaths(held: list[_Held], breaths: list[tuple[int, int]], frames: int,
+                   syllables: tuple[SyllableTime, ...], hop: float) -> list[_Candidate]:
+    """A note on the frame after each breath: a pitch change when the held levels either side differ.
+    None when a syllable starts inside the breath or within AFTER_BREATH_S after it, since the aligner's
+    tiled windows often start the next syllable there, and its start is that note."""
     lasts = np.array([h.last for h in held], dtype=int)
     firsts = np.array([h.first for h in held], dtype=int)
+    starts = np.array([s.start_s for s in syllables])
     out = []
     for first, last in breaths:
         if last + 1 >= frames:
+            continue
+        lo = np.searchsorted(starts, first * hop - _EPS)  # the first syllable starting in the breath or later
+        if lo < len(starts) and starts[lo] <= (last + 1) * hop + config.AFTER_BREATH_S + _EPS:
             continue
         i = np.searchsorted(lasts, first) - 1  # the last held stretch ending before the breath
         j = np.searchsorted(firsts, last, side="right")  # the first starting after it
