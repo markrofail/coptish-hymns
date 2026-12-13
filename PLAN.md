@@ -127,6 +127,7 @@ Phase 0 needs only one review from you; the first real input is hymn texts for P
 - [x] Phase 1: a cantor's check of about 200 word pronunciations, from a list I prepare. tasbeha.org stood in for the cantor, at your direction (2026-11-11): its English letters agree with all 191 of the 200 words it has.
 - [x] Phase 2: one recording of a short hymn by a single cantor, with its text. From tasbeha.org: Ibrahim Ayad's annual Doxology conclusion, and 75 lesson recordings timed word by word, 56 of them his.
 - [ ] Phase 2: syllable starts tapped on the tap page (https://claude.ai/artifact/FYXz2annpMh1uLVZ3LUrWF) for the Conclusion of the Doxologies, 158 syllables. tasbeha.org's word timings were made by the same MMS model, so they serve only as an agreement check.
+- [ ] Phase 2: note starts tapped on the tap page (same link) for 30 s of the Conclusion of the Doxologies, from 0:35 to 1:05.
 - [ ] Phase 3 onwards: cantor time to review strings on the review page.
 - [ ] Live runs: a Claude API key on your computer for the two agents.
 

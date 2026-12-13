@@ -1,14 +1,19 @@
 """Scoring for the note onsets node: note starts matched one-to-one within 50 ms, breaths by overlap."""
 
 import argparse
+import json
+import statistics
+import sys
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from hymnstring.contracts import GroundTruth, OnsetsInput, Voice
+from hymnstring.contracts import GroundTruth, OnsetsInput, Recording, SeparationInput, SyllableTimes, Voice
 from hymnstring.contracts.audio import NoteStarts
 from hymnstring.contracts.base import TimeSpan
+from hymnstring.harness import ContractError
+from hymnstring.nodes import separation
 from hymnstring.nodes.note_onsets import run
 from hymnstring.nodes.pitch_contour import run as pitch_run
 from hymnstring.nodes.pitch_contour.evaluate import conditions
@@ -120,6 +125,83 @@ def breaths_inside_text(spans: Sequence[TimeSpan], start_s: float, end_s: float)
     return [b for b in spans if b.start_s >= start_s - _EPS and b.end_s <= end_s + _EPS]
 
 
+@dataclass(frozen=True)
+class NoteTaps:
+    """The owner's note starts, sorted, and the window of the recording they tapped."""
+
+    window_s: tuple[float, float]
+    taps: tuple[float, ...]
+
+
+def _number(value: object, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{what} is not a number: {value!r}")
+    return float(value)
+
+
+def read_note_taps(path: str | Path) -> NoteTaps:
+    """The tap page's notes document; fields other than window_s and taps are ignored."""
+    document = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(document, dict):
+        raise ValueError("the taps file is not a JSON object")
+    for key in ("window_s", "taps"):
+        if key not in document:
+            raise ValueError(f"the taps file has no {key!r}")
+    window, taps = document["window_s"], document["taps"]
+    if not isinstance(window, list) or len(window) != 2:
+        raise ValueError("'window_s' must be a list of two times")
+    a, b = _number(window[0], "window start"), _number(window[1], "window end")
+    if b <= a:
+        raise ValueError(f"the window [{a}, {b}] has no length")
+    if not isinstance(taps, list):
+        raise ValueError("'taps' must be a list")
+    values = [_number(tap, f"tap {i}") for i, tap in enumerate(taps)]
+    for i, tap in enumerate(values):
+        if not a <= tap <= b:
+            raise ValueError(f"tap {i} ({tap}) lies outside the window [{a}, {b}]")
+    return NoteTaps((a, b), tuple(sorted(values)))
+
+
+@dataclass(frozen=True)
+class TapScore:
+    taps: int
+    found: int
+    matched: int
+    offset_s: float | None
+    matched_shifted: int
+
+    @property
+    def precision(self) -> float:
+        """matched / found, or 1.0 when nothing is found."""
+        return MatchScore(self.taps, self.found, self.matched).precision
+
+    @property
+    def recall(self) -> float:
+        """matched / taps, or 1.0 when there are no taps."""
+        return MatchScore(self.taps, self.found, self.matched).recall
+
+    @property
+    def f1(self) -> float:
+        """F1 at 50 ms."""
+        return MatchScore(self.taps, self.found, self.matched).f1
+
+    @property
+    def f1_shifted(self) -> float:
+        """F1 at 50 ms after removing the median offset."""
+        return MatchScore(self.taps, self.found, self.matched_shifted).f1
+
+
+def score_taps(notes: NoteStarts, taps: NoteTaps) -> TapScore:
+    """The node's notes of every cause that start in the window, against the taps."""
+    a, b = taps.window_s
+    found = [n.start_s for n in notes.notes if a <= n.start_s < b]
+    matched = match_pairs(taps.taps, found)
+    near = match_pairs(taps.taps, found, 0.15)
+    offset = statistics.median(found[j] - taps.taps[i] for i, j in near) if near else None
+    shifted = len(match_pairs(taps.taps, [t - offset for t in found])) if offset is not None else 0
+    return TapScore(len(taps.taps), len(found), len(matched), offset, shifted)
+
+
 def hear(seed: int, folder: Path) -> tuple[GroundTruth, NoteStarts]:
     """Sing the seed's hymn under the pitch evaluation's conditions and run the pitch and onsets nodes."""
     sung = synthesise(random_hymn(seed).string, conditions(seed))
@@ -206,6 +288,34 @@ def _synthetic(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _fail(message: str) -> int:
+    print(message, file=sys.stderr)
+    return 2
+
+
+def _taps(args: argparse.Namespace) -> int:
+    try:
+        taps = read_note_taps(args.taps)
+        times = SyllableTimes.model_validate_json(args.times.read_text(encoding="utf-8"))
+        voice = separation.run(SeparationInput(recording=Recording(path=str(args.recording)), backend="bypass"))
+        got = run(OnsetsInput(voice=voice, pitch_track=pitch_run(voice), syllable_times=times))
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(got.model_dump_json(indent=2) + "\n", encoding="utf-8")
+        score = score_taps(got, taps)
+    except (OSError, ValueError, ContractError) as error:  # ValueError covers bad JSON and pydantic errors
+        return _fail(f"evaluate: {error}".replace("\n", " "))
+    a, b = taps.window_s
+    print(f"{score.taps} taps; {score.found} notes in the window [{a:g}, {b:g}); {score.matched} matched within 50 ms")
+    print(f"precision {score.precision:.3f}, recall {score.recall:.3f}, F1 {score.f1:.3f} at 50 ms")
+    if score.offset_s is None:
+        print("no notes within 150 ms of a tap, so no median offset")
+    else:
+        print(f"median offset (note minus tap) {score.offset_s * 1000:+.0f} ms; "
+              f"F1 after removing it {score.f1_shifted:.3f}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hymnstring.nodes.note_onsets.evaluate")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -213,6 +323,12 @@ def main(argv: list[str] | None = None) -> int:
     synthetic.add_argument("--first-seed", type=int, default=1000)
     synthetic.add_argument("--count", type=int, default=200)
     synthetic.set_defaults(handler=_synthetic)
+    taps = commands.add_parser("taps", help="score the node against the owner's note taps")
+    taps.add_argument("--recording", required=True, type=Path)
+    taps.add_argument("--times", required=True, type=Path, help="a SyllableTimes JSON file")
+    taps.add_argument("--taps", required=True, type=Path, help="the tap page's saved notes document")
+    taps.add_argument("--out", type=Path, help="write the node's NoteStarts here")
+    taps.set_defaults(handler=_taps)
     args = parser.parse_args(argv)
     return args.handler(args)
 
