@@ -266,3 +266,11 @@ def test_band_energy_of_ten_minutes_runs_in_seconds():
     start = time.perf_counter()
     band_energy_db(noise, 60_000, HOP)
     assert time.perf_counter() - start < 10
+
+
+def test_a_syllable_past_the_track_finds_no_breath_and_does_not_crash():
+    track = _track([200.0] * 10)
+    got = note_starts(track, np.full(10, -30.0), _syllables((0.2, 0.3)))
+
+    assert [(n.cause, n.start_s) for n in got.notes] == [("syllable_start", 0.2)]
+    assert got.breaths == ()

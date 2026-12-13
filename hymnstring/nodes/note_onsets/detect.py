@@ -98,9 +98,10 @@ def _breaths(voiced: np.ndarray, energy: np.ndarray, hop: float, start_s: float,
     """Runs of unvoiced, quiet frames at least MIN_BREATH_S long that lie inside the text."""
     first = math.ceil(start_s / hop - _EPS)  # the text's first frame
     after = math.floor(end_s / hop + _EPS)  # a breath's span ends at most here
-    if math.ceil(end_s / hop - _EPS) <= first:
+    text = energy[first : math.ceil(end_s / hop - _EPS)]
+    if not len(text):  # the text lies past the track, or is empty
         return []
-    floor = np.percentile(energy[first : math.ceil(end_s / hop - _EPS)], config.FLOOR_PCT)
+    floor = np.percentile(text, config.FLOOR_PCT)
     level = _loud_level(energy, round(config.LEVEL_S / hop))
     quiet = ~voiced & (energy < floor + config.QUIET_SHARE * (level - floor))
     return [
