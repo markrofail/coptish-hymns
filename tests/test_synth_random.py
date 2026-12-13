@@ -10,7 +10,9 @@ import pytest
 
 import hymnstring.synth.random_hymns as generator
 from hymnstring.contracts import HymnString
+from hymnstring.notation import parse_hymn
 from hymnstring.synth import random_hymn, random_settings, true_values
+from hymnstring.synth.score import build_score
 
 # Every token in SPEC.md's table, as a pattern that finds it in a hymn's text (one line per phrase).
 # The sizes n and k are any whole number, and N is a repeat count.
@@ -94,8 +96,13 @@ def test_phrases_sets_the_count(count):
         hymn = random_hymn(seed, phrases=count)
         assert len(hymn.string.phrases) == count
         assert HymnString.model_validate(hymn.string.model_dump()) == hymn.string
-        notes = sum(1 for event in hymn.events if event.kind != "pause")
-        assert notes and {event.phrase for event in hymn.events} == set(range(count))
+        assert {event.phrase for event in hymn.events} == set(range(count))
+        sung = build_score(parse_hymn(hymn.string.text), random_settings(seed, count)).notes
+        planned = [event for event in hymn.events if event.kind != "pause"]
+        assert sung and len(planned) == len(sung)  # an event for every note, one for one
+        assert [(e.kind, e.level, e.syllable) for e in planned] == [
+            (n.kind, n.level, n.syllable) for n in sung
+        ]
 
 
 @pytest.mark.parametrize("count", (0, -1))
