@@ -70,3 +70,11 @@ def test_cli_count_zero_exits_2_with_no_traceback(capsys):
     assert code == 2 and captured.out == ""
     assert "--count must be at least 1" in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_cli_true_inputs_and_true_pulse_are_mutually_exclusive(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(["--first-seed", "0", "--count", "1", "--true-inputs", "--true-pulse"])
+
+    assert stopped.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err

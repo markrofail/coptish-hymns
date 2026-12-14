@@ -1,9 +1,25 @@
 """Step size: how big one level is, per section.
 
 One step per pulse section, from the intervals between adjacent held notes inside it. `confidence` is
-the best step's share of the likelihood among the curve's local maxima. A section with too few held
-notes or too few moves gets `step_cents` None and confidence 0. The pulse unit's own confidence is not
-used: only its section spans."""
+the best step's share of the likelihood among the curve's local maxima. A section gets `step_cents` None
+and confidence 0 when it has too few held notes or too few moves, when its best step is at the grid's
+edge, or when its median move is more than `MAX_MOVE_STEPS` steps (the plausibility guard). The pulse
+unit's own confidence is not used: only its section spans.
+
+Known limits.
+- Real recordings: on the real doxology the steps per section were 51, 42 and 53 cents against median
+  moves of 170 to 205. Sub-step moves (ornaments, notes caught mid-glide) and a continuum of real move
+  sizes pull the fit to a common divisor.
+- The plausibility guard turns such a step, under a third of the median move, into None. It doesn't
+  catch a step at half the true one (100 or 86 against about 200), and a hymn whose typical move really
+  is more than 3 steps gets None.
+- Confidence is not calibrated: on the dev chain, 5 of the 9 wrong sections scored 0.99 or more, as did
+  89% of the 424 right ones. Downstream nodes must not gate on it.
+- The synthetic test is blind to all this, because the synthesiser's moves are exact whole multiples of
+  the step.
+- It depends on the pulse node's sections: a merged section mixes two steps, and a stray one splits a
+  section's intervals between two estimates.
+"""
 
 from hymnstring.contracts import StepInput, StepSize
 from hymnstring.contracts.audio import StepSection

@@ -129,8 +129,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hymnstring.nodes.step_size.evaluate")
     parser.add_argument("--first-seed", type=int, default=1000)
     parser.add_argument("--count", type=int, default=200)
-    parser.add_argument("--true-inputs", action="store_true", help="use the true pitch track, notes and pulse unit, no audio")
-    parser.add_argument("--true-pulse", action="store_true", help="run the chain but give the node the true pulse unit")
+    truth = parser.add_mutually_exclusive_group()
+    truth.add_argument("--true-inputs", action="store_true", help="use the true pitch track, notes and pulse unit, no audio")
+    truth.add_argument("--true-pulse", action="store_true", help="run the chain but give the node the true pulse unit")
     return _main(parser.parse_args(argv))
 
 

@@ -2,11 +2,11 @@
 
 Tuned on dev seeds 0-199 only (399 true sections): the test hymns with drift sung, then the pitch node, the onset
 node with the true syllable times, the pulse node in verse mode, then this node. With these values 385/399 = 0.965
-of true sections are within 10% (the pulse node's sections alone cap it at about 0.962: a true section merged
-into a pulse section with another step can't be within 10%); with the true pulse sections 1.000; on the true
-pitch track, notes and pulse sections 1.000. The plan's start values gave 0.927, 0.965 and 0.985. Each comment
-gives the whole-chain dev share with that one setting moved and the rest as here. One section is 0.0025, so
-differences of a section or two are noise.
+of true sections are within 10%. A majority-step oracle, which gives each pulse section the true step of the true
+section it mostly covers, scores 0.962: a true section merged into a pulse section with another step is rarely
+within 10%. With the true pulse sections 1.000; on the true pitch track, notes and pulse sections 1.000. The
+plan's start values gave 0.927, 0.965 and 0.985. Each comment gives the whole-chain dev share with that one setting
+moved and the rest as here. One section is 0.0025, so differences of a section or two are noise.
 """
 
 MID = 0.5  # the middle share of a note whose pitch counts; 0.4 gives 0.962, 0.6 0.965
@@ -28,3 +28,6 @@ STEP_MAX_CENTS = 600.0  # largest candidate step
 GRID = 500  # number of log-spaced candidate steps
 MIN_INTERVALS = 8  # the fewest intervals that give a step; 6 gives 0.965, 12 0.962
 MOVE_MIN_CENTS = 25.0  # an interval this big or more counts as a move; too few moves give no step
+# a section whose median move is more than this many fitted steps gets no step (ruling S6); on dev the
+# largest ratio is 2.02, so it never fires
+MAX_MOVE_STEPS = 3.0

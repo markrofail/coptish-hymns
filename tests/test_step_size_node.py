@@ -72,3 +72,15 @@ def test_short_track_exits_2_through_the_cli(tmp_path):
     assert done.returncode == 2
     assert "the pitch track covers 20.00 s but the pulse sections run to 25.00 s" in done.stderr
     assert done.stdout == ""
+
+
+def test_cli_success_on_two_sections(tmp_path):
+    path = tmp_path / "in.json"
+    path.write_text(two_sections().model_dump_json())
+
+    done = subprocess.run([sys.executable, "-m", "hymnstring.nodes.step_size", "--in", str(path)],
+                          capture_output=True, text=True, encoding="utf-8")
+
+    assert done.returncode == 0, done.stderr
+    out = StepSize.model_validate_json(done.stdout)
+    assert [s.step_cents for s in out.sections] == pytest.approx([120, 200], rel=0.03)

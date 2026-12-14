@@ -177,6 +177,26 @@ def test_a_single_nine_step_leap_does_not_move_the_step():
     assert abs(fit.step_cents - 150) / 150 <= 0.02
 
 
+def test_a_fit_far_below_the_typical_move_gives_none(monkeypatch):
+    """S6: moves from 150 to 250 cents, not whole multiples of one step, with a few 50-cent ornaments, as on the
+    real doxology. The likelihood prefers a common divisor near 50, under a third of the median move: None."""
+    rng = np.random.default_rng(0)
+    d = np.concatenate([rng.uniform(150, 250, 30), 50 + rng.normal(0, 3, 8), np.zeros(8)])
+    monkeypatch.setattr(config, "MAX_MOVE_STEPS", float("inf"))
+    unguarded = estimate(d)
+    assert 40 < unguarded.step_cents < 60 and np.median(d[d >= config.MOVE_MIN_CENTS]) > 3 * unguarded.step_cents
+    monkeypatch.undo()
+    assert estimate(d) is None
+
+
+def test_a_best_step_at_the_grid_edge_gives_none():
+    """S7: moves of 30 cents are best fitted by the smallest candidate, 40, which is the grid's edge, not a peak."""
+    rng = np.random.default_rng(0)
+    d = np.concatenate([30 + rng.normal(0, 1, 20), np.zeros(5)])
+    assert int(np.argmax(table(d).sum(axis=0))) == 0
+    assert estimate(d) is None
+
+
 def test_table_shape_and_finite():
     t = table(np.array([0.0, 10.0, 150.0, 1e5]))
     assert t.shape == (4, config.GRID) and np.isfinite(t).all()
@@ -184,10 +204,12 @@ def test_table_shape_and_finite():
 
 
 def test_speed():
+    """2000 notes on a 20-minute track, vibrato on every third (666 spans), in under 5 s."""
     rng = np.random.default_rng(0)
     n = 2000
     levels = BASE + 150 * np.cumsum(rng.choice([-2, -1, 1, 2], n))
-    track, notes, _ = build(levels, dur=0.6)
+    track, notes, _ = build(levels, dur=0.6, vibrato_every=3)
+    assert len(track.vibrato) == 666
     t0 = time.perf_counter()
     s, c = held_pitches(track, notes)
     assert estimate(intervals(s, c, 0, 1e9)) is not None

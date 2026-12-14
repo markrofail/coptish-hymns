@@ -60,8 +60,18 @@ def fit(loglik: np.ndarray) -> StepFit:
 
 
 def estimate(d: np.ndarray) -> StepFit | None:
-    """The step that best explains these intervals, or None with too few, or too few moves among them."""
+    """The step that best explains these intervals, or None: with too few intervals or too few moves among them;
+    when the best step is at the grid's edge, which is not a peak (S7); or when the median move is more than
+    MAX_MOVE_STEPS steps, an implausibly small step, such as a common divisor of moves that aren't whole
+    multiples of one step (S6)."""
     d = np.asarray(d, dtype=np.float64)
-    if len(d) < config.MIN_INTERVALS or int((d >= config.MOVE_MIN_CENTS).sum()) < config.MIN_INTERVALS:
+    moves = d[d >= config.MOVE_MIN_CENTS]
+    if len(d) < config.MIN_INTERVALS or len(moves) < config.MIN_INTERVALS:
         return None
-    return fit(table(d).sum(axis=0))
+    loglik = table(d).sum(axis=0)
+    if int(np.argmax(loglik)) in (0, config.GRID - 1):
+        return None
+    got = fit(loglik)
+    if np.median(moves) > config.MAX_MOVE_STEPS * got.step_cents:
+        return None
+    return got

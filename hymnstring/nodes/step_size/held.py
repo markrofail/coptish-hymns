@@ -1,5 +1,6 @@
 """Held-note pitches from the pitch track, and the intervals between adjacent held notes."""
 
+import bisect
 import math
 
 import numpy as np
@@ -27,7 +28,7 @@ def held_pitches(track: PitchTrack, notes: NoteStarts) -> tuple[np.ndarray, np.n
     breaths = sorted(b.start_s for b in notes.breaths)
     starts = np.array([note.start_s for note in notes.notes], dtype=np.float64)
     out = np.full(len(starts), np.nan)
-    spans = [(v.start_s, v.end_s, v.rate_hz) for v in track.vibrato]
+    spans = sorted(((v.start_s, v.end_s, v.rate_hz) for v in track.vibrato), key=lambda v: v[0])
     for i, start in enumerate(starts):
         lo = min(n, max(0, math.ceil(start / hop - _EPS)))
         if i + 1 < len(starts):
@@ -65,12 +66,17 @@ def intervals(starts: np.ndarray, cents: np.ndarray, start_s: float, end_s: floa
 
 
 def _vibrato_rate(spans: list[tuple[float, float, float]], m_lo: int, m_hi: int, voiced: int, hop: float) -> float | None:
-    """The vibrato rate if at least half of the middle frames lie in vibrato spans and it holds a full period."""
+    """The vibrato rate if at least half of the middle frames lie in vibrato spans and it holds a full period.
+
+    The spans are sorted and don't overlap (the contract), so their ends are sorted too: bisection finds the few
+    near the middle, with a frame's margin either side, and the rest hold none of its frames."""
+    near = spans[bisect.bisect_right(spans, (m_lo - 1) * hop, key=lambda v: v[1]) :
+                 bisect.bisect_right(spans, m_hi * hop + _EPS, key=lambda v: v[0])]
     frames = np.arange(m_lo, m_hi)
-    inside = [int(((frames * hop >= a - _EPS) & (frames * hop < b)).sum()) for a, b, _ in spans]
+    inside = [int(((frames * hop >= a - _EPS) & (frames * hop < b)).sum()) for a, b, _ in near]
     if not inside or sum(inside) * 2 < len(frames):
         return None
-    rate = spans[int(np.argmax(inside))][2]
+    rate = near[int(np.argmax(inside))][2]
     return rate if voiced * hop >= 1 / rate else None
 
 
