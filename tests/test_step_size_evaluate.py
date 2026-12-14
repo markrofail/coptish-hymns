@@ -1,0 +1,80 @@
+import math
+
+import pytest
+
+from hymnstring.contracts import StepSize
+from hymnstring.nodes.step_size.evaluate import hear, main, score, test_settings as make_settings
+
+
+def steps(*sections):
+    return StepSize(sections=tuple(
+        {"start_s": a, "end_s": b, "step_cents": s, "confidence": 1.0} for a, b, s in sections))
+
+
+def test_settings_drift_follows_the_seed():
+    assert [make_settings(seed)[1].drift_cents_per_min for seed in (0, 16, 32, 48, 64, 80)] == [0, 15, -15, 30, -30, 0]
+    assert make_settings(5)[0].text and make_settings(5)[1] == make_settings(5)[1]
+
+
+def test_score_ratios():
+    assert score(steps((0, 5, 100), (5, 10, 200)), steps((0, 5, 100), (5, 10, 100))) == pytest.approx([1.0, 0.5])
+
+
+def test_score_uses_the_time_weighted_median_across_a_boundary():
+    truth = steps((0, 10, 100))
+    assert score(truth, steps((0, 6, 100), (6, 10, 200))) == pytest.approx([1.0])
+    assert score(truth, steps((0, 4, 100), (4, 10, 200))) == pytest.approx([2.0])
+
+
+def test_score_counts_none_as_a_miss():
+    got = StepSize(sections=({"start_s": 0, "end_s": 10, "step_cents": None, "confidence": 0.0},))
+
+    ratio, = score(steps((0, 10, 100)), got)
+
+    assert math.isnan(ratio) and not abs(ratio - 1) <= 0.1
+
+
+def test_whole_chain_on_one_short_hymn(rmvpe_weights, tmp_path):
+    assert len(hear(3, tmp_path)) == 1
+
+
+def test_true_pulse_runs_the_chain_with_the_true_pulse_unit(rmvpe_weights, tmp_path):
+    assert len(hear(3, tmp_path, true_pulse=True)) == 1
+
+
+def test_held_out_check_with_true_inputs(tmp_path):
+    ratios = [r for seed in range(1000, 1024) for r in hear(seed, tmp_path, true_inputs=True)]
+
+    assert sum(abs(r - 1) <= 0.1 for r in ratios) / len(ratios) >= 0.95
+
+
+def test_cli_prints_the_lines_and_the_exit_code_follows_pass_or_fail(capsys):
+    code = main(["--first-seed", "0", "--count", "3", "--true-inputs"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("seeds 0 to 2 (3 hymns, 6 sections)")
+    assert lines[1].startswith("overall: within 10% in ")
+    assert any(line.startswith("drift 0 (") for line in lines)
+    assert lines[-3].startswith("time-weighted: step within 10% over ")
+    assert lines[-2].startswith("sections found: ") and " against 6 true" in lines[-2]
+    last = lines[-1]
+    assert last.startswith("step within 10% in at least 95% of sections: ")
+    assert last.endswith(("PASS", "FAIL"))
+    assert code == (0 if last.endswith("PASS") else 1)
+
+
+def test_cli_count_zero_exits_2_with_no_traceback(capsys):
+    code = main(["--first-seed", "0", "--count", "0", "--true-inputs"])
+
+    captured = capsys.readouterr()
+    assert code == 2 and captured.out == ""
+    assert "--count must be at least 1" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_cli_true_inputs_and_true_pulse_are_mutually_exclusive(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(["--first-seed", "0", "--count", "1", "--true-inputs", "--true-pulse"])
+
+    assert stopped.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
