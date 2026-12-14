@@ -1,0 +1,89 @@
+"""The half-note unit from note durations: a maximum-likelihood fit over a log grid of units."""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from hymnstring.contracts import NoteStarts
+from hymnstring.nodes.pulse_unit import config
+
+_BLOCK = 256  # durations per block, to bound memory at about _BLOCK x GRID x len(LENGTHS) floats
+
+
+def durations(notes: NoteStarts, text_end_s: float) -> tuple[np.ndarray, np.ndarray]:
+    """Start times and durations, in time order: notes cut at breaths, plus each breath."""
+    breaths = sorted((b.start_s, b.end_s) for b in notes.breaths)
+    starts: list[float] = []
+    lengths: list[float] = []
+    for i, note in enumerate(notes.notes):
+        end = notes.notes[i + 1].start_s if i + 1 < len(notes.notes) else text_end_s
+        for b_start, _ in breaths:
+            if note.start_s < b_start < end:
+                end = b_start
+                break
+        starts.append(note.start_s)
+        lengths.append(end - note.start_s)
+    for b_start, b_end in breaths:
+        starts.append(b_start)
+        lengths.append(b_end - b_start)
+    s = np.array(starts, dtype=np.float64)
+    d = np.array(lengths, dtype=np.float64)
+    order = np.argsort(s, kind="stable")
+    s, d = s[order], d[order]
+    keep = d >= config.MIN_DURATION_S
+    return s[keep], d[keep]
+
+
+def units() -> np.ndarray:
+    """The candidate half-note lengths in seconds, log-spaced."""
+    return np.geomspace(config.UNIT_MIN_S, config.UNIT_MAX_S, config.GRID)
+
+
+def table(d: np.ndarray) -> np.ndarray:
+    """Log-likelihood of each duration under each candidate unit, shape [len(d), GRID]."""
+    d = np.asarray(d, dtype=np.float64)
+    prior = np.array(config.PRIOR, dtype=np.float64)
+    prior /= prior.sum()
+    log_len = np.log(np.array(config.LENGTHS, dtype=np.float64))[None, None, :]
+    log_u = np.log(units())[None, :, None]
+    out = np.empty((len(d), config.GRID))
+    for i in range(0, len(d), _BLOCK):
+        x = np.log(d[i : i + _BLOCK])[:, None, None] - log_len - log_u
+        mix = (prior * np.exp(-(x**2) / (2 * config.SIG**2))).sum(axis=2)
+        out[i : i + _BLOCK] = np.log(mix + 1e-300)
+    return out
+
+
+@dataclass(frozen=True)
+class UnitFit:
+    half_note_s: float
+    log_likelihood: float
+    confidence: float
+
+
+def fit(loglik: np.ndarray) -> UnitFit:
+    """Argmax of one summed log-likelihood per unit.
+
+    `confidence` is the posterior of the chosen unit against half and double it, under the model, with
+    the prior applied to each duration. It saturates near 1 as a section grows and is not calibrated: on
+    dev, all 63 sections more than 10% off had confidence of 0.99 or more. Don't gate on it.
+    """
+    ll = np.asarray(loglik, dtype=np.float64)
+    if ll.shape != (config.GRID,):
+        raise ValueError(f"loglik must have shape ({config.GRID},)")
+    grid = units()
+    best = int(np.argmax(ll))
+    step = np.log(grid[1] / grid[0])
+    shift = int(round(np.log(2) / step))
+    total = 1.0
+    for j in (best - shift, best + shift):
+        if 0 <= j < config.GRID:
+            total += float(np.exp(ll[j] - ll[best]))
+    return UnitFit(float(grid[best]), float(ll[best]), 1.0 / total)
+
+
+def estimate(d: np.ndarray) -> UnitFit:
+    """The unit that best explains these durations."""
+    if len(d) == 0:
+        raise ValueError("no note durations")
+    return fit(table(d).sum(axis=0))
