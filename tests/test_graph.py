@@ -140,10 +140,10 @@ def test_node_rejects_bad_input_from_the_command_line(name):
 
 
 def test_unbuilt_node_stops_after_checking_its_input():
-    example = ROOT / "fixtures" / "contracts" / "step_input.json"
+    example = ROOT / "fixtures" / "contracts" / "miner_input.json"
 
     done = subprocess.run(
-        [sys.executable, "-m", "hymnstring.nodes.step_size", "--in", str(example)],
+        [sys.executable, "-m", "hymnstring.nodes.pattern_miner", "--in", str(example)],
         capture_output=True,
         text=True,
         encoding="utf-8",

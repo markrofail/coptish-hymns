@@ -1,0 +1,138 @@
+"""Scoring for the step size node on longer synthetic hymns with drift: the step found, over the true step.
+
+Seeds 1000 to 1199 are held out: tune only on 0 to 199. Seeds 1000 to 1023 also sit inside the test suite
+(through `--true-inputs`)."""
+
+import argparse
+import math
+import sys
+import tempfile
+from pathlib import Path
+
+from hymnstring.contracts import HymnString, OnsetsInput, PulseInput, StepInput, StepSize, SynthSettings, Voice
+from hymnstring.nodes.note_onsets import run as onsets_run
+from hymnstring.nodes.pitch_contour import run as pitch_run
+from hymnstring.nodes.pulse_unit import run as pulse_run
+from hymnstring.nodes.pulse_unit.evaluate import _weighted_median, synthetic_text
+from hymnstring.nodes.pulse_unit.evaluate import test_hymn as pulse_test_hymn
+from hymnstring.nodes.step_size import run
+from hymnstring.synth import synthesise, true_values, write_wav
+
+DRIFTS = (0.0, 15.0, -15.0, 30.0, -30.0)  # cents a minute
+TOLERANCE = 0.10
+TARGET = 0.95
+
+
+def test_settings(seed: int) -> tuple[HymnString, SynthSettings]:
+    """The pulse unit's test hymn with a drift chosen by the seed."""
+    string, settings = pulse_test_hymn(seed)
+    return string, settings.model_copy(update={"drift_cents_per_min": DRIFTS[(seed // 16) % 5]})
+
+
+def score(truth: StepSize, got: StepSize) -> list[float]:
+    """For each true section, the time-weighted median of the steps found over its span, over its step.
+    NaN when none was found there, and NaN counts as a miss."""
+    ratios = []
+    for t in truth.sections:
+        pairs = []
+        for g in got.sections:
+            overlap = min(t.end_s, g.end_s) - max(t.start_s, g.start_s)
+            if overlap > 0 and g.step_cents is not None:
+                pairs.append((g.step_cents, overlap))
+        ratios.append(_weighted_median(pairs) / t.step_cents if pairs else math.nan)
+    return ratios
+
+
+def hear(seed: int, folder: Path, true_inputs: bool = False, true_pulse: bool = False) -> list[float]:
+    """Sing the seed's test hymn, run the chain and score the step by true section. With `true_inputs`,
+    no audio or model: the true pitch track, note starts and pulse unit go to the node. With
+    `true_pulse`, the whole chain runs but the node gets the true pulse unit."""
+    return _hear(seed, folder, true_inputs, true_pulse)[0]
+
+
+def _hear(seed: int, folder: Path, true_inputs: bool, true_pulse: bool) -> tuple[list[float], StepSize, StepSize]:
+    """The ratios, the true step size and the node's."""
+    string, settings = test_settings(seed)
+    if true_inputs:
+        truth = true_values(string, settings)
+        track, notes, pulse = truth.pitch_track, truth.note_starts, truth.pulse_unit
+    else:
+        sung = synthesise(string, settings)
+        truth = sung.truth
+        path = folder / f"hymn{seed}.wav"
+        write_wav(path, sung.samples, sung.sample_rate_hz)
+        voice = Voice(path=str(path), sample_rate_hz=sung.sample_rate_hz,
+                      duration_s=len(sung.samples) / sung.sample_rate_hz, backend="bypass",
+                      accompaniment_path=None)
+        try:
+            track = pitch_run(voice)
+            notes = onsets_run(OnsetsInput(voice=voice, pitch_track=track, syllable_times=truth.syllable_times))
+        finally:
+            path.unlink(missing_ok=True)
+        pulse = truth.pulse_unit if true_pulse else pulse_run(PulseInput(
+            voice=voice, text=synthetic_text(string, settings),
+            syllable_times=truth.syllable_times, note_starts=notes))
+    got = run(StepInput(pitch_track=track, note_starts=notes, pulse_unit=pulse))
+    return score(truth.step_size, got), truth.step_size, got
+
+
+def _hit(ratio: float) -> bool:
+    return abs(ratio - 1) <= TOLERANCE
+
+
+def _share(ratios: list[float]) -> str:
+    good = sum(map(_hit, ratios))
+    return f"{good}/{len(ratios)} = {good / len(ratios):.3f}"
+
+
+def _main(args: argparse.Namespace) -> int:
+    if args.count < 1:
+        print(f"evaluate: --count must be at least 1, not {args.count}", file=sys.stderr)
+        return 2
+    seeds = range(args.first_seed, args.first_seed + args.count)
+    ratios: dict[int, list[float]] = {}
+    good_s = total_s = 0.0  # seconds of true sections whose step is within 10%, and all of them
+    found = true = 0
+    with tempfile.TemporaryDirectory() as folder:
+        for seed in seeds:
+            ratios[seed], truth, got = _hear(seed, Path(folder), args.true_inputs, args.true_pulse)
+            for ratio, section in zip(ratios[seed], truth.sections):
+                total_s += section.end_s - section.start_s
+                good_s += (section.end_s - section.start_s) * _hit(ratio)
+            found, true = found + len(got.sections), true + len(truth.sections)
+    every = [r for rs in ratios.values() for r in rs]
+    print(f"seeds {seeds.start} to {seeds.stop - 1} ({len(ratios)} hymns, {len(every)} sections)")
+    print(f"overall: within 10% in {_share(every)}")
+    groups = {
+        "noise": lambda s: "none" if test_settings(s)[1].noise_snr_db is None else f"{test_settings(s)[1].noise_snr_db:g} dB",
+        "echo": lambda s: "on" if test_settings(s)[1].echo_rt60_s else "off",
+        "drift": lambda s: f"{test_settings(s)[1].drift_cents_per_min:g}",
+        "wobble": lambda s: f"{test_settings(s)[1].timing_wobble:g}",
+    }
+    for title, key in groups.items():
+        labels: dict[str, list[float]] = {}
+        for seed, rs in ratios.items():
+            labels.setdefault(key(seed), []).extend(rs)
+        for label, rs in sorted(labels.items()):
+            print(f"{title} {label} ({len(rs)}): within 10% in {_share(rs)}")
+    misses = [f"{seed}:{r:.3f}" for seed, rs in ratios.items() for r in rs if not _hit(r)]
+    print("misses (seed:ratio): " + (", ".join(misses) if misses else "none"))
+    print(f"time-weighted: step within 10% over {good_s / total_s:.3f} of true-section time")
+    print(f"sections found: {found} against {true} true")
+    share = sum(map(_hit, every)) / len(every)
+    ok = share >= TARGET
+    print(f"step within 10% in at least 95% of sections: {share:.3f} {'PASS' if ok else 'FAIL'}")
+    return 0 if ok else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="hymnstring.nodes.step_size.evaluate")
+    parser.add_argument("--first-seed", type=int, default=1000)
+    parser.add_argument("--count", type=int, default=200)
+    parser.add_argument("--true-inputs", action="store_true", help="use the true pitch track, notes and pulse unit, no audio")
+    parser.add_argument("--true-pulse", action="store_true", help="run the chain but give the node the true pulse unit")
+    return _main(parser.parse_args(argv))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
