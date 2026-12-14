@@ -62,7 +62,12 @@ class UnitFit:
 
 
 def fit(loglik: np.ndarray) -> UnitFit:
-    """Argmax of one summed log-likelihood per unit; confidence against half and double."""
+    """Argmax of one summed log-likelihood per unit.
+
+    `confidence` is the posterior of the chosen unit against half and double it, under the model, with
+    the prior applied to each duration. It saturates near 1 as a section grows and is not calibrated: on
+    dev, all 63 sections more than 10% off had confidence of 0.99 or more. Don't gate on it.
+    """
     ll = np.asarray(loglik, dtype=np.float64)
     if ll.shape != (config.GRID,):
         raise ValueError(f"loglik must have shape ({config.GRID},)")

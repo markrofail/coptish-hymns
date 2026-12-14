@@ -117,8 +117,13 @@ def score(truth: PulseUnit, got: PulseUnit) -> list[float]:
 
 
 def hear(seed: int, folder: Path, one_verse: bool = False, true_notes: bool = False) -> list[float]:
-    """Sing the seed's test hymn, run the nodes and score the pulse unit by true section. With
-    true_notes, no audio is made and no model runs: the true note starts go straight to the node."""
+    """Sing the seed's test hymn, run the nodes and score the pulse unit by true section."""
+    return _hear(seed, folder, one_verse, true_notes)[0]
+
+
+def _hear(seed: int, folder: Path, one_verse: bool, true_notes: bool) -> tuple[list[float], PulseUnit, PulseUnit]:
+    """The ratios, the true pulse unit and the node's. With true_notes, no audio is made and no model
+    runs: the true note starts go straight to the node."""
     string, settings = test_hymn(seed)
     text = synthetic_text(string, settings, one_verse)
     if true_notes:
@@ -141,7 +146,7 @@ def hear(seed: int, folder: Path, one_verse: bool = False, true_notes: bool = Fa
         finally:
             path.unlink(missing_ok=True)
     got = run(PulseInput(voice=voice, text=text, syllable_times=truth.syllable_times, note_starts=notes))
-    return score(truth.pulse_unit, got)
+    return score(truth.pulse_unit, got), truth.pulse_unit, got
 
 
 def _share(ratios: list[float]) -> str:
@@ -155,9 +160,15 @@ def _main(args: argparse.Namespace) -> int:
         return 2
     seeds = range(args.first_seed, args.first_seed + args.count)
     ratios: dict[int, list[float]] = {}
+    good_s = total_s = 0.0  # seconds of true sections whose unit is within 10%, and all of them
+    found = true = 0
     with tempfile.TemporaryDirectory() as folder:
         for seed in seeds:
-            ratios[seed] = hear(seed, Path(folder), args.one_verse, args.true_notes)
+            ratios[seed], truth, got = _hear(seed, Path(folder), args.one_verse, args.true_notes)
+            for ratio, section in zip(ratios[seed], truth.sections):
+                total_s += section.end_s - section.start_s
+                good_s += (section.end_s - section.start_s) * (abs(ratio - 1) <= TOLERANCE)
+            found, true = found + len(got.sections), true + len(truth.sections)
     every = [r for rs in ratios.values() for r in rs]
     print(f"seeds {seeds.start} to {seeds.stop - 1} ({len(ratios)} hymns, {len(every)} sections)")
     print(f"overall: within 10% in {_share(every)}")
@@ -175,6 +186,8 @@ def _main(args: argparse.Namespace) -> int:
             print(f"{title} {label} ({len(rs)}): within 10% in {_share(rs)}")
     misses = [f"{seed}:{r:.3f}" for seed, rs in ratios.items() for r in rs if abs(r - 1) > TOLERANCE]
     print("misses (seed:ratio): " + (", ".join(misses) if misses else "none"))
+    print(f"time-weighted: unit within 10% over {good_s / total_s:.3f} of true-section time")
+    print(f"sections found: {found} against {true} true")
     share = sum(abs(r - 1) <= TOLERANCE for r in every) / len(every)
     ok = share >= TARGET
     print(f"unit within 10% in at least 95% of sections: {share:.3f} {'PASS' if ok else 'FAIL'}")

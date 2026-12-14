@@ -79,6 +79,8 @@ def test_cli_prints_the_lines_and_the_exit_code_follows_pass_or_fail(capsys):
     assert lines[0].startswith("seeds 0 to 2 (3 hymns, 6 sections)")
     assert lines[1].startswith("overall: within 10% in ")
     assert any(line.startswith("sections 3 (") for line in lines)
+    assert lines[-3].startswith("time-weighted: unit within 10% over ")
+    assert lines[-2].startswith("sections found: ") and " against 6 true" in lines[-2]
     last = lines[-1]
     assert last.startswith("unit within 10% in at least 95% of sections: ")
     assert last.endswith(("PASS", "FAIL"))

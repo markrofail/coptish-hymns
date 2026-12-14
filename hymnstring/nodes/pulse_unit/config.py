@@ -5,7 +5,7 @@ onset node with the true syllable times. With these values, in verse mode on the
 389/399 = 0.975 of true sections are within 10% (0.982, 0.979, 0.958 and 0.979 at wobble 0, 5, 10
 and 15%); with the whole hymn as one verse 0.977; on the true notes 1.000. The plan's start values
 gave 0.950, 0.950 and 0.992. Each comment gives the verse-mode dev share with that one setting moved
-and the rest as here. One section is 0.0025, so differences of a section or two are noise.
+(for PRIOR, several weights at once, as the comment says) and the rest as here. One section is 0.0025, so differences of a section or two are noise.
 """
 
 LENGTHS = (1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2, 3, 4)  # note lengths, in half notes
@@ -29,3 +29,4 @@ CUT_GAIN = 6.0
 # gain needed for a cut anywhere else, a change of pace inside a verse; 18 gives 0.975, 25 0.972,
 # 30 0.967; the start value 15 gives 0.972 with more stray sections (471 against 399 true)
 INNER_GAIN = 22.0
+MIN_FOR_CONFIDENCE = 5  # fewer durations than this give a section confidence 0
