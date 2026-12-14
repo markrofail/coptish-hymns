@@ -1,0 +1,160 @@
+"""Held-note pitches and the step estimate, on hand-built pitch tracks at a hop of 0.01 s."""
+
+import time
+
+import numpy as np
+
+from hymnstring.contracts import NoteStarts, PitchTrack
+from hymnstring.nodes.step_size import config
+from hymnstring.nodes.step_size.held import held_pitches, intervals
+from hymnstring.nodes.step_size.step import estimate, steps, table
+
+HOP = 0.01
+BASE = 6000.0  # cents above 10 Hz
+
+
+def hz(c):
+    return 10 * 2 ** (np.asarray(c) / 1200)
+
+
+def build(levels, dur=0.5, vibrato_every=0, gaps=(), glide_into=()):
+    """A track of steady notes at `levels` cents; returns (track, notes, note start times)."""
+    f0, starts, t = [], [], 0.0
+    prev = levels[0]
+    for i, c in enumerate(levels):
+        n = int(round(dur / HOP))
+        x = np.full(n, float(c))
+        if vibrato_every and i % vibrato_every == vibrato_every - 1:
+            x += 70 * np.sin(2 * np.pi * 5.5 * np.arange(n) * HOP)
+        if i in glide_into:
+            x = np.linspace(prev, c, n)
+        starts.append(round(t, 6))
+        f0.extend(hz(x).tolist())
+        prev, t = c, t + dur
+    track = PitchTrack(hop_s=HOP, f0_hz=tuple(f0), confidence=(1.0,) * len(f0), vibrato=())
+    notes = NoteStarts(
+        notes=tuple({"start_s": s, "syllable_index": i, "cause": "pitch_change", "confidence": 1.0}
+                    for i, s in enumerate(starts)),
+        breaths=tuple({"start_s": a, "end_s": b} for a, b in gaps),
+    )
+    return track, notes, np.array(starts)
+
+
+def walk(n, seed, step=150.0):
+    rng = np.random.default_rng(seed)
+    pos, out = 0, []
+    for _ in range(n):
+        pos += int(rng.choice([-2, -1, 1, 2]))
+        out.append(BASE + pos * step)
+    return out
+
+
+def test_steps_of_150():
+    levels = walk(40, 1)
+    levels[10] = levels[9]  # a few re-sung notes
+    levels[20] = levels[19]
+    levels[30] = levels[29]
+    track, notes, _ = build(levels)
+    s, c = held_pitches(track, notes)
+    fit = estimate(intervals(s, c, 0, 1e9))
+    assert abs(fit.step_cents - 150) / 150 < 0.02
+    assert fit.confidence >= 0.9
+
+
+def test_vibrato_notes_do_not_spoil_the_step():
+    track, notes, _ = build(walk(60, 2), vibrato_every=3)
+    s, c = held_pitches(track, notes)
+    fit = estimate(intervals(s, c, 0, 1e9))
+    assert abs(fit.step_cents - 150) / 150 < 0.03
+
+
+def test_a_glide_note_is_not_held_and_the_interval_spans_the_move():
+    track, notes, _ = build([BASE, BASE + 150, BASE + 300], glide_into={1})
+    # the glide note is entirely a ramp from BASE to BASE+150 over 0.5 s: spread of its middle > 60
+    s, c = held_pitches(track, notes)
+    assert np.isnan(c[1]) and not np.isnan(c[0]) and not np.isnan(c[2])
+    d = intervals(s, c, 0, 1e9)
+    assert len(d) == 1 and abs(d[0] - 300) < 1
+
+
+def test_brief_glide_note_is_not_held():
+    """A 0.15 s note that is one linear glide has no 5 voiced frames in a flat middle."""
+    track, notes, _ = build([BASE, BASE + 150, BASE + 300], dur=0.15, glide_into={1})
+    s, c = held_pitches(track, notes)
+    assert np.isnan(c[1])
+    assert abs(intervals(s, c, 0, 1e9)[0] - 300) < 1
+
+
+def test_no_moves_gives_none():
+    """20 re-sung notes have intervals near 0, so fewer than MIN_INTERVALS are moves: no step (S1)."""
+    track, notes, _ = build([BASE] * 20)
+    s, c = held_pitches(track, notes)
+    d = intervals(s, c, 0, 1e9)
+    assert len(d) == 19 and d.max() < 1
+    assert estimate(d) is None
+
+
+def test_a_single_held_note_gives_none():
+    track, notes, _ = build([BASE])
+    s, c = held_pitches(track, notes)
+    assert estimate(intervals(s, c, 0, 1e9)) is None
+
+
+def test_too_few_intervals_give_none():
+    assert estimate(np.array([150.0, 300.0, 150.0, 150.0, 300.0])) is None
+
+
+def test_many_intervals_but_few_moves_give_none():
+    assert estimate(np.array([0.0] * 20 + [150.0] * 5)) is None
+
+
+def test_breath_cuts_a_note():
+    """Frames after a breath (here a different pitch) don't count toward the note's held pitch."""
+    track, notes, _ = build([BASE, BASE + 300], dur=1.0)
+    f0 = list(track.f0_hz)
+    f0[30:100] = [hz(BASE + 700).item()] * 70  # last 0.7 s of note 0 is a different pitch
+    track = PitchTrack(hop_s=HOP, f0_hz=tuple(f0), confidence=track.confidence, vibrato=())
+    with_breath = NoteStarts(notes=notes.notes, breaths=({"start_s": 0.3, "end_s": 0.4},))
+    _, c = held_pitches(track, with_breath)
+    assert abs(c[0] - BASE) < 1  # middle of 0-0.3 s only
+    _, c = held_pitches(track, notes)
+    assert np.isnan(c[0]) or abs(c[0] - BASE) > 100
+
+
+def test_last_note_runs_to_first_unvoiced_frame():
+    track, notes, _ = build([BASE, BASE + 150], dur=1.0)
+    f0 = list(track.f0_hz)
+    f0[140:] = [None] * (len(f0) - 140)  # last note voiced 1.0-1.4 s, then silent
+    f0[120:140] = [hz(BASE + 900).item()] * 20  # would spoil a middle spanning to the track's end
+    track = PitchTrack(hop_s=HOP, f0_hz=tuple(f0), confidence=(1.0,) * len(f0), vibrato=())
+    _, c = held_pitches(track, notes)
+    # voiced run is frames 100-139: middle is frames 110-129, half at +150, half at +900: not held
+    assert np.isnan(c[1])
+    f0[120:140] = [hz(BASE + 150).item()] * 20
+    track = PitchTrack(hop_s=HOP, f0_hz=tuple(f0), confidence=(1.0,) * len(f0), vibrato=())
+    _, c = held_pitches(track, notes)
+    assert abs(c[1] - (BASE + 150)) < 1
+
+
+def test_intervals_skip_unheld_and_respect_the_window():
+    starts = np.array([0.0, 1.0, 2.0, 3.0, 4.0])
+    cents = np.array([0.0, np.nan, 100.0, 250.0, 400.0])
+    assert intervals(starts, cents, 0.0, 4.0).tolist() == [100.0, 150.0]
+    assert intervals(starts, cents, 2.0, 5.0).tolist() == [150.0, 150.0]
+
+
+def test_table_shape_and_finite():
+    t = table(np.array([0.0, 10.0, 150.0, 1e5]))
+    assert t.shape == (4, config.GRID) and np.isfinite(t).all()
+    assert len(steps()) == config.GRID
+
+
+def test_speed():
+    rng = np.random.default_rng(0)
+    n = 2000
+    levels = BASE + 150 * np.cumsum(rng.choice([-2, -1, 1, 2], n))
+    track, notes, _ = build(levels, dur=0.6)
+    t0 = time.perf_counter()
+    s, c = held_pitches(track, notes)
+    assert estimate(intervals(s, c, 0, 1e9)) is not None
+    assert time.perf_counter() - t0 < 5
