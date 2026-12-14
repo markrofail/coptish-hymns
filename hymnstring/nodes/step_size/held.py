@@ -17,7 +17,8 @@ def held_pitches(track: PitchTrack, notes: NoteStarts) -> tuple[np.ndarray, np.n
     first unvoiced frame after it, or to the track's end. Its pitch is the median over the middle of
     its span, voiced frames only. It is held with enough voiced frames and a narrow enough spread,
     except that a note mostly inside a vibrato span, with a full period of voiced frames in its middle,
-    skips the spread rule: the median over a vibrato is its centre."""
+    skips the spread rule, and takes the mean over whole vibrato periods, centred, as its pitch: a
+    median over part of a period is biased by the phase."""
     hop = track.hop_s
     hz = np.array([np.nan if f is None else f for f in track.f0_hz], dtype=np.float64)
     cents = 1200 * np.log2(hz / 10)
@@ -47,8 +48,12 @@ def held_pitches(track: PitchTrack, notes: NoteStarts) -> tuple[np.ndarray, np.n
         mid = mid[~np.isnan(mid)]
         if len(mid) < config.MIN_FRAMES:
             continue
+        rate = _vibrato_rate(spans, m_lo, m_hi, len(mid), hop)
+        if rate is not None:
+            out[i] = _period_mean(cents[m_lo:m_hi], round(1 / (rate * hop)))
+            continue
         p10, p90 = np.percentile(mid, [10, 90])
-        if p90 - p10 <= config.SPREAD_CENTS or _vibrato_note(spans, m_lo, m_hi, len(mid), hop):
+        if p90 - p10 <= config.SPREAD_CENTS:
             out[i] = np.median(mid)
     return starts, out
 
@@ -59,11 +64,18 @@ def intervals(starts: np.ndarray, cents: np.ndarray, start_s: float, end_s: floa
     return np.abs(np.diff(cents[keep]))
 
 
-def _vibrato_note(spans: list[tuple[float, float, float]], m_lo: int, m_hi: int, voiced: int, hop: float) -> bool:
-    """Whether at least half of the middle frames lie in vibrato spans and the middle holds a full period."""
+def _vibrato_rate(spans: list[tuple[float, float, float]], m_lo: int, m_hi: int, voiced: int, hop: float) -> float | None:
+    """The vibrato rate if at least half of the middle frames lie in vibrato spans and it holds a full period."""
     frames = np.arange(m_lo, m_hi)
     inside = [int(((frames * hop >= a - _EPS) & (frames * hop < b)).sum()) for a, b, _ in spans]
     if not inside or sum(inside) * 2 < len(frames):
-        return False
+        return None
     rate = spans[int(np.argmax(inside))][2]
-    return voiced * hop >= 1 / rate
+    return rate if voiced * hop >= 1 / rate else None
+
+
+def _period_mean(mid: np.ndarray, period: int) -> float:
+    """Mean of the voiced frames over the most whole periods that fit, centred in `mid`."""
+    whole = max(1, len(mid) // max(1, period)) * max(1, period)
+    lo = max(0, (len(mid) - whole) // 2)
+    return float(np.nanmean(mid[lo : lo + whole]))

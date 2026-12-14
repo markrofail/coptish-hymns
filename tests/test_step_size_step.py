@@ -22,16 +22,17 @@ def build(levels, dur=0.5, vibrato_every=0, gaps=(), glide_into=()):
     f0, starts, t, vib = [], [], 0.0, []
     prev = levels[0]
     for i, c in enumerate(levels):
-        n = int(round(dur / HOP))
+        d = dur[i] if hasattr(dur, "__len__") else dur
+        n = int(round(d / HOP))
         x = np.full(n, float(c))
         if vibrato_every and i % vibrato_every == vibrato_every - 1:
             x += 70 * np.sin(2 * np.pi * 5.5 * np.arange(n) * HOP)
-            vib.append({"start_s": round(t, 6), "end_s": round(t + dur, 6), "rate_hz": 5.5, "width_cents": 140.0})
+            vib.append({"start_s": round(t, 6), "end_s": round(t + d, 6), "rate_hz": 5.5, "width_cents": 140.0})
         if i in glide_into:
             x = np.linspace(prev, c, n)
         starts.append(round(t, 6))
         f0.extend(hz(x).tolist())
-        prev, t = c, t + dur
+        prev, t = c, t + d
     track = PitchTrack(hop_s=HOP, f0_hz=tuple(f0), confidence=(1.0,) * len(f0), vibrato=tuple(vib))
     notes = NoteStarts(
         notes=tuple({"start_s": s, "syllable_index": i, "cause": "pitch_change", "confidence": 1.0}
@@ -63,13 +64,20 @@ def test_steps_of_150():
 
 
 def test_vibrato_notes_are_held_at_their_centre():
-    levels = walk(60, 2)
-    track, notes, _ = build(levels, dur=1.1, vibrato_every=3)
+    levels = walk(40, 2)
+    durs = np.random.default_rng(5).choice([0.4, 0.5, 0.7, 1.0, 1.3], len(levels))
+    track, notes, _ = build(levels, dur=durs, vibrato_every=3)
     s, c = held_pitches(track, notes)
     assert not np.isnan(c).any()
-    assert np.abs(c - np.array(levels)).max() < 10
+    assert np.abs(c - np.array(levels)).max() < 5
     fit = estimate(intervals(s, c, 0, 1e9))
     assert abs(fit.step_cents - 150) / 150 < 0.03
+
+
+def test_a_half_second_vibrato_note_is_held_within_5_cents():
+    track, notes, _ = build([BASE, BASE + 150, BASE + 300], vibrato_every=2)
+    _, c = held_pitches(track, notes)
+    assert abs(c[1] - (BASE + 150)) < 5
 
 
 def test_a_note_shorter_than_a_vibrato_period_is_not_exempted():
