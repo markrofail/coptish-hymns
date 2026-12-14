@@ -168,6 +168,15 @@ def test_intervals_skip_unheld_and_respect_the_window():
     assert intervals(starts, cents, 2.0, 5.0).tolist() == [150.0, 150.0]
 
 
+def test_a_single_nine_step_leap_does_not_move_the_step():
+    """A leap past MOVES among one-step moves costs no more than OUTLIER_FLOOR allows, so it can't drag the
+    step (S4). Without the floor it pulls a 150-cent step to about 186."""
+    rng = np.random.default_rng(3)
+    d = np.concatenate([150 + rng.normal(0, 3, 40), np.zeros(10), [9 * 150.0]])
+    fit = estimate(d)
+    assert abs(fit.step_cents - 150) / 150 <= 0.02
+
+
 def test_table_shape_and_finite():
     t = table(np.array([0.0, 10.0, 150.0, 1e5]))
     assert t.shape == (4, config.GRID) and np.isfinite(t).all()

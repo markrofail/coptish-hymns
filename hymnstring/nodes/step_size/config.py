@@ -1,14 +1,30 @@
-"""The step_size node's settings, in one place."""
+"""The step_size node's settings, in one place.
 
-MID = 0.5  # the middle share of a note whose pitch counts
-MIN_FRAMES = 5  # the fewest voiced frames in that middle
-SPREAD_CENTS = 60.0  # the widest p90 to p10 spread of a held note
+Tuned on dev seeds 0-199 only (399 true sections): the test hymns with drift sung, then the pitch node, the onset
+node with the true syllable times, the pulse node in verse mode, then this node. With these values 385/399 = 0.965
+of true sections are within 10% (the pulse node's sections alone cap it at about 0.962: a true section merged
+into a pulse section with another step can't be within 10%); with the true pulse sections 1.000; on the true
+pitch track, notes and pulse sections 1.000. The plan's start values gave 0.927, 0.965 and 0.985. Each comment
+gives the whole-chain dev share with that one setting moved and the rest as here. One section is 0.0025, so
+differences of a section or two are noise.
+"""
+
+MID = 0.5  # the middle share of a note whose pitch counts; 0.4 gives 0.962, 0.6 0.965
+# the fewest voiced frames in that middle; the start value 5 gives 0.962 (true pulse sections 0.997), 6 and 8 0.965
+MIN_FRAMES = 7
+SPREAD_CENTS = 60.0  # the widest p90 to p10 spread of a held note; 40 and 100 give 0.962
 MOVES = (1, 2, 3, 4, 5, 6)  # whole numbers of steps an interval may span
-MOVE_PRIOR = (0.5, 0.25, 0.1, 0.07, 0.04, 0.04)  # their prior weights (normalised in code)
-RESUNG_SHARE = 0.3  # the prior share of "no move" between adjacent notes
-SIG_CENTS = 15.0  # spread of an interval about a whole number of steps
+# their prior weights (normalised in code); (0.4, 0.25, 0.15, 0.1, 0.05, 0.05) and
+# (0.6, 0.2, 0.08, 0.05, 0.04, 0.03) both give 0.960
+MOVE_PRIOR = (0.5, 0.25, 0.1, 0.07, 0.04, 0.04)
+RESUNG_SHARE = 0.3  # the prior share of "no move" between adjacent notes; 0.1 gives 0.965, 0.5 0.962
+SIG_CENTS = 15.0  # spread of an interval about a whole number of steps; 10 gives 0.965, 20 0.962
+# likelihood floor of one interval, against 1 for a perfect fit, so one that fits no whole number of steps (a
+# leap past MOVES, a note cut mid-glide) can't drag the step (ruling S4); 1e-300 (no floor) gives 0.927 with
+# MIN_FRAMES 5, 0.01 gives 0.957, 0.02 and 0.05 0.962, 0.1 0.960
+OUTLIER_FLOOR = 0.03
 STEP_MIN_CENTS = 40.0  # smallest candidate step
 STEP_MAX_CENTS = 600.0  # largest candidate step
 GRID = 500  # number of log-spaced candidate steps
-MIN_INTERVALS = 8  # the fewest intervals that give a step
+MIN_INTERVALS = 8  # the fewest intervals that give a step; 6 gives 0.965, 12 0.962
 MOVE_MIN_CENTS = 25.0  # an interval this big or more counts as a move; too few moves give no step

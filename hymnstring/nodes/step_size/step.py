@@ -15,9 +15,11 @@ def steps() -> np.ndarray:
 
 
 def table(d: np.ndarray) -> np.ndarray:
-    """Log-likelihood of each interval under each candidate step, shape [len(d), GRID].
+    """Log-likelihood of each interval under each candidate step, shape [len(d), GRID]:
+    log( RESUNG_SHARE·N(d; 0, SIG) + (1 − RESUNG_SHARE)·Σ_k P_k·N(d; k·s, SIG) + OUTLIER_FLOOR ).
 
-    Each interval is "no move" (a re-sung note) or a whole number of steps, each with a Gaussian."""
+    Each interval is "no move" (a re-sung note) or a whole number of steps, each with a Gaussian whose
+    peak is 1. The floor caps what an interval that fits no whole number of steps can cost."""
     d = np.asarray(d, dtype=np.float64)
     prior = np.array(config.MOVE_PRIOR, dtype=np.float64)
     prior /= prior.sum()
@@ -29,7 +31,8 @@ def table(d: np.ndarray) -> np.ndarray:
         x = d[i : i + _BLOCK, None, None] - moves * grid
         moved = (prior * np.exp(-(x**2) / two_sig2)).sum(axis=2)
         still = np.exp(-(d[i : i + _BLOCK, None] ** 2) / two_sig2)
-        out[i : i + _BLOCK] = np.log(config.RESUNG_SHARE * still + (1 - config.RESUNG_SHARE) * moved + 1e-300)
+        fits = config.RESUNG_SHARE * still + (1 - config.RESUNG_SHARE) * moved
+        out[i : i + _BLOCK] = np.log(fits + config.OUTLIER_FLOOR)
     return out
 
 
