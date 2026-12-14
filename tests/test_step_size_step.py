@@ -19,19 +19,20 @@ def hz(c):
 
 def build(levels, dur=0.5, vibrato_every=0, gaps=(), glide_into=()):
     """A track of steady notes at `levels` cents; returns (track, notes, note start times)."""
-    f0, starts, t = [], [], 0.0
+    f0, starts, t, vib = [], [], 0.0, []
     prev = levels[0]
     for i, c in enumerate(levels):
         n = int(round(dur / HOP))
         x = np.full(n, float(c))
         if vibrato_every and i % vibrato_every == vibrato_every - 1:
             x += 70 * np.sin(2 * np.pi * 5.5 * np.arange(n) * HOP)
+            vib.append({"start_s": round(t, 6), "end_s": round(t + dur, 6), "rate_hz": 5.5, "width_cents": 140.0})
         if i in glide_into:
             x = np.linspace(prev, c, n)
         starts.append(round(t, 6))
         f0.extend(hz(x).tolist())
         prev, t = c, t + dur
-    track = PitchTrack(hop_s=HOP, f0_hz=tuple(f0), confidence=(1.0,) * len(f0), vibrato=())
+    track = PitchTrack(hop_s=HOP, f0_hz=tuple(f0), confidence=(1.0,) * len(f0), vibrato=tuple(vib))
     notes = NoteStarts(
         notes=tuple({"start_s": s, "syllable_index": i, "cause": "pitch_change", "confidence": 1.0}
                     for i, s in enumerate(starts)),
@@ -61,11 +62,27 @@ def test_steps_of_150():
     assert fit.confidence >= 0.9
 
 
-def test_vibrato_notes_do_not_spoil_the_step():
-    track, notes, _ = build(walk(60, 2), vibrato_every=3)
+def test_vibrato_notes_are_held_at_their_centre():
+    levels = walk(60, 2)
+    track, notes, _ = build(levels, dur=1.1, vibrato_every=3)
     s, c = held_pitches(track, notes)
+    assert not np.isnan(c).any()
+    assert np.abs(c - np.array(levels)).max() < 10
     fit = estimate(intervals(s, c, 0, 1e9))
     assert abs(fit.step_cents - 150) / 150 < 0.03
+
+
+def test_a_note_shorter_than_a_vibrato_period_is_not_exempted():
+    """0.2 s note: its 0.1 s middle is under one 5.5 Hz period, so the spread rule still drops it."""
+    track, notes, _ = build([BASE, BASE + 150, BASE + 300], dur=0.2, vibrato_every=2)
+    _, c = held_pitches(track, notes)
+    assert np.isnan(c[1])
+
+
+def test_a_glide_outside_vibrato_is_still_caught():
+    track, notes, _ = build([BASE, BASE + 300, BASE + 600, BASE + 900], vibrato_every=4, glide_into={1, 2})
+    _, c = held_pitches(track, notes)
+    assert np.isnan(c[1]) and np.isnan(c[2])
 
 
 def test_a_glide_note_is_not_held_and_the_interval_spans_the_move():
