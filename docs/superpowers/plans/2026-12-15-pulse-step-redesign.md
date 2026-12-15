@@ -171,3 +171,42 @@
 
   Write the meaning of `confidence` into the two contract docstrings.
 - [ ] **Step 6: Run the whole suite, then commit:** "Tune the pulse and step redesign on dev, record the held-out check and the new Done-when".
+
+### Task 5: Step cuts its own sections where the step changes; pulse re-tuned for itself; fresh held-out
+
+Added after Task 4 (ruling, 2026-12-15). Task 4's held-out check on seeds 1200–1399 missed both existing 95% bars: pulse plain 0.945, step plain chain 0.900. The step's miss is structural. The pulse now merges adjacent verses of like pace (the Conclusion needs it), and the synthesiser draws a step per tempo section, so a merged pair hides a step change: on dev the best a step per pulse section can score is 0.937, against 1.000 on the true pulse sections. Task 4's report (`.superpowers/sdd/2026-12-15-pulse-step-redesign/task-4-report.md`) has every figure; its caches and scripts are in `.superpowers/redesign-tuning/`.
+
+**Files:**
+- Create: `hymnstring/nodes/cuts.py` (shared change-point helpers), `tests/test_cuts.py`
+- Modify: `hymnstring/nodes/pulse_unit/sections.py` (use `cuts`; behaviour unchanged), `hymnstring/nodes/step_size/__init__.py` (`run` cuts each pulse section where the step changes), `hymnstring/nodes/step_size/config.py` (three new settings), `hymnstring/nodes/step_size/real.py` (a bar on the node's own sections), `hymnstring/nodes/pulse_unit/config.py` (re-tuned cut settings), `hymnstring/contracts/audio.py` (`StepSize` docstring only), PLAN.md item 6, both nodes' "Known limits", both evaluate docstrings (seed ranges)
+- Test: `tests/test_step_size_node.py`, `tests/test_cuts.py`, existing pulse tests unchanged
+
+**Interfaces:**
+- Produces, in `hymnstring/nodes/cuts.py`: `prefix(rows: np.ndarray) -> np.ndarray` (a zero row, then the cumulative sums down axis 0), `best_split(c: np.ndarray, i: int, j: int, min_items: int) -> tuple[float, int]` and `inner_cuts(c: np.ndarray, i: int, j: int, min_items: int, gain_per_item: float, max_cuts: int) -> list[int]`. These are today's `_best_split` and `_inner` from `pulse_unit/sections.py`, moved and made public, with the same arithmetic (gain per item of the piece being cut).
+- Produces, in `step_size/config.py`: `MAX_STEP_CUTS: int`, `STEP_CUT_GAIN: float` (log-likelihood gain per interval), `MIN_CUT_INTERVALS: int`. `MAX_STEP_CUTS = 0` gives today's behaviour exactly.
+- `StepSize` keeps its fields. Its sections still tile the pulse sections in time order, but a pulse section may now hold more than one step section. Docstring: "How big one level is, per pulse section, cut further where the step changes. Never a scale degree."
+- Consumes: `step.table(d)` rows (per-interval log-likelihood over the step grid) and `step.estimate(d, held_cents)` unchanged.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `tests/test_cuts.py::test_pulse_sections_unchanged_by_the_move`: for 20 random duration tables, `pulse_unit.sections.cut` gives the same cuts as before the move (compare against the pre-move function kept in the test as a copy, or a pinned list).
+  - `test_step_cut_at_a_step_change`: held notes on a level walk with step 100 c for 60 notes, then 180 c for 60 notes, 8 c scatter, one pulse section, 20 seeds → two step sections in every seed; the boundary within 5 notes of the true change; each step within 10% of its true value.
+  - `test_no_step_cut_on_one_step`: 150 held notes at 140 c, 8 c scatter, 20 seeds → one step section each.
+  - `test_step_sections_tile_pulse_sections`: with two pulse sections and a step change inside the first, the output spans start at the first pulse start, end at the last pulse end, never cross a pulse boundary, and validate as `StepSize`.
+  - `test_no_cuts_when_disabled`: `MAX_STEP_CUTS = 0` (monkeypatched) gives exactly one step section per pulse section, equal to today's output on the same input.
+- [ ] **Step 2: Run them to see them fail** (`rtk proxy .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_cuts.py tests/test_step_size_node.py`).
+- [ ] **Step 3: Implement.**
+  - Move the helpers into `cuts.py` and import them in `pulse_unit/sections.py`. The pulse's dev figures and tests must not move.
+  - In `step_size.run`, for each pulse section: take its held notes and intervals, `rows = table(d)`, `c = prefix(rows)`, and `inner_cuts(c, 0, len(d), MIN_CUT_INTERVALS, STEP_CUT_GAIN, MAX_STEP_CUTS)`. Each cut becomes a boundary at the start time of a held note at the cut. Each piece is then estimated with `estimate` as a section of its own. The first piece starts at the pulse section's start and the last ends at its end, so the step sections tile it.
+  - In `step_size.real`, add the node's own sections on the Conclusion: run the node on the chain, print each section's span and step, and add a bar that the steps of all its sections agree within 15% (max/min ≤ 1.15; sections with None are left out and printed).
+- [ ] **Step 4: Dev tuning, seeds 0–199 only.** Reuse Task 4's caches and scripts.
+  - Pulse first, for itself. With the step no longer needing the pulse at the Conclusion's edge, choose `SIG_CUT` and `CUT_GAIN_PER_NOTE` for the pulse's own set-A share, among settings that keep every pulse bar on set B and keep the Conclusion one section with margin (it must still pass at `CUT_GAIN_PER_NOTE` 0.02 lower). Break down the pulse's set-A misses on dev by kind (merged true sections of different pace, octave errors, other), and try at most two targeted changes aimed at the biggest kind. Keep a change only if it raises set A and keeps every other bar.
+  - Then the step's cuts on the chain with the chosen pulse sections: search `MAX_STEP_CUTS` ∈ {1, 2, 3}, `MIN_CUT_INTERVALS` ∈ {20, 30, 40} and a grid of `STEP_CUT_GAIN`. Report set A and B on the chain, `--true-pulse` and `--true-inputs` (cuts must not cost these more than 0.01), and the Conclusion's node sections.
+  - Dev targets before the held-out run: pulse set A ≥ 0.965, step set-A chain ≥ 0.96, every set-B bar in PLAN.md items 5–6, and every Conclusion bar including the new one. If a target is not met, stop before Step 5 and report DONE_WITH_CONCERNS with the figures. Do not spend the held-out seeds.
+- [ ] **Step 5: The final check, once, on seeds 1600–1799 with the final code.**
+  - Run the four evaluations (pulse plain and `--realism`, step plain and `--realism`) and both real checks on the Conclusion (the lesson for the record).
+  - Report every figure, pass or fail. Do not change code after this run, except docs and reporting. Never run seeds 1000–1599.
+- [ ] **Step 6: Record it.**
+  - PLAN.md item 6: append "On the Conclusion, the node's own step sections agree within 15% (max/min ≤ 1.15)."
+  - Rewrite both nodes' "Known limits", both config comments and both evaluate docstrings with the new figures and seed ranges. Replace Task 4's held-out figures, keeping one line recording that seeds 1200–1399 were spent on Task 4's settings and what they gave.
+  - `StepSize` docstring as above.
+- [ ] **Step 7: Run the whole suite, then commit** in small commits (the move; the step cuts with tests; the tuning; the held-out and docs).
