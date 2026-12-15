@@ -8,8 +8,18 @@ Known limits.
 - No outlier floor: a duration longer than 4 half notes can create a stray section or flip the unit.
   Such durations come from a held final note (the aligner's `hold_last` allows up to 8 s), merged
   notes, or a mid-text `catch_all` span, which `durations` doesn't cut at.
-- Real durations are continuous: on the real doxology the units varied 2.1 times within a verse, against
-  the plan's sanity bar of a steady 0.2 to 0.7 s. `real.py` checks a recording against that bar.
+- The units of real singing still spread: fitted one verse at a time, the four verses of the Conclusion of
+  the Doxologies (one tune) get 0.145, 0.202, 0.206 and 0.160 s, 1.42 times apart. The node gives them one
+  section (0.161 s) because their verse cuts gain too little per note to be kept, but not by much: at
+  CUT_GAIN_PER_NOTE 0.04, or SIG_CUT 0.10, the Conclusion splits again.
+- Which real unit is right needs a cantor: 0.161 s puts the median note at 1.55 to 1.86 half notes, and a
+  unit near 0.3 s would fit the same durations.
+- The lesson "May their holy blessing" fails the median-note bar (0.70 half notes against 1 to 2): note
+  onsets over-segment it.
+- Confidence is ranked, not calibrated: on dev it ranks sections within 10% above the rest with AUC 0.86
+  plain and 0.73 with realism, but its value is not a probability. The Conclusion's section gets 0.07.
+- Merging verses of like pace hides any step change there from the step node, which uses these sections.
+- `real.py` leaves a verse with too few notes ("too few") out of its ratio.
 """
 
 from hymnstring.contracts import PulseInput, PulseUnit

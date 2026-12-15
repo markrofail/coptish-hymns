@@ -70,6 +70,10 @@ class PitchTrack(Contract):
 
 
 class PulseSection(TimeSpan):
+    """confidence ranks how far to trust half_note_s: by default how well a comb of note lengths at that unit
+    explains the section's durations, against a plain log-normal, mapped to [0, 1]. Higher means more likely
+    right, but it is not a probability; 0 when the section has too few notes."""
+
     half_note_s: Positive
     confidence: Score
 
@@ -90,7 +94,10 @@ class PulseUnit(Contract):
 
 
 class StepSection(TimeSpan):
-    """step_cents is null when a section has no stable intervals to measure."""
+    """step_cents is null when a section has no stable intervals to measure. confidence ranks how far to trust
+    it: the share of the section's moves that land within a quarter step of a whole number of steps, mapped
+    from [0.5, 0.9] to [0, 1] (chance gives about 0.5). Higher means more likely right, but it is not a
+    probability; 0 when step_cents is null."""
 
     step_cents: Positive | None
     confidence: Score
