@@ -267,8 +267,8 @@ def test_a_guess_confines_the_fit_to_its_window():
 
 
 CLOSE = [
-    pytest.param(40.0, marks=pytest.mark.xfail(reason="close levels: the cluster guess is wrong, often about twice the step", strict=False)),
-    pytest.param(50.0, marks=pytest.mark.xfail(reason="close levels: the cluster guess is wrong, often about twice the step", strict=False)),
+    pytest.param(40.0, marks=pytest.mark.xfail(reason="close levels: the cluster guess is wrong, often about twice the step", strict=True)),
+    pytest.param(50.0, marks=pytest.mark.xfail(reason="close levels: the cluster guess is wrong, often about twice the step", strict=True)),
     60.0,
 ]
 
