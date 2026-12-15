@@ -104,7 +104,8 @@ class StepSection(TimeSpan):
 
 
 class StepSize(Contract):
-    """How big one level is, per pulse section, cut further where the step changes. Never a scale degree."""
+    """How big one level is, per pulse section, cut further where the step changes. Never a scale degree. Look the step up
+    by time: a phrase may straddle two step sections."""
 
     sections: tuple[StepSection, ...] = Field(min_length=1)
 

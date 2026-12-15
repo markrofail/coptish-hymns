@@ -8,8 +8,8 @@ Known limits.
 - On held-out synthetic singing it passes the plan's bars: the check on seeds 1600-1799, run once on 2026-12-15,
   gave 0.978 within 10% on plain singing (dev 0.970), weakest without wobble (0.956) and with three sections
   (0.965); with realism 0.808 within 10%, 0.925 within 20%, octave errors 0.015, 371 sections found for 401.
-  Seeds 1200-1399 were spent on Task 4's settings (SIG_CUT 0.11, CUT_GAIN_PER_NOTE 0.05): 0.945 plain, which
-  missed the 95% bar, and 0.799 with realism.
+  Seeds 1200-1399 were spent on Task 4's settings (Tasks 4 and 5: docs/superpowers/plans/2026-12-15-pulse-step-redesign.md;
+  SIG_CUT 0.11, CUT_GAIN_PER_NOTE 0.05): 0.945 plain, which missed the 95% bar, and 0.799 with realism.
 - Units at the wrong multiple are the biggest kind of miss on dev: a verse, or a piece split off by an inner cut,
   fitted at twice or half its unit (or 4/3 or 5/3), nearly always with echo, after which a whole verse may also
   merge with the neighbour it now matches. Two changes aimed at them were tried and not kept: a floor in the
@@ -21,10 +21,12 @@ Known limits.
   notes, or a mid-text `catch_all` span, which `durations` doesn't cut at.
 - The units of real singing still spread: fitted one verse at a time, the four verses of the Conclusion of
   the Doxologies (one tune) get 0.145, 0.202, 0.206 and 0.160 s, 1.42 times apart. The node gives them one
-  section (0.161 s) because their verse cuts gain too little per note to be kept: at SIG_CUT 0.09 it is one
-  section from CUT_GAIN_PER_NOTE 0.11, and 0.13 is used; at 0.10 it splits into 5 sections (max/min 2.05). Its
-  verse-0/1 cut gains 0.126 per note, more than some true changes of pace on dev (0.037 and 0.085 per note,
-  units 1.07 and 1.21 times apart), so those merge too.
+  section (0.161 s) because their verse cuts gain too little per note once the weaker cuts are merged away: at
+  SIG_CUT 0.09 it is one section from CUT_GAIN_PER_NOTE 0.11, and 0.13 is used; at CUT_GAIN_PER_NOTE 0.10 (same
+  SIG_CUT 0.09) it splits into 5 sections (max/min 2.05). Before any merge its verse-0/1 cut gains 0.126 per
+  note (merge_look.log: pair 84, 167 notes), more than some true changes of pace on dev (0.037 and 0.085 per
+  note, units 1.07 and 1.21 times apart); the merge loop first removes the 0.0004 cut between verses 1 and 2,
+  then recomputes the gains on the wider pairs, and what is left is below the bar, so those merge too.
 - Which real unit is right needs a cantor: 0.161 s puts the median note at 1.55 to 1.86 half notes, but real
   durations show no grid, so a unit near the median note itself (0.25 to 0.30 s) can't be ruled out.
 - The lesson "May their holy blessing" fails the median-note bar (0.70 half notes against 1 to 2): note

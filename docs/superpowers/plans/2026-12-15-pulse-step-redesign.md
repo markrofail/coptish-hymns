@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - "Hazzat steps and lengths are relative. Never quantise to semitones, absolute pitches or BPM." (CLAUDE.md)
-- Tune on dev seeds 0–199 only. Run the final held-out check once, on seeds 1200–1399, with the final code. Never run 1000–1199 or 1400–1599 for this work.
+- Tune on dev seeds 0–199 only. Run the final held-out check once, on seeds 1200–1399, with the final code. Never run 1000–1199 or 1400–1599 for this work. Task 5 (added after Task 4's check missed both 95% bars) runs its own single final check on seeds 1600–1799.
 - No new dependencies. The KDE is plain numpy.
 - Never commit audio, hymn text from `work/`, or anything else under `work/`. Real checks read from `work/` at run time only; the suite never needs them.
 - With every realism setting at 0, synthesiser output stays byte-identical. The `random_hymn` fingerprint stays pinned (SHA-256 caaee3408a67…aa15), and existing synth tests pass unchanged.

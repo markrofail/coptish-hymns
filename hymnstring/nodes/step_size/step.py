@@ -112,7 +112,7 @@ def estimate(d: np.ndarray, held_cents: np.ndarray) -> StepFit | None:
     mapped from [0.5, 0.9] to [0, 1]: uniform moves hit about half the time by chance. On dev with realism it ranks
     sections within 10% above the rest with AUC 0.79 (plain singing on dev leaves none outside 10% to rank; `config`
     has the dev figures). Taking the full-grid fit whenever its hit share is at least 0.9 scored no better on dev
-    (Task 4), so a guess, when there is one, leads."""
+    (Task 4; plan: docs/superpowers/plans/2026-12-15-pulse-step-redesign.md), so a guess, when there is one, leads."""
     d = np.asarray(d, dtype=np.float64)
     moves = d[d >= config.MOVE_MIN_CENTS]
     if len(d) < config.MIN_INTERVALS or len(moves) < config.MIN_INTERVALS:

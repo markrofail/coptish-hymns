@@ -17,7 +17,8 @@ Known limits.
   one step per pulse section. The held-out check on seeds 1600-1799, run once on 2026-12-15, passed: 0.973 within
   10% on plain singing (dev 1.000), its misses mostly near half the true step (a factor of 2 off 0.010); with
   realism 0.743 within 10%, 0.893 within 20%, no step 0.000, a factor of 2 off 0.017 (dev 0.018: the thinnest
-  margin against the bar of 0.02). Seeds 1200-1399 were spent on Task 4's settings, one step per pulse section:
+  margin against the bar of 0.02). Seeds 1200-1399 were spent on Task 4's settings (Tasks 4 and 5:
+  docs/superpowers/plans/2026-12-15-pulse-step-redesign.md), one step per pulse section:
   0.900 plain, which missed the 95% bar, and 0.742 with realism.
 - It finds more step sections than true ones (417 for 401 on held-out plain singing, 411 with realism): a stray
   cut splits a section's intervals between two estimates.
