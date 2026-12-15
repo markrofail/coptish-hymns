@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from hymnstring.contracts import NoteStarts, PreparedText, PulseUnit, SyllableTimes
-from hymnstring.contracts.audio import PulseSection
+from hymnstring.contracts.audio import PulseSection, StepSection
 from hymnstring.contracts.text import Line, Syllable
 from hymnstring.nodes.pulse_unit.real import Chain
 from hymnstring.nodes.step_size import real
@@ -62,6 +62,20 @@ def test_real_check_halves_with_different_steps_fail():
     assert got.ratio_max_min > real.MAX_HALVES_RATIO and not got.passes
 
 
+def test_real_check_node_sections_one_step():
+    got = real.check(*_chain([(30, 150.0)] * 4))
+
+    assert len(got.node_sections) == 1 and got.node_sections[0].step_cents == pytest.approx(150, rel=0.03)
+    assert got.node_ratio_max_min == 1.0
+
+
+def test_real_check_node_sections_cut_where_the_step_changes():
+    got = real.check(*_chain([(30, 120.0), (30, 120.0), (30, 200.0), (30, 200.0)]))
+
+    assert [s.step_cents for s in got.node_sections] == pytest.approx([120, 200], rel=0.03)
+    assert got.node_ratio_max_min > real.MAX_NODE_RATIO and not got.passes
+
+
 def test_bars_on_the_result():
     ok = real.RealStep(150.0, (150.0, 160.0), 160 / 150, 1.5)
     assert ok.passes
@@ -69,6 +83,18 @@ def test_bars_on_the_result():
     assert not real.RealStep(150.0, (150.0, 150.0), 1.0, 2.5).passes  # moves too many steps
     assert not real.RealStep(150.0, (150.0, 150.0), 1.0, 0.8).passes  # moves under a step
     assert not real.RealStep(None, (None, None), 1.0, None).passes  # no step at all
+    assert not real.RealStep(150.0, (150.0, 150.0), 1.0, 1.5, (), 1.2).passes  # the node's sections disagree
+
+
+def test_report_prints_each_node_section(capsys):
+    sections = (StepSection(start_s=0.0, end_s=40.0, step_cents=150.0, confidence=0.5),
+                StepSection(start_s=40.0, end_s=41.0, step_cents=None, confidence=0.0))
+    real._report(real.RealStep(150.0, (150.0, 150.0), 1.0, 1.5, sections, 1.0))
+
+    out = capsys.readouterr().out
+    assert "node section 0.00-40.00 s: 150.0 c, confidence 0.500" in out
+    assert "node section 40.00-41.00 s: no step" in out
+    assert "node sections max/min 1.000 (at most 1.15): PASS" in out
 
 
 def test_real_main_bad_input_exits_2(tmp_path, capsys):

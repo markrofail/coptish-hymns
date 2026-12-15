@@ -1,6 +1,6 @@
 """The step size on a real recording: the pitch node and note onsets run on the given syllable times (once,
-through the pulse unit's chain), then the step is fitted on the whole hymn and on each half, and checked
-against the sanity bars below. No ground truth is needed."""
+through the pulse unit's chain), then the step is fitted on the whole hymn and on each half, the node is run
+on the pulse unit's sections, and all is checked against the sanity bars below. No ground truth is needed."""
 
 import argparse
 import sys
@@ -9,18 +9,21 @@ from pathlib import Path
 
 import numpy as np
 
-from hymnstring.contracts import HymnText, PreparedText, SyllableTimes
+from hymnstring.contracts import HymnText, PreparedText, StepInput, SyllableTimes
+from hymnstring.contracts.audio import StepSection
 from hymnstring.harness import ContractError
 from hymnstring.nodes.pulse_unit.real import Chain, _verse_spans, run_chain
-from hymnstring.nodes.step_size import config
+from hymnstring.nodes.step_size import config, run
 from hymnstring.nodes.step_size.held import held_pitches, intervals, section_cents
 from hymnstring.nodes.step_size.step import estimate
 from hymnstring.text import TextError, prepare
 
 # The bars, in one place. A recording passes when the step of verses 0-1 and of verses 2-3 agree to within
 # MAX_HALVES_RATIO (larger over smaller; a half with too few moves to give a step is "too few" and not
-# counted) and the whole hymn's median held move is between MEDIAN_MOVE_MIN and MEDIAN_MOVE_MAX steps.
+# counted), the whole hymn's median held move is between MEDIAN_MOVE_MIN and MEDIAN_MOVE_MAX steps, and the
+# steps of the node's own sections agree to within MAX_NODE_RATIO (a section with no step is not counted).
 MAX_HALVES_RATIO = 1.15
+MAX_NODE_RATIO = 1.15
 MEDIAN_MOVE_MIN = 1.0
 MEDIAN_MOVE_MAX = 2.0
 HALVES = ((0, 1), (2, 3))  # the verse indices of each half
@@ -34,12 +37,15 @@ class RealStep:
     half_steps: tuple[float | None, float | None]
     ratio_max_min: float  # 1.0 when fewer than two halves are judged
     median_move_steps: float | None  # median of the held moves of MOVE_MIN_CENTS or more, in steps
+    node_sections: tuple[StepSection, ...] = ()  # the node's own sections on the pulse unit's
+    node_ratio_max_min: float = 1.0  # among their steps, larger over smaller; 1.0 with fewer than two
 
     @property
     def passes(self) -> bool:
         return (self.ratio_max_min <= MAX_HALVES_RATIO
                 and self.median_move_steps is not None
-                and MEDIAN_MOVE_MIN <= self.median_move_steps <= MEDIAN_MOVE_MAX)
+                and MEDIAN_MOVE_MIN <= self.median_move_steps <= MEDIAN_MOVE_MAX
+                and self.node_ratio_max_min <= MAX_NODE_RATIO)
 
 
 def _span(spans: dict[int, tuple[float, float]], verses: tuple[int, ...]) -> tuple[float, float] | None:
@@ -70,8 +76,11 @@ def check(text: PreparedText, chain: Chain, syllable_times: SyllableTimes) -> Re
     if whole is not None:
         d = intervals(starts, cents, first, last)
         median = float(np.median(d[d >= config.MOVE_MIN_CENTS]) / whole.step_cents)
+    node = run(StepInput(pitch_track=chain.pitch_track, note_starts=chain.note_starts, pulse_unit=chain.pulse))
+    found = [s.step_cents for s in node.sections if s.step_cents is not None]
     return RealStep(whole_step=None if whole is None else whole.step_cents, half_steps=(halves[0], halves[1]),
-                    ratio_max_min=ratio, median_move_steps=median)
+                    ratio_max_min=ratio, median_move_steps=median, node_sections=node.sections,
+                    node_ratio_max_min=max(found) / min(found) if len(found) >= 2 else 1.0)
 
 
 def _flag(ok: bool) -> str:
@@ -90,6 +99,11 @@ def _report(result: RealStep) -> None:
     in_range = median is not None and MEDIAN_MOVE_MIN <= median <= MEDIAN_MOVE_MAX
     shown = "none" if median is None else f"{median:.2f}"
     print(f"median held move {shown} steps (in [{MEDIAN_MOVE_MIN:g}, {MEDIAN_MOVE_MAX:g}]): {_flag(in_range)}")
+    for s in result.node_sections:
+        step = "no step" if s.step_cents is None else f"{s.step_cents:.1f} c, confidence {s.confidence:.3f}"
+        print(f"node section {s.start_s:.2f}-{s.end_s:.2f} s: {step}")
+    print(f"node sections max/min {result.node_ratio_max_min:.3f} (at most {MAX_NODE_RATIO:g}): "
+          f"{_flag(result.node_ratio_max_min <= MAX_NODE_RATIO)}")
     print(f"overall: {_flag(result.passes)}")
 
 

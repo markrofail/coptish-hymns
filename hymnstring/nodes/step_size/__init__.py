@@ -1,7 +1,9 @@
 """Step size: how big one level is, per section.
 
-One step per pulse section, from the intervals between adjacent held notes inside it. A guess comes from
-the spacing of clusters in the section's held pitches, and the comb is fitted only near it. `confidence` is
+Each pulse section is cut again where the step changes (at most `config.MAX_STEP_CUTS` times, where fitting
+the intervals apart gains at least `config.STEP_CUT_GAIN` per interval, see `cuts`), so its step sections tile
+it. Each step section gets one step, from the intervals between adjacent held notes inside it. A guess comes
+from the spacing of clusters in the section's held pitches, and the comb is fitted only near it. `confidence` is
 the share of moves that land on whole numbers of the fitted step, mapped from [0.5, 0.9] to [0, 1]. A
 section gets `step_cents` None and confidence 0 when it has too few held notes or too few moves, when its
 best step is at the grid's edge, or when its median move is more than `MAX_MOVE_STEPS` steps (the
@@ -30,13 +32,39 @@ Known limits.
 - `real.py` leaves a half with too few held notes or moves ("too few") out of its ratio.
 """
 
+import numpy as np
+
 from hymnstring.contracts import StepInput, StepSize
 from hymnstring.contracts.audio import StepSection
 from hymnstring.harness import ContractError, Node
+from hymnstring.nodes.cuts import inner_cuts, prefix
+from hymnstring.nodes.step_size import config
 from hymnstring.nodes.step_size.held import held_pitches, intervals, section_cents
-from hymnstring.nodes.step_size.step import estimate
+from hymnstring.nodes.step_size.step import estimate, table
 
 SLACK_S = 0.5  # how far short of the last pulse section the pitch track may end
+
+
+def _spans(starts: np.ndarray, cents: np.ndarray, start_s: float, end_s: float) -> list[tuple[float, float]]:
+    """[start_s, end_s) cut where the step changes, as spans in time order that tile it.
+
+    Intervals are cut by `cuts.inner_cuts` on the step table. A cut at interval k starts a new span at held
+    note k + 1, so the span before it holds exactly the intervals [.., k) that the cut measured, and interval k,
+    which crosses the boundary, is in neither span. (Note k would do as well: over 1200 synthetic step changes
+    either lands within 5 notes of the true change as often.)"""
+    keep = (starts >= start_s) & (starts < end_s) & ~np.isnan(cents)
+    held_starts = starts[keep]
+    d = np.abs(np.diff(cents[keep]))
+    if config.MAX_STEP_CUTS < 1 or len(d) < 2 * config.MIN_CUT_INTERVALS:
+        return [(start_s, end_s)]
+    cuts = inner_cuts(prefix(table(d)), 0, len(d), config.MIN_CUT_INTERVALS, config.STEP_CUT_GAIN,
+                      config.MAX_STEP_CUTS)
+    bounds = [start_s]
+    for k in cuts:
+        if bounds[-1] < held_starts[k + 1] < end_s:
+            bounds.append(float(held_starts[k + 1]))
+    bounds.append(end_s)
+    return list(zip(bounds[:-1], bounds[1:]))
 
 
 def run(given: StepInput) -> StepSize:
@@ -48,12 +76,12 @@ def run(given: StepInput) -> StepSize:
     starts, cents = held_pitches(given.pitch_track, given.note_starts)
     sections = []
     for section in given.pulse_unit.sections:
-        got = estimate(intervals(starts, cents, section.start_s, section.end_s),
-                       section_cents(starts, cents, section.start_s, section.end_s))
-        sections.append(StepSection(
-            start_s=section.start_s, end_s=section.end_s,
-            step_cents=None if got is None else got.step_cents,
-            confidence=0.0 if got is None else got.confidence))
+        for a, b in _spans(starts, cents, section.start_s, section.end_s):
+            got = estimate(intervals(starts, cents, a, b), section_cents(starts, cents, a, b))
+            sections.append(StepSection(
+                start_s=a, end_s=b,
+                step_cents=None if got is None else got.step_cents,
+                confidence=0.0 if got is None else got.confidence))
     return StepSize(sections=tuple(sections))
 
 

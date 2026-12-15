@@ -61,3 +61,9 @@ HIT_TOL = 0.25
 # levels (40 to 60 c), which dev lacks: 0.15 gives A 0.912 and B 0.722, 0.25 and 0.3 A 0.922 and B 0.734, no race
 # A 0.922 and B 0.732
 HALF_MARGIN = 0.2
+# Each pulse section is cut again where the step changes: the pulse merges adjacent verses of like pace, and a
+# merged pair may hide a step change. A cut is kept where fitting the intervals on each side apart gains at least
+# STEP_CUT_GAIN in log-likelihood per interval of the piece it cuts, over the whole step grid.
+MAX_STEP_CUTS = 1  # cuts per pulse section; 0 gives one step per pulse section
+STEP_CUT_GAIN = 0.1  # log-likelihood gain per interval that a cut needs
+MIN_CUT_INTERVALS = 30  # the fewest intervals on either side of a cut
