@@ -3,14 +3,23 @@
 import time
 
 import numpy as np
+import pytest
 
 from hymnstring.contracts import NoteStarts, PitchTrack
 from hymnstring.nodes.step_size import config
-from hymnstring.nodes.step_size.held import held_pitches, intervals
-from hymnstring.nodes.step_size.step import estimate, steps, table
+from hymnstring.nodes.step_size.held import held_pitches, intervals, section_cents
+from hymnstring.nodes.step_size.step import (
+    StepFit,
+    cluster_spacing,
+    estimate,
+    hit_share,
+    steps,
+    table,
+)
 
 HOP = 0.01
 BASE = 6000.0  # cents above 10 Hz
+NOCENTS = np.array([])  # no held pitches, so no cluster guess: the fit runs on the whole grid
 
 
 def hz(c):
@@ -58,7 +67,7 @@ def test_steps_of_150():
     levels[30] = levels[29]
     track, notes, _ = build(levels)
     s, c = held_pitches(track, notes)
-    fit = estimate(intervals(s, c, 0, 1e9))
+    fit = estimate(intervals(s, c, 0, 1e9), section_cents(s, c, 0, 1e9))
     assert abs(fit.step_cents - 150) / 150 < 0.02
     assert fit.confidence >= 0.9
 
@@ -70,7 +79,7 @@ def test_vibrato_notes_are_held_at_their_centre():
     s, c = held_pitches(track, notes)
     assert not np.isnan(c).any()
     assert np.abs(c - np.array(levels)).max() < 5
-    fit = estimate(intervals(s, c, 0, 1e9))
+    fit = estimate(intervals(s, c, 0, 1e9), section_cents(s, c, 0, 1e9))
     assert abs(fit.step_cents - 150) / 150 < 0.03
 
 
@@ -116,21 +125,21 @@ def test_no_moves_gives_none():
     s, c = held_pitches(track, notes)
     d = intervals(s, c, 0, 1e9)
     assert len(d) == 19 and d.max() < 1
-    assert estimate(d) is None
+    assert estimate(d, NOCENTS) is None
 
 
 def test_a_single_held_note_gives_none():
     track, notes, _ = build([BASE])
     s, c = held_pitches(track, notes)
-    assert estimate(intervals(s, c, 0, 1e9)) is None
+    assert estimate(intervals(s, c, 0, 1e9), section_cents(s, c, 0, 1e9)) is None
 
 
 def test_too_few_intervals_give_none():
-    assert estimate(np.array([150.0, 300.0, 150.0, 150.0, 300.0])) is None
+    assert estimate(np.array([150.0, 300.0, 150.0, 150.0, 300.0]), NOCENTS) is None
 
 
 def test_many_intervals_but_few_moves_give_none():
-    assert estimate(np.array([0.0] * 20 + [150.0] * 5)) is None
+    assert estimate(np.array([0.0] * 20 + [150.0] * 5), NOCENTS) is None
 
 
 def test_breath_cuts_a_note():
@@ -173,7 +182,7 @@ def test_a_single_nine_step_leap_does_not_move_the_step():
     step (S4). Without the floor it pulls a 150-cent step to about 186."""
     rng = np.random.default_rng(3)
     d = np.concatenate([150 + rng.normal(0, 3, 40), np.zeros(10), [9 * 150.0]])
-    fit = estimate(d)
+    fit = estimate(d, NOCENTS)
     assert abs(fit.step_cents - 150) / 150 <= 0.02
 
 
@@ -182,11 +191,15 @@ def test_a_fit_far_below_the_typical_move_gives_none(monkeypatch):
     real doxology. The likelihood prefers a common divisor near 50, under a third of the median move: None."""
     rng = np.random.default_rng(0)
     d = np.concatenate([rng.uniform(150, 250, 30), 50 + rng.normal(0, 3, 8), np.zeros(8)])
+    # the narrow spread of the old tuning (SIG_CENTS 15, RESUNG_SHARE 0.3) is what makes the divisor win here;
+    # at the new start values (30, 0.5) the likelihood prefers a coarse step and the guard is not reached
+    monkeypatch.setattr(config, "SIG_CENTS", 15.0)
+    monkeypatch.setattr(config, "RESUNG_SHARE", 0.3)
     monkeypatch.setattr(config, "MAX_MOVE_STEPS", float("inf"))
-    unguarded = estimate(d)
+    unguarded = estimate(d, NOCENTS)
     assert 40 < unguarded.step_cents < 60 and np.median(d[d >= config.MOVE_MIN_CENTS]) > 3 * unguarded.step_cents
-    monkeypatch.undo()
-    assert estimate(d) is None
+    monkeypatch.setattr(config, "MAX_MOVE_STEPS", 3.0)
+    assert estimate(d, NOCENTS) is None
 
 
 def test_a_best_step_at_the_grid_edge_gives_none():
@@ -194,7 +207,7 @@ def test_a_best_step_at_the_grid_edge_gives_none():
     rng = np.random.default_rng(0)
     d = np.concatenate([30 + rng.normal(0, 1, 20), np.zeros(5)])
     assert int(np.argmax(table(d).sum(axis=0))) == 0
-    assert estimate(d) is None
+    assert estimate(d, NOCENTS) is None
 
 
 def test_table_shape_and_finite():
@@ -212,5 +225,67 @@ def test_speed():
     assert len(track.vibrato) == 666
     t0 = time.perf_counter()
     s, c = held_pitches(track, notes)
-    assert estimate(intervals(s, c, 0, 1e9)) is not None
+    assert estimate(intervals(s, c, 0, 1e9), section_cents(s, c, 0, 1e9)) is not None
     assert time.perf_counter() - t0 < 5
+
+
+def levels_with_scatter(levels, per_level, sd, seed):
+    rng = np.random.default_rng(seed)
+    return np.concatenate([lv + rng.normal(0, sd, per_level) for lv in levels])
+
+
+def test_cluster_spacing_finds_levels():
+    held = levels_with_scatter([0, 150, 300, 450], 15, 20, 0)
+    assert abs(cluster_spacing(held) - 150) <= 10
+
+
+def test_cluster_spacing_none_for_one_level():
+    assert cluster_spacing(levels_with_scatter([0], 30, 15, 0)) is None
+
+
+def test_cluster_spacing_none_with_too_few_notes():
+    assert cluster_spacing(np.array([0.0, 150.0, 300.0])) is None
+
+
+def test_estimate_falls_back_without_clusters():
+    """With no guess (no held pitches given) the fit is the full-grid argmax of the same likelihood."""
+    rng = np.random.default_rng(1)
+    d = np.concatenate([150 + rng.normal(0, 8, 30), np.zeros(6)])
+    got = estimate(d, NOCENTS)
+    assert got.step_cents == steps()[int(np.argmax(table(d).sum(axis=0)))]
+    one_level = levels_with_scatter([0], 30, 15, 0)
+    assert estimate(d, one_level).step_cents == got.step_cents
+
+
+def test_a_guess_confines_the_fit_to_its_window():
+    """Moves of 150 fit best at 150, but a guess of 300 allows only steps in [300/1.15, 300*1.15]."""
+    rng = np.random.default_rng(2)
+    d = np.concatenate([150 + rng.normal(0, 5, 30), 300 + rng.normal(0, 5, 20)])
+    held = levels_with_scatter([0, 300, 600], 10, 8, 0)
+    got = estimate(d, held)
+    assert 300 / config.CLUSTER_WINDOW <= got.step_cents <= 300 * config.CLUSTER_WINDOW
+
+
+def test_close_levels_not_doubled():
+    """True step 50 c, 6 levels, scatter 8 c, on the true intervals: None, or near 50; never about 100."""
+    rng = np.random.default_rng(4)
+    levels = rng.integers(0, 6, 60)
+    held = 50.0 * levels + rng.normal(0, 8, 60)
+    got = estimate(np.abs(np.diff(held)), held)
+    assert got is None or not 90 <= got.step_cents <= 110
+
+
+def test_hit_share():
+    assert hit_share(np.array([100.0, 200.0, 300.0, 100.0]), 100.0) == 1.0
+    uniform = np.random.default_rng(0).uniform(25, 600, 400)
+    assert 0.35 <= hit_share(uniform, 100.0) <= 0.65
+    assert hit_share(np.zeros(5), 100.0) == 0.0
+
+
+@pytest.mark.parametrize("hit, confidence", [(0.9, 1.0), (0.5, 0.0), (0.7, 0.5), (0.3, 0.0), (1.0, 1.0)])
+def test_confidence_from_hits(monkeypatch, hit, confidence):
+    from hymnstring.nodes.step_size import step as step_module
+
+    monkeypatch.setattr(step_module, "hit_share", lambda d, s: hit)
+    d = np.array([150.0] * 20)
+    assert estimate(d, NOCENTS).confidence == pytest.approx(confidence)

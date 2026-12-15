@@ -1,8 +1,9 @@
 """Step size: how big one level is, per section.
 
-One step per pulse section, from the intervals between adjacent held notes inside it. `confidence` is
-the best step's share of the likelihood among the curve's local maxima. A section gets `step_cents` None
-and confidence 0 when it has too few held notes or too few moves, when its best step is at the grid's
+One step per pulse section, from the intervals between adjacent held notes inside it. A guess comes from
+the spacing of clusters in the section's held pitches, and the comb is fitted only near it. `confidence` is
+the share of moves that land on whole numbers of the fitted step, mapped from [0.5, 0.9] to [0, 1]. A
+section gets `step_cents` None and confidence 0 when it has too few held notes or too few moves, when its best step is at the grid's
 edge, or when its median move is more than `MAX_MOVE_STEPS` steps (the plausibility guard). The pulse
 unit's own confidence is not used: only its section spans.
 
@@ -13,8 +14,8 @@ Known limits.
 - The plausibility guard turns such a step, under a third of the median move, into None. It doesn't
   catch a step at half the true one (100 or 86 against about 200), and a hymn whose typical move really
   is more than 3 steps gets None.
-- Confidence is not calibrated: on the dev chain, 5 of the 9 wrong sections scored 0.99 or more, as did
-  89% of the 424 right ones. Downstream nodes must not gate on it.
+- Confidence is a hit share, not a calibrated probability. (The old likelihood-share confidence did not
+  separate right from wrong: 5 of 9 wrong dev sections scored 0.99 or more.) Task 4 measures the new one.
 - The synthetic test is blind to all this, because the synthesiser's moves are exact whole multiples of
   the step.
 - It depends on the pulse node's sections: a merged section mixes two steps, and a stray one splits a
@@ -24,7 +25,7 @@ Known limits.
 from hymnstring.contracts import StepInput, StepSize
 from hymnstring.contracts.audio import StepSection
 from hymnstring.harness import ContractError, Node
-from hymnstring.nodes.step_size.held import held_pitches, intervals
+from hymnstring.nodes.step_size.held import held_pitches, intervals, section_cents
 from hymnstring.nodes.step_size.step import estimate
 
 SLACK_S = 0.5  # how far short of the last pulse section the pitch track may end
@@ -39,7 +40,8 @@ def run(given: StepInput) -> StepSize:
     starts, cents = held_pitches(given.pitch_track, given.note_starts)
     sections = []
     for section in given.pulse_unit.sections:
-        got = estimate(intervals(starts, cents, section.start_s, section.end_s))
+        got = estimate(intervals(starts, cents, section.start_s, section.end_s),
+                       section_cents(starts, cents, section.start_s, section.end_s))
         sections.append(StepSection(
             start_s=section.start_s, end_s=section.end_s,
             step_cents=None if got is None else got.step_cents,

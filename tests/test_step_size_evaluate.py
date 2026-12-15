@@ -3,7 +3,7 @@ import math
 import pytest
 
 from hymnstring.contracts import StepSize
-from hymnstring.nodes.step_size.evaluate import hear, main, score, test_settings as make_settings
+from hymnstring.nodes.step_size.evaluate import hear, main, score, summary, test_settings as make_settings
 
 
 def steps(*sections):
@@ -78,3 +78,23 @@ def test_cli_true_inputs_and_true_pulse_are_mutually_exclusive(capsys):
 
     assert stopped.value.code == 2
     assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_summary_counts_none_and_factor_two():
+    got = summary([1.0, 1.15, 2.0, 0.5, math.nan, 1.05, 2.1, math.nan])
+
+    assert (got.w10, got.w20) == pytest.approx((2 / 8, 3 / 8))
+    assert got.none == pytest.approx(2 / 8)
+    assert got.factor_two == pytest.approx(3 / 8)  # 2.0, 0.5 and 2.1 (within 10% of twice or half)
+
+
+def test_summary_of_nothing_is_zero():
+    assert summary([]) == summary([]) and summary([]).w10 == 0.0
+
+
+def test_cli_realism_flag(capsys):
+    main(["--first-seed", "0", "--count", "1", "--true-inputs", "--realism"])
+
+    out = capsys.readouterr().out
+    assert "w10 " in out and "w20 " in out and "none " in out and "factor2 " in out
+    assert "sections found: " in out

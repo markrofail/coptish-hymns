@@ -59,10 +59,15 @@ def held_pitches(track: PitchTrack, notes: NoteStarts) -> tuple[np.ndarray, np.n
     return starts, out
 
 
+def section_cents(starts: np.ndarray, cents: np.ndarray, start_s: float, end_s: float) -> np.ndarray:
+    """The held pitches of the notes starting in [start_s, end_s), in time order."""
+    keep = (starts >= start_s) & (starts < end_s) & ~np.isnan(cents)
+    return cents[keep]
+
+
 def intervals(starts: np.ndarray, cents: np.ndarray, start_s: float, end_s: float) -> np.ndarray:
     """Absolute differences between consecutive held notes starting in [start_s, end_s)."""
-    keep = (starts >= start_s) & (starts < end_s) & ~np.isnan(cents)
-    return np.abs(np.diff(cents[keep]))
+    return np.abs(np.diff(section_cents(starts, cents, start_s, end_s)))
 
 
 def _vibrato_rate(spans: list[tuple[float, float, float]], m_lo: int, m_hi: int, voiced: int, hop: float) -> float | None:

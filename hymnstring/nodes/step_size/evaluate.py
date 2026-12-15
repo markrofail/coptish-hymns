@@ -7,6 +7,7 @@ import argparse
 import math
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from hymnstring.contracts import HymnString, OnsetsInput, PulseInput, StepInput, StepSize, SynthSettings, Voice
@@ -16,7 +17,7 @@ from hymnstring.nodes.pulse_unit import run as pulse_run
 from hymnstring.nodes.pulse_unit.evaluate import _weighted_median, synthetic_text
 from hymnstring.nodes.pulse_unit.evaluate import test_hymn as pulse_test_hymn
 from hymnstring.nodes.step_size import run
-from hymnstring.synth import synthesise, true_values, write_wav
+from hymnstring.synth import realistic, synthesise, true_values, write_wav
 
 DRIFTS = (0.0, 15.0, -15.0, 30.0, -30.0)  # cents a minute
 TOLERANCE = 0.10
@@ -43,16 +44,21 @@ def score(truth: StepSize, got: StepSize) -> list[float]:
     return ratios
 
 
-def hear(seed: int, folder: Path, true_inputs: bool = False, true_pulse: bool = False) -> list[float]:
+def hear(seed: int, folder: Path, true_inputs: bool = False, true_pulse: bool = False,
+         realism: bool = False) -> list[float]:
     """Sing the seed's test hymn, run the chain and score the step by true section. With `true_inputs`,
     no audio or model: the true pitch track, note starts and pulse unit go to the node. With
-    `true_pulse`, the whole chain runs but the node gets the true pulse unit."""
-    return _hear(seed, folder, true_inputs, true_pulse)[0]
+    `true_pulse`, the whole chain runs but the node gets the true pulse unit. With `realism`, the settings
+(drift kept) pass through `realistic`, so the hymn is sung with scatter, uneven levels and tempo drift."""
+    return _hear(seed, folder, true_inputs, true_pulse, realism)[0]
 
 
-def _hear(seed: int, folder: Path, true_inputs: bool, true_pulse: bool) -> tuple[list[float], StepSize, StepSize]:
+def _hear(seed: int, folder: Path, true_inputs: bool, true_pulse: bool,
+          realism: bool = False) -> tuple[list[float], StepSize, StepSize]:
     """The ratios, the true step size and the node's."""
     string, settings = test_settings(seed)
+    if realism:
+        settings = realistic(settings, seed)
     if true_inputs:
         truth = true_values(string, settings)
         track, notes, pulse = truth.pitch_track, truth.note_starts, truth.pulse_unit
@@ -76,6 +82,29 @@ def _hear(seed: int, folder: Path, true_inputs: bool, true_pulse: bool) -> tuple
     return score(truth.step_size, got), truth.step_size, got
 
 
+@dataclass(frozen=True)
+class Summary:
+    """Shares of true sections whose found step is within 10% (w10) or 20% (w20) of the true one, that got no
+    step (none), or are a factor of two off: within 10% of twice or half of it (factor_two)."""
+
+    w10: float
+    w20: float
+    none: float
+    factor_two: float
+
+
+def summary(ratios: list[float]) -> Summary:
+    n = len(ratios)
+    if n == 0:
+        return Summary(0.0, 0.0, 0.0, 0.0)
+    return Summary(
+        w10=sum(abs(r - 1) <= 0.10 for r in ratios) / n,
+        w20=sum(abs(r - 1) <= 0.20 for r in ratios) / n,
+        none=sum(math.isnan(r) for r in ratios) / n,
+        factor_two=sum(abs(r / 2 - 1) <= 0.10 or abs(2 * r - 1) <= 0.10 for r in ratios) / n,
+    )
+
+
 def _hit(ratio: float) -> bool:
     return abs(ratio - 1) <= TOLERANCE
 
@@ -95,7 +124,7 @@ def _main(args: argparse.Namespace) -> int:
     found = true = 0
     with tempfile.TemporaryDirectory() as folder:
         for seed in seeds:
-            ratios[seed], truth, got = _hear(seed, Path(folder), args.true_inputs, args.true_pulse)
+            ratios[seed], truth, got = _hear(seed, Path(folder), args.true_inputs, args.true_pulse, args.realism)
             for ratio, section in zip(ratios[seed], truth.sections):
                 total_s += section.end_s - section.start_s
                 good_s += (section.end_s - section.start_s) * _hit(ratio)
@@ -103,6 +132,8 @@ def _main(args: argparse.Namespace) -> int:
     every = [r for rs in ratios.values() for r in rs]
     print(f"seeds {seeds.start} to {seeds.stop - 1} ({len(ratios)} hymns, {len(every)} sections)")
     print(f"overall: within 10% in {_share(every)}")
+    stats = summary(every)
+    print(f"summary: w10 {stats.w10:.3f} w20 {stats.w20:.3f} none {stats.none:.3f} factor2 {stats.factor_two:.3f}")
     groups = {
         "noise": lambda s: "none" if test_settings(s)[1].noise_snr_db is None else f"{test_settings(s)[1].noise_snr_db:g} dB",
         "echo": lambda s: "on" if test_settings(s)[1].echo_rt60_s else "off",
@@ -132,6 +163,8 @@ def main(argv: list[str] | None = None) -> int:
     truth = parser.add_mutually_exclusive_group()
     truth.add_argument("--true-inputs", action="store_true", help="use the true pitch track, notes and pulse unit, no audio")
     truth.add_argument("--true-pulse", action="store_true", help="run the chain but give the node the true pulse unit")
+    parser.add_argument("--realism", action="store_true", help="sing with pitch scatter, uneven levels, "
+                        "log-normal timing and tempo drift (the drift of the test hymn is kept)")
     return _main(parser.parse_args(argv))
 
 

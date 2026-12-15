@@ -1,4 +1,4 @@
-"""The step in cents from interval sizes: a maximum-likelihood fit over a log grid of steps."""
+"""The step in cents: a guess from how the held pitches cluster, then a maximum-likelihood comb fit near it."""
 
 from dataclasses import dataclass
 
@@ -43,35 +43,75 @@ class StepFit:
     confidence: float
 
 
-def fit(loglik: np.ndarray) -> StepFit:
-    """Argmax of one summed log-likelihood per step.
+def cluster_spacing(held_cents: np.ndarray) -> float | None:
+    """A guess at the step: the median gap between adjacent peaks of the density of held pitches.
 
-    `confidence` is the best step's share of the likelihood among every local maximum of the curve,
-    the best included, so a rival at a multiple, a fraction or anywhere else lowers it."""
-    ll = np.asarray(loglik, dtype=np.float64)
-    if ll.shape != (config.GRID,):
-        raise ValueError(f"loglik must have shape ({config.GRID},)")
-    best = int(np.argmax(ll))
-    left = np.concatenate([[-np.inf], ll[:-1]])
-    right = np.concatenate([ll[1:], [-np.inf]])
-    peaks = ll[(ll > left) & (ll >= right)]
-    total = float(np.exp(peaks - ll[best]).sum())
-    return StepFit(float(steps()[best]), float(ll[best]), 1.0 / total)
+    The density is Gaussian, bandwidth CLUSTER_BW_CENTS, on a 1-cent grid. Peaks under CLUSTER_MIN_DENSITY of
+    the highest are dropped, and two peaks with a shallow valley between them (above CLUSTER_MERGE of the lower
+    one) become one, the higher. None with fewer than MIN_INTERVALS held notes or fewer than two peaks."""
+    x = np.asarray(held_cents, dtype=np.float64)
+    x = x[~np.isnan(x)]
+    if len(x) < config.MIN_INTERVALS:
+        return None
+    bw = config.CLUSTER_BW_CENTS
+    lo = np.floor(x.min()) - 4 * bw
+    hist = np.bincount(np.round(x - lo).astype(int), minlength=int(np.ceil(x.max() - lo + 4 * bw)) + 1)
+    half = int(np.ceil(4 * bw))
+    kernel = np.exp(-0.5 * (np.arange(-half, half + 1) / bw) ** 2)
+    dens = np.convolve(hist, kernel, mode="same").astype(np.float64)
+    dens /= dens.max()
+    inner = np.arange(1, len(dens) - 1)
+    peaks = inner[(dens[inner] > dens[inner - 1]) & (dens[inner] >= dens[inner + 1])
+                  & (dens[inner] >= config.CLUSTER_MIN_DENSITY)]
+    kept: list[int] = []
+    for i in peaks:
+        if kept:
+            j = kept[-1]
+            if dens[j : i + 1].min() > config.CLUSTER_MERGE * min(dens[i], dens[j]):
+                if dens[i] > dens[j]:
+                    kept[-1] = int(i)
+                continue
+        kept.append(int(i))
+    if len(kept) < 2:
+        return None
+    return float(np.median(np.diff(kept)))
 
 
-def estimate(d: np.ndarray) -> StepFit | None:
+def hit_share(d: np.ndarray, step_cents: float) -> float:
+    """Among moves of MOVE_MIN_CENTS or more, the share within HIT_TOL steps of a whole number (at least 1)
+    of steps. 0 with no moves."""
+    d = np.asarray(d, dtype=np.float64)
+    moves = d[d >= config.MOVE_MIN_CENTS]
+    if len(moves) == 0:
+        return 0.0
+    k = np.maximum(1.0, np.round(moves / step_cents))
+    return float(np.mean(np.abs(moves - k * step_cents) <= config.HIT_TOL * step_cents))
+
+
+def estimate(d: np.ndarray, held_cents: np.ndarray) -> StepFit | None:
     """The step that best explains these intervals, or None: with too few intervals or too few moves among them;
     when the best step is at the grid's edge, which is not a peak (S7); or when the median move is more than
     MAX_MOVE_STEPS steps, an implausibly small step, such as a common divisor of moves that aren't whole
-    multiples of one step (S6)."""
+    multiples of one step (S6).
+
+    The comb is fitted only on grid steps within CLUSTER_WINDOW of the guess from the held pitches'
+    clusters, or on the whole grid when there is no guess. `confidence` is the share of moves that are hits
+    on the fitted step, mapped from [0.5, 0.9] to [0, 1]: uniform moves hit about half the time by chance."""
     d = np.asarray(d, dtype=np.float64)
     moves = d[d >= config.MOVE_MIN_CENTS]
     if len(d) < config.MIN_INTERVALS or len(moves) < config.MIN_INTERVALS:
         return None
     loglik = table(d).sum(axis=0)
-    if int(np.argmax(loglik)) in (0, config.GRID - 1):
+    guess = cluster_spacing(held_cents)
+    if guess is not None:
+        grid = steps()
+        loglik = np.where((grid >= guess / config.CLUSTER_WINDOW) & (grid <= guess * config.CLUSTER_WINDOW),
+                          loglik, -np.inf)
+    best = int(np.argmax(loglik))
+    if not np.isfinite(loglik[best]) or best in (0, config.GRID - 1):
         return None
-    got = fit(loglik)
-    if np.median(moves) > config.MAX_MOVE_STEPS * got.step_cents:
+    step = float(steps()[best])
+    if np.median(moves) > config.MAX_MOVE_STEPS * step:
         return None
-    return got
+    confidence = float(np.clip((hit_share(d, step) - 0.5) / 0.4, 0.0, 1.0))
+    return StepFit(step, float(loglik[best]), confidence)
