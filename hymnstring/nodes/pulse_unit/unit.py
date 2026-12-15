@@ -40,9 +40,10 @@ def units() -> np.ndarray:
     return np.geomspace(config.UNIT_MIN_S, config.UNIT_MAX_S, config.GRID)
 
 
-def table(d: np.ndarray, sig: float = config.SIG) -> np.ndarray:
+def table(d: np.ndarray, sig: float | None = None) -> np.ndarray:
     """Log-likelihood of each duration under each candidate unit, shape [len(d), GRID], with spread
-    `sig` in natural-log units."""
+    `sig` in natural-log units (config.SIG, read at call time, when None)."""
+    sig = config.SIG if sig is None else sig
     d = np.asarray(d, dtype=np.float64)
     prior = np.array(config.PRIOR, dtype=np.float64)
     prior /= prior.sum()
@@ -125,7 +126,7 @@ def confidence(d: np.ndarray, unit_fit: UnitFit) -> float:
     rule = config.CONFIDENCE_RULE
     if rule not in ("split", "fit", "min"):
         raise ValueError(f"unknown CONFIDENCE_RULE {rule!r}")
-    split = split_half(d)
+    split = split_half(d) if rule in ("split", "min") else 0.0
     if rule == "split":
         return split
     q = fit_quality(d, unit_fit.half_note_s)

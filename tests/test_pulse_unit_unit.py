@@ -115,3 +115,11 @@ def test_confidence_rules(monkeypatch):
     monkeypatch.setattr(config, "CONFIDENCE_RULE", "min")
     assert confidence(good, f) == pytest.approx(min(split, want))
     assert confidence(good[:3], f) == 0.0
+
+
+def test_table_reads_sig_at_call_time(monkeypatch):
+    d = _exact()[:20]
+    before = table(d)
+    monkeypatch.setattr(config, "SIG", config.SIG * 2)
+    assert not np.array_equal(table(d), before)
+    assert np.array_equal(table(d, sig=config.SIG / 2), before)
