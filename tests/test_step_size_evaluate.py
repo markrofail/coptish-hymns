@@ -98,3 +98,27 @@ def test_cli_realism_flag(capsys):
     out = capsys.readouterr().out
     assert "w10 " in out and "w20 " in out and "none " in out and "factor2 " in out
     assert "sections found: " in out
+
+
+def test_realism_bars_pass_and_fail():
+    from hymnstring.nodes.step_size.evaluate import Summary, realism_bars
+
+    assert all(ok for _, ok in realism_bars(Summary(0.743, 0.893, 0.0, 0.017)))
+    for stats in [Summary(0.64, 0.9, 0.0, 0.0), Summary(0.7, 0.84, 0.0, 0.0),
+                  Summary(0.7, 0.9, 0.03, 0.0), Summary(0.7, 0.9, 0.0, 0.03)]:
+        assert [ok for _, ok in realism_bars(stats)].count(False) == 1
+
+
+def test_cli_realism_verdict_from_realism_bars(capsys, monkeypatch):
+    from hymnstring.nodes.step_size import evaluate
+
+    monkeypatch.setattr(evaluate, "summary", lambda ratios: evaluate.Summary(0.5, 0.9, 0.0, 0.0))
+    args = ["--first-seed", "0", "--count", "1", "--true-inputs", "--realism"]
+    code = main(args)
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "realism bar within 10% 0.500 >= 0.65: FAIL" in out
+    assert "realism bars: FAIL" in out
+    assert "wobble" not in out and "at least 95%" not in out
+    monkeypatch.setattr(evaluate, "summary", lambda ratios: evaluate.Summary(0.7, 0.9, 0.0, 0.0))
+    assert main(args) == 0

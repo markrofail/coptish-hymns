@@ -180,6 +180,16 @@ def summary(ratios: list[float]) -> Summary:
     )
 
 
+def realism_bars(stats: Summary, found: int, true: int) -> list[tuple[str, bool]]:
+    """The realism bars of PLAN.md item 5, each with whether it holds."""
+    return [
+        (f"within 10% {stats.w10:.3f} >= 0.75", stats.w10 >= 0.75),
+        (f"within 20% {stats.w20:.3f} >= 0.88", stats.w20 >= 0.88),
+        (f"octave {stats.octave:.3f} <= 0.02", stats.octave <= 0.02),
+        (f"sections found {found} <= {true} true", found <= true),
+    ]
+
+
 def _share(ratios: list[float]) -> str:
     good = sum(abs(r - 1) <= TOLERANCE for r in ratios)
     return f"{good}/{len(ratios)} = {good / len(ratios):.3f}"
@@ -206,11 +216,12 @@ def _main(args: argparse.Namespace) -> int:
     stats = summary(every)
     print(f"summary: w10 {stats.w10:.3f} w20 {stats.w20:.3f} octave {stats.octave:.3f}")
     groups = {
-        "wobble": lambda s: f"{test_hymn(s)[1].timing_wobble:g}",
         "noise": lambda s: "none" if test_hymn(s)[1].noise_snr_db is None else f"{test_hymn(s)[1].noise_snr_db:g} dB",
         "echo": lambda s: "on" if test_hymn(s)[1].echo_rt60_s else "off",
         "sections": lambda s: str(1 + s % 3),
     }
+    if not args.realism:  # realistic() sets timing_wobble to 0, so the group only means something in plain mode
+        groups = {"wobble": lambda s: f"{test_hymn(s)[1].timing_wobble:g}", **groups}
     for title, key in groups.items():
         labels: dict[str, list[float]] = {}
         for seed, rs in ratios.items():
@@ -221,6 +232,13 @@ def _main(args: argparse.Namespace) -> int:
     print("misses (seed:ratio): " + (", ".join(misses) if misses else "none"))
     print(f"time-weighted: unit within 10% over {good_s / total_s:.3f} of true-section time")
     print(f"sections found: {found} against {true} true")
+    if args.realism:
+        bars = realism_bars(stats, found, true)
+        for label, held in bars:
+            print(f"realism bar {label}: {'PASS' if held else 'FAIL'}")
+        ok = all(held for _, held in bars)
+        print(f"realism bars: {'PASS' if ok else 'FAIL'}")
+        return 0 if ok else 1
     share = sum(abs(r - 1) <= TOLERANCE for r in every) / len(every)
     ok = share >= TARGET
     print(f"unit within 10% in at least 95% of sections: {share:.3f} {'PASS' if ok else 'FAIL'}")

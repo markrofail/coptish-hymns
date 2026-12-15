@@ -106,6 +106,16 @@ def summary(ratios: list[float]) -> Summary:
     )
 
 
+def realism_bars(stats: Summary) -> list[tuple[str, bool]]:
+    """The realism bars of PLAN.md item 6, each with whether it holds."""
+    return [
+        (f"within 10% {stats.w10:.3f} >= 0.65", stats.w10 >= 0.65),
+        (f"within 20% {stats.w20:.3f} >= 0.85", stats.w20 >= 0.85),
+        (f"none {stats.none:.3f} <= 0.02", stats.none <= 0.02),
+        (f"factor 2 {stats.factor_two:.3f} <= 0.02", stats.factor_two <= 0.02),
+    ]
+
+
 def _hit(ratio: float) -> bool:
     return abs(ratio - 1) <= TOLERANCE
 
@@ -139,8 +149,9 @@ def _main(args: argparse.Namespace) -> int:
         "noise": lambda s: "none" if test_settings(s)[1].noise_snr_db is None else f"{test_settings(s)[1].noise_snr_db:g} dB",
         "echo": lambda s: "on" if test_settings(s)[1].echo_rt60_s else "off",
         "drift": lambda s: f"{test_settings(s)[1].drift_cents_per_min:g}",
-        "wobble": lambda s: f"{test_settings(s)[1].timing_wobble:g}",
     }
+    if not args.realism:  # realistic() sets timing_wobble to 0, so the group only means something in plain mode
+        groups["wobble"] = lambda s: f"{test_settings(s)[1].timing_wobble:g}"
     for title, key in groups.items():
         labels: dict[str, list[float]] = {}
         for seed, rs in ratios.items():
@@ -151,6 +162,13 @@ def _main(args: argparse.Namespace) -> int:
     print("misses (seed:ratio): " + (", ".join(misses) if misses else "none"))
     print(f"time-weighted: step within 10% over {good_s / total_s:.3f} of true-section time")
     print(f"sections found: {found} against {true} true")
+    if args.realism:
+        bars = realism_bars(stats)
+        for label, held in bars:
+            print(f"realism bar {label}: {'PASS' if held else 'FAIL'}")
+        ok = all(held for _, held in bars)
+        print(f"realism bars: {'PASS' if ok else 'FAIL'}")
+        return 0 if ok else 1
     share = sum(map(_hit, every)) / len(every)
     ok = share >= TARGET
     print(f"step within 10% in at least 95% of sections: {share:.3f} {'PASS' if ok else 'FAIL'}")
