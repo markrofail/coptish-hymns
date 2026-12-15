@@ -88,6 +88,17 @@ def hit_share(d: np.ndarray, step_cents: float) -> float:
     return float(np.mean(np.abs(moves - k * step_cents) <= config.HIT_TOL * step_cents))
 
 
+def _best_near(loglik: np.ndarray, guess: float | None) -> int | None:
+    """The best grid index of the log-likelihood, among steps within CLUSTER_WINDOW of the guess, or on the
+    whole grid with no guess. None when no step is in the window."""
+    if guess is not None:
+        grid = steps()
+        loglik = np.where((grid >= guess / config.CLUSTER_WINDOW) & (grid <= guess * config.CLUSTER_WINDOW),
+                          loglik, -np.inf)
+    best = int(np.argmax(loglik))
+    return best if np.isfinite(loglik[best]) else None
+
+
 def estimate(d: np.ndarray, held_cents: np.ndarray) -> StepFit | None:
     """The step that best explains these intervals, or None: with too few intervals or too few moves among them;
     when the best step is at the grid's edge, which is not a peak (S7); or when the median move is more than
@@ -102,15 +113,17 @@ def estimate(d: np.ndarray, held_cents: np.ndarray) -> StepFit | None:
     if len(d) < config.MIN_INTERVALS or len(moves) < config.MIN_INTERVALS:
         return None
     loglik = table(d).sum(axis=0)
-    guess = cluster_spacing(held_cents)
-    if guess is not None:
-        grid = steps()
-        loglik = np.where((grid >= guess / config.CLUSTER_WINDOW) & (grid <= guess * config.CLUSTER_WINDOW),
-                          loglik, -np.inf)
-    best = int(np.argmax(loglik))
-    if not np.isfinite(loglik[best]) or best in (0, config.GRID - 1):
+    best = _best_near(loglik, cluster_spacing(held_cents))
+    if best is None or best in (0, config.GRID - 1):
         return None
     step = float(steps()[best])
+    # Close levels: when only some adjacent density peaks merge, the median gap is about twice the step and
+    # the window excludes the true one. The fit near half the step replaces it if its moves hit clearly better.
+    if step / 2 >= config.STEP_MIN_CENTS:
+        half = _best_near(loglik, step / 2)
+        if (half is not None and half not in (0, config.GRID - 1)
+                and hit_share(d, float(steps()[half])) > hit_share(d, step) + config.HALF_MARGIN):
+            best, step = half, float(steps()[half])
     if np.median(moves) > config.MAX_MOVE_STEPS * step:
         return None
     confidence = float(np.clip((hit_share(d, step) - 0.5) / 0.4, 0.0, 1.0))

@@ -39,3 +39,4 @@ CLUSTER_MIN_DENSITY = 0.15  # a density peak counts when it is at least this sha
 CLUSTER_MERGE = 0.8  # two adjacent peaks merge when the valley between is above this share of the lower one
 CLUSTER_WINDOW = 1.15  # the comb is fitted on steps within [guess / window, guess * window]
 HIT_TOL = 0.25  # a move is a hit when within this many steps of a whole number of steps
+HALF_MARGIN = 0.2  # the fit near half the windowed step replaces it only when its hit share is this much higher
