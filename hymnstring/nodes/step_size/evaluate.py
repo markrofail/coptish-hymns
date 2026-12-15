@@ -1,7 +1,8 @@
 """Scoring for the step size node on longer synthetic hymns with drift: the step found, over the true step.
 
 Seeds 1000 to 1199 are held out: tune only on 0 to 199. Seeds 1000 to 1023 also sit inside the test suite
-(through `--true-inputs`)."""
+(through `--true-inputs`). Seeds 1200 to 1399 were the pulse/step redesign's held-out check, run once; 1400 to
+1599 were the first step size's."""
 
 import argparse
 import math

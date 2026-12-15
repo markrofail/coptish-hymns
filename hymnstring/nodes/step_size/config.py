@@ -26,7 +26,8 @@ MOVE_PRIOR = (0.5, 0.25, 0.1, 0.07, 0.04, 0.04)
 # the prior share of "no move" between adjacent notes; 0.4 gives A 0.920 and B 0.729, 0.6 A 0.920 and B 0.737,
 # 0.7 A 0.920 and B 0.732 (the old 0.3, tuned on exact synthetic singing, gave B 0.694 with CLUSTER_WINDOW 1.15)
 RESUNG_SHARE = 0.5
-SIG_CENTS = 30.0  # spread of an interval about a whole number of steps; 25 gives A 0.915 and B 0.719, 35 A 0.920 and B 0.727
+# spread of an interval about a whole number of steps; 25 gives A 0.915 and B 0.719, 35 A 0.920 and B 0.727
+SIG_CENTS = 30.0
 # likelihood floor of one interval, against 1 for a perfect fit, so one that fits no whole number of steps (a
 # leap past MOVES, a note cut mid-glide) can't drag the step (ruling S4); 1e-300 (no floor) gives A 0.900 and
 # B 0.692, 0.01 A 0.920 and B 0.729, 0.05 A 0.920 and B 0.732, 0.1 A 0.920 and B 0.722

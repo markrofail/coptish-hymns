@@ -1,4 +1,7 @@
-"""Scoring for the pulse unit node on longer synthetic hymns: the unit found, over the true unit."""
+"""Scoring for the pulse unit node on longer synthetic hymns: the unit found, over the true unit.
+
+Tune only on seeds 0 to 199. Seeds 1000 to 1199 were the first pulse unit's held-out check, and 1200 to 1399
+the pulse/step redesign's, run once."""
 
 import argparse
 import random

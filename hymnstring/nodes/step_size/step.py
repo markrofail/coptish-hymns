@@ -111,7 +111,8 @@ def estimate(d: np.ndarray, held_cents: np.ndarray) -> StepFit | None:
     guess comes out about twice the step. `confidence` is the share of moves that are hits on the fitted step,
     mapped from [0.5, 0.9] to [0, 1]: uniform moves hit about half the time by chance. On dev it ranks sections
     within 10% above the rest with AUC 0.94 plain and 0.81 with realism (`config` has the dev figures). Taking the
-    full-grid fit whenever its hit share is at least 0.9 scored no better on dev, so the guess always leads."""
+    full-grid fit whenever its hit share is at least 0.9 scored no better on dev, so a guess, when there is one,
+    leads."""
     d = np.asarray(d, dtype=np.float64)
     moves = d[d >= config.MOVE_MIN_CENTS]
     if len(d) < config.MIN_INTERVALS or len(moves) < config.MIN_INTERVALS:

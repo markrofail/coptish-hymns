@@ -5,6 +5,9 @@ from `unit.confidence`, by `config.CONFIDENCE_RULE`: the agreement of the units 
 halves, or how well the comb explains its durations, so it separates a right unit from a wrong one.
 
 Known limits.
+- It misses the plan's 95% bar on plain synthetic singing: the held-out check (seeds 1200-1399, run once on
+  2026-12-15) gave 0.945 within 10% (dev 0.962), weakest at 15% wobble (0.865) and with echo (0.910). With
+  realism it passed: 0.799 within 10%, 0.922 within 20%, octave errors 0.018, 378 sections found for 399.
 - No outlier floor: a duration longer than 4 half notes can create a stray section or flip the unit.
   Such durations come from a held final note (the aligner's `hold_last` allows up to 8 s), merged
   notes, or a mid-text `catch_all` span, which `durations` doesn't cut at.
@@ -12,8 +15,8 @@ Known limits.
   the Doxologies (one tune) get 0.145, 0.202, 0.206 and 0.160 s, 1.42 times apart. The node gives them one
   section (0.161 s) because their verse cuts gain too little per note to be kept, but not by much: at
   CUT_GAIN_PER_NOTE 0.04, or SIG_CUT 0.10, the Conclusion splits again.
-- Which real unit is right needs a cantor: 0.161 s puts the median note at 1.55 to 1.86 half notes, and a
-  unit near 0.3 s would fit the same durations.
+- Which real unit is right needs a cantor: 0.161 s puts the median note at 1.55 to 1.86 half notes, but real
+  durations show no grid, so a unit near the median note itself (0.25 to 0.30 s) can't be ruled out.
 - The lesson "May their holy blessing" fails the median-note bar (0.70 half notes against 1 to 2): note
   onsets over-segment it.
 - Confidence is ranked, not calibrated: on dev it ranks sections within 10% above the rest with AUC 0.86

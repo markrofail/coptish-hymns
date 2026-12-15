@@ -11,7 +11,9 @@ Known limits.
 - It depends on the pulse node's sections. The pulse merges adjacent verses of like pace, so a step change
   at such a verse start is lost: on dev the chain scores 0.920 plain and 0.732 with realism, against 1.000
   and 0.837 on the true pulse sections, and a majority-step oracle on the pulse's sections caps it at 0.937
-  and 0.892. A stray section splits a section's intervals between two estimates.
+  and 0.892. A stray section splits a section's intervals between two estimates. So it misses the plan's 95%
+  bar: the held-out check (seeds 1200-1399, run once on 2026-12-15) gave 0.900 within 10% on plain singing.
+  With realism it passed: 0.742 within 10%, 0.880 within 20%, no step 0.000, a factor of 2 off 0.018.
 - Real singing: on the Conclusion of the Doxologies the whole hymn's step is 148.7 c, verses 0-1 155.3 c and
   verses 2-3 140.9 c, and the median held move 1.14 steps. One verse at a time the steps still spread 1.7
   times (153.7, 160.5, 123.0 and 94.3 c), as the pulse's units do. Real moves look continuous (its
