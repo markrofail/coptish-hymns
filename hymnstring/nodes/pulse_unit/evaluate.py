@@ -1,7 +1,7 @@
 """Scoring for the pulse unit node on longer synthetic hymns: the unit found, over the true unit.
 
-Tune only on seeds 0 to 199. Seeds 1000 to 1199 were the first pulse unit's held-out check, and 1200 to 1399
-the pulse/step redesign's, run once."""
+Tune only on seeds 0 to 199. Held-out ranges, each run once: 1000 to 1199 on the first pulse unit, 1200 to 1399
+on the pulse/step redesign with Task 4's settings, and 1600 to 1799 on its re-tuned settings (Task 5)."""
 
 import argparse
 import random

@@ -10,15 +10,21 @@ best step is at the grid's edge, or when its median move is more than `MAX_MOVE_
 plausibility guard). The pulse unit's own confidence is not used: only its section spans.
 
 Known limits.
-- It depends on the pulse node's sections. The pulse merges adjacent verses of like pace, so a step change
-  at such a verse start is lost: on dev the chain scores 0.920 plain and 0.732 with realism, against 1.000
-  and 0.837 on the true pulse sections, and a majority-step oracle on the pulse's sections caps it at 0.937
-  and 0.892. A stray section splits a section's intervals between two estimates. So it misses the plan's 95%
-  bar: the held-out check (seeds 1200-1399, run once on 2026-12-15) gave 0.900 within 10% on plain singing.
-  With realism it passed: 0.742 within 10%, 0.880 within 20%, no step 0.000, a factor of 2 off 0.018.
+- It cuts each pulse section again where the step changes, at most twice and with at least 40 held intervals on
+  each side, so a change nearer than that to a pulse boundary or to another cut is missed; a cut falls where the
+  likelihood puts it, within a few notes (in the unit test's walks from 100 to 180 c, within 5 notes of the true
+  change in 192 of 200). On dev the chain scores 1.000 plain and 0.789 with realism, against 0.882 and 0.707 with
+  one step per pulse section. The held-out check on seeds 1600-1799, run once on 2026-12-15, passed: 0.973 within
+  10% on plain singing (dev 1.000), its misses mostly near half the true step (a factor of 2 off 0.010); with
+  realism 0.743 within 10%, 0.893 within 20%, no step 0.000, a factor of 2 off 0.017 (dev 0.018: the thinnest
+  margin against the bar of 0.02). Seeds 1200-1399 were spent on Task 4's settings, one step per pulse section:
+  0.900 plain, which missed the 95% bar, and 0.742 with realism.
+- It finds more step sections than true ones (417 for 401 on held-out plain singing, 411 with realism): a stray
+  cut splits a section's intervals between two estimates.
 - Real singing: on the Conclusion of the Doxologies the whole hymn's step is 148.7 c, verses 0-1 155.3 c and
-  verses 2-3 140.9 c, and the median held move 1.14 steps. One verse at a time the steps still spread 1.7
-  times (153.7, 160.5, 123.0 and 94.3 c), as the pulse's units do. Real moves look continuous (its
+  verses 2-3 140.9 c, and the median held move 1.14 steps. The node keeps it one step section (148.7 c); at a
+  cut gain of 0.02 per interval it would cut it into 156.2 and 135.6 c. One verse at a time the steps still
+  spread 1.7 times (153.7, 160.5, 123.0 and 94.3 c), as the pulse's units do. Real moves look continuous (its
   confidence is 0.045, a hit share near chance), so which step is right needs a cantor.
 - The lesson "May their holy blessing" fails the median-move bar (0.49 steps against 1 to 2): note onsets
   over-segment it, into many re-sung notes and sub-step moves.
@@ -27,9 +33,10 @@ Known limits.
   2 at 40 c (4 doubled). Synthetic steps are 80 to 240 c, and the real ones seen so far 145 to 220 c.
 - The plausibility guard doesn't catch a step at half the true one, and a hymn whose typical move really
   is more than 3 steps gets None.
-- Confidence is ranked, not calibrated: on dev it ranks sections within 10% above the rest with AUC 0.94
-  plain and 0.81 with realism, but its value is not a probability.
-- `real.py` leaves a half with too few held notes or moves ("too few") out of its ratio.
+- Confidence is ranked, not calibrated: on dev with realism it ranks sections within 10% above the rest with
+  AUC 0.79 (plain singing on dev leaves none outside 10%), but its value is not a probability.
+- `real.py` leaves a half with too few held notes or moves ("too few") out of its ratio, and a node section with
+  no step out of the node sections' ratio.
 """
 
 import numpy as np
