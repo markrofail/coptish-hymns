@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from hymnstring.contracts import (
+    HymnText,
     NoteStarts,
     OnsetsInput,
     PitchTrack,
@@ -25,6 +26,7 @@ from hymnstring.nodes.note_onsets import run as onsets_run
 from hymnstring.nodes.pitch_contour import run as pitch_run
 from hymnstring.nodes.pulse_unit import config, run as pulse_run
 from hymnstring.nodes.pulse_unit.unit import durations, split_half
+from hymnstring.text import TextError, prepare
 
 # The three bars, in one place. A recording passes when, over the verses with enough notes, the
 # largest verse unit over the smallest is at most MAX_RATIO, every verse's median note is between
@@ -144,16 +146,16 @@ def _report(result: RealPulse) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hymnstring.nodes.pulse_unit.real")
-    parser.add_argument("--text", required=True, type=Path, help="a PreparedText JSON file")
+    parser.add_argument("--text", required=True, type=Path, help="a HymnText JSON file")
     parser.add_argument("--recording", required=True, type=Path)
     parser.add_argument("--syllable-times", required=True, type=Path, help="a SyllableTimes JSON file")
     args = parser.parse_args(argv)
     try:
-        text = PreparedText.model_validate_json(args.text.read_text(encoding="utf-8"))
+        text = prepare(HymnText.model_validate_json(args.text.read_text(encoding="utf-8")))
         times = SyllableTimes.model_validate_json(args.syllable_times.read_text(encoding="utf-8"))
         chain = run_chain(text, args.recording, times)
         result = check(text, chain, times)
-    except (OSError, ValueError, ContractError) as error:  # ValueError covers bad JSON and pydantic errors
+    except (OSError, ValueError, ContractError, TextError) as error:  # ValueError covers bad JSON and pydantic errors
         print(f"real: {error}".replace("\n", " "), file=sys.stderr)
         return 2
     _report(result)

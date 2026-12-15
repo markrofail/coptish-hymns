@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from hymnstring.contracts import NoteStarts, PitchTrack, PreparedText, PulseUnit, SyllableTimes
@@ -79,3 +81,17 @@ def test_real_main_bad_input_exits_2(tmp_path, capsys):
                       "--syllable-times", str(tmp_path / "no2.json")])
 
     assert code == 2 and "Traceback" not in capsys.readouterr().err
+
+
+def test_real_main_reads_a_hymn_text_file(tmp_path, capsys):
+    hymn = tmp_path / "hymn_text.json"
+    hymn.write_text(json.dumps({"text": "ⲡⲉⲛⲓⲱⲧ ⲛⲓⲙ", "tradition": "greco_bohairic"}, ensure_ascii=False),
+                    encoding="utf-8")
+    times = tmp_path / "times.json"
+    times.write_text('{"syllables": [], "catch_all": []}', encoding="utf-8")
+
+    code = real.main(["--text", str(hymn), "--recording", str(tmp_path / "missing.wav"),
+                      "--syllable-times", str(times)])
+
+    err = capsys.readouterr().err
+    assert code == 2 and "missing.wav" in err and "HymnText" not in err
