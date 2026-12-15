@@ -23,6 +23,12 @@ TIMING = 0
 NOISE = 1
 ECHO = 2
 CYMBALS = 3
+REALISM = 4  # draws the realism settings (realism.py)
+LEVELS = 5  # how uneven each level's spacing is
+INTONATION = 6  # each note's pitch scatter
+TEMPO = 7  # the slow tempo drift and each length's log-normal factor
+LEVEL_RANGE = range(-64, 64)  # the hymn levels that unevenness is drawn for
+TEMPO_RHO = 0.95  # how much of the tempo drift carries from one event to the next
 
 MAX_SECONDS = 1800  # so that a short string can't ask for an enormous recording
 MIN_HZ = 20  # the lowest pitch a hymn may reach, counting its vibrato and any falling drift
@@ -154,13 +160,25 @@ def _chain_offsets(walked: list[ChainedPhrase]) -> dict[int, int]:
 
 
 def _cents(levels: list[int], sections: list[int], settings: SynthSettings) -> list[float]:
-    """Rules 6 and 7: cents grow one section at a time, from where the section before ended."""
+    """Rules 6 and 7: cents grow one section at a time, from where the section before ended. With
+    `level_unevenness` the levels are not evenly spaced, and with `intonation_sd_cents` each note is a
+    little off; with both at 0 this is the plain path and draws nothing."""
+    uneven = settings.level_unevenness
+    if uneven:
+        if any(level not in LEVEL_RANGE for level in levels):
+            raise SynthError(f"uneven levels are drawn for levels {LEVEL_RANGE.start} to {LEVEL_RANGE[-1]} only")
+        spacing = np.random.default_rng([settings.seed, LEVELS]).uniform(-uneven, uneven, len(LEVEL_RANGE))
+        place = np.concatenate([[0.0], np.cumsum(1 + spacing)])  # place[k] is level k - 64's position
     raw: list[float] = []
     origin_level, origin_cents = 0, 0.0
     for i, level in enumerate(levels):
         if i and sections[i] != sections[i - 1]:
             origin_level, origin_cents = levels[i - 1], raw[i - 1]
-        raw.append(origin_cents + (level - origin_level) * settings.sections[sections[i]].step_cents)
+        climb = float(place[level + 64] - place[origin_level + 64]) if uneven else level - origin_level
+        raw.append(origin_cents + climb * settings.sections[sections[i]].step_cents)
+    if settings.intonation_sd_cents:
+        scatter = np.random.default_rng([settings.seed, INTONATION]).normal(0, settings.intonation_sd_cents, len(raw))
+        raw = [value + float(off) for value, off in zip(raw, scatter)]
     lowest = min(raw, default=0.0)
     return [value - lowest for value in raw]
 
@@ -182,11 +200,22 @@ def _slides(walked: list[ChainedPhrase]) -> list[bool]:
 
 
 def _wobbles(settings: SynthSettings) -> Iterator[Fraction]:
-    """Rule 3: the factor on each event's length, in event order. Exactly 1 unless the timing wobbles."""
+    """Rule 3: the factor on each event's length, in event order. Exactly 1 unless the timing wobbles.
+    `timing_sd_log` and `tempo_drift_sd_log` multiply in exp(drift + scatter), the drift a slow AR(1)."""
     rng = np.random.default_rng([settings.seed, TIMING])
     width = settings.timing_wobble
+    scatter, drift_sd = settings.timing_sd_log, settings.tempo_drift_sd_log
+    if not (scatter or drift_sd):
+        while True:
+            yield Fraction(float(1 + rng.uniform(-width, width))) if width else Fraction(1)
+    tempo = np.random.default_rng([settings.seed, TEMPO])
+    drift = tempo.normal(0, drift_sd) if drift_sd else 0.0
+    innovation = drift_sd * math.sqrt(1 - TEMPO_RHO**2)
     while True:
-        yield Fraction(float(1 + rng.uniform(-width, width))) if width else Fraction(1)
+        plain = float(1 + rng.uniform(-width, width)) if width else 1.0
+        if drift_sd:
+            drift = TEMPO_RHO * drift + tempo.normal(0, innovation)
+        yield Fraction(plain * math.exp(drift + (tempo.normal(0, scatter) if scatter else 0.0)))
 
 
 def _check_the_top(cents: list[float], end: Fraction, settings: SynthSettings) -> None:

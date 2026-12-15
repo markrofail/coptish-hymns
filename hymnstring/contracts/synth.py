@@ -30,6 +30,10 @@ class SynthSettings(Contract):
     vibrato_rate_hz: Positive = 5.5
     vibrato_width_cents: Positive = 100.0  # peak to peak
     timing_wobble: Annotated[float, Field(ge=0, le=0.5)] = 0.0  # each length varies by up to this share
+    intonation_sd_cents: Annotated[float, Field(ge=0, le=200)] = 0.0  # each note's pitch scatters by this sd
+    level_unevenness: Annotated[float, Field(ge=0, le=0.5)] = 0.0  # each level's spacing varies by up to this share
+    timing_sd_log: Annotated[float, Field(ge=0, le=1)] = 0.0  # sd of the log of each length's factor
+    tempo_drift_sd_log: Annotated[float, Field(ge=0, le=1)] = 0.0  # sd of the log of the slow tempo factor
     drift_cents_per_min: Annotated[float, Field(ge=-1200, le=1200)] = 0.0
     noise_snr_db: Annotated[float, Field(ge=-40, le=120)] | None = None  # none means no noise
     echo_rt60_s: Annotated[float, Field(gt=0, le=10)] | None = None  # none means no echo

@@ -12,13 +12,18 @@ from hymnstring.contracts import GroundTruth, HymnString, SynthInput, SynthOutpu
 from hymnstring.harness import ContractError, Node
 from hymnstring.notation import parse_hymn
 from hymnstring.synth.random_hymns import PlannedEvent, RandomHymn, random_hymn, random_settings
+from hymnstring.synth.realism import realistic
 from hymnstring.synth.room import CYMBAL_HIT_S, echo_response, in_the_room
 from hymnstring.synth.score import (
     CYMBALS,
     ECHO,
+    INTONATION,
+    LEVELS,
     MAX_SECONDS,
     MIN_HZ,
     NOISE,
+    REALISM,
+    TEMPO,
     TIMING,
     Rest,
     Score,
@@ -79,10 +84,13 @@ __all__ = [
     "CYMBALS",
     "CYMBAL_HIT_S",
     "ECHO",
+    "INTONATION",
+    "LEVELS",
     "MAX_SECONDS",
     "MIN_HZ",
     "NODE",
     "NOISE",
+    "REALISM",
     "PlannedEvent",
     "RandomHymn",
     "Rest",
@@ -90,9 +98,11 @@ __all__ = [
     "SungNote",
     "SynthError",
     "Synthesis",
+    "TEMPO",
     "TIMING",
     "TimedSection",
     "build_score",
+    "realistic",
     "echo_response",
     "in_the_room",
     "pitch_at",
