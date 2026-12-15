@@ -126,10 +126,10 @@ Phase 0 needs only one review from you; the first real input is hymn texts for P
 - [x] Phase 1: 3 to 5 hymn texts in Unicode Coptic, and whether your cantor uses Greco-Bohairic or Old Bohairic. Greco-Bohairic, with three hymns from tasbeha.org: Tenthino, and the Introduction and Conclusion of the Doxologies.
 - [x] Phase 1: a cantor's check of about 200 word pronunciations, from a list I prepare. tasbeha.org stood in for the cantor, at your direction (2026-11-11): its English letters agree with all 191 of the 200 words it has.
 - [x] Phase 2: one recording of a short hymn by a single cantor, with its text. From tasbeha.org: Ibrahim Ayad's annual Doxology conclusion, and 75 lesson recordings timed word by word, 56 of them his.
-- [ ] Phase 2: syllable starts tapped on the tap page (https://claude.ai/artifact/FYXz2annpMh1uLVZ3LUrWF) for the Conclusion of the Doxologies, 158 syllables. tasbeha.org's word timings were made by the same MMS model, so they serve only as an agreement check.
-- [ ] Phase 2: note starts tapped on the tap page (same link) for 30 s of the Conclusion of the Doxologies, from 0:35 to 1:05.
+- [x] Phase 2: syllable starts for the aligner's real check. You had no taps (2026-12-14), so a Claude-read reference stood in: two Claude readers marked every syllable start from pictures of the audio (spectrogram, pitch, loudness) without seeing the aligner's or tasbeha.org's times, and a third settled differences over 100 ms. It covers the Conclusion of the Doxologies (158 syllables) and the first 38 s of tasbeha.org's lesson "May their holy blessing" (35 syllables), 131 s of singing. The aligner scored a median of 50 ms and 96.9% within 250 ms. You passed the Phase 2 gate on 2026-12-15. tasbeha.org's word timings were made by the same MMS model, so they serve only as an agreement check.
+- [ ] Phase 2: note starts for 30 s of the Conclusion of the Doxologies, from 0:35 to 1:05. Optional: no taps are coming (2026-12-14), and the same Claude-read method can stand in.
 - [ ] Phase 3 onwards: cantor time to review strings on the review page.
-- [ ] Live runs: a Claude API key on your computer for the two agents.
+- [ ] Live runs: a Claude API key on your computer for the two agents. The key in your shell setup was rejected on 2026-12-14 (401), so it needs replacing.
 
 ## Risks and mitigations
 
