@@ -2,6 +2,7 @@ import time
 
 import numpy as np
 
+from hymnstring.nodes.pulse_unit import config
 from hymnstring.nodes.pulse_unit.sections import cut
 from hymnstring.nodes.pulse_unit.unit import table
 
@@ -17,7 +18,7 @@ def _run(d, candidates):
     d = np.asarray(d)
     assert (d > 0).all()
     starts = np.concatenate([[0.0], np.cumsum(d)[:-1]])
-    return starts, cut(starts, table(d), candidates(starts) if callable(candidates) else candidates)
+    return starts, cut(starts, table(d, config.SIG_CUT), candidates(starts) if callable(candidates) else candidates)
 
 
 def test_two_verses_different_pace():
@@ -63,9 +64,40 @@ def test_speed():
     rng = np.random.default_rng(6)
     d = np.concatenate([_verse(rng, u, 500) for u in (0.25, 0.4, 0.3, 0.5)])
     starts = np.concatenate([[0.0], np.cumsum(d)[:-1]])
-    rows = table(d)
+    rows = table(d, config.SIG_CUT)
     cands = list(starts[::50][1:])
     t = time.perf_counter()
     got = cut(starts, rows, cands)
     assert time.perf_counter() - t < 5
     assert len(got) >= 3
+
+
+def test_merge_uses_gain_per_note():
+    rng = np.random.default_rng(11)
+    d = np.concatenate([_verse(rng, 0.30, 60), _verse(rng, 0.30, 30)])
+    assert _run(d, lambda s: [s[60]])[1] == []
+
+
+def test_inner_cut_at_real_pace_change():
+    rng = np.random.default_rng(12)
+    d = np.concatenate([_verse(rng, 0.2, 50, 0.05), _verse(rng, 0.4, 50, 0.05)])
+    got = _run(d, [])[1]
+    assert len(got) == 1 and abs(got[0] - 50) <= 3
+
+
+def test_no_inner_cut_on_one_pace():
+    rng = np.random.default_rng(13)
+    assert _run(_verse(rng, 0.30, 150, 0.15), [])[1] == []
+
+
+def test_at_most_one_inner_cut():
+    rng = np.random.default_rng(14)
+    d = np.concatenate([_verse(rng, u, 60, 0.05) for u in (0.2, 0.35, 0.6)])
+    assert len(_run(d, [])[1]) + 1 <= 2
+
+
+def test_more_inner_cuts_when_allowed(monkeypatch):
+    monkeypatch.setattr(config, "MAX_INNER_CUTS", 2)
+    rng = np.random.default_rng(14)
+    d = np.concatenate([_verse(rng, u, 60, 0.05) for u in (0.2, 0.35, 0.6)])
+    assert len(_run(d, [])[1]) == 2

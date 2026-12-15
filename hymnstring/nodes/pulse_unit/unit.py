@@ -1,5 +1,6 @@
 """The half-note unit from note durations: a maximum-likelihood fit over a log grid of units."""
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -39,8 +40,9 @@ def units() -> np.ndarray:
     return np.geomspace(config.UNIT_MIN_S, config.UNIT_MAX_S, config.GRID)
 
 
-def table(d: np.ndarray) -> np.ndarray:
-    """Log-likelihood of each duration under each candidate unit, shape [len(d), GRID]."""
+def table(d: np.ndarray, sig: float = config.SIG) -> np.ndarray:
+    """Log-likelihood of each duration under each candidate unit, shape [len(d), GRID], with spread
+    `sig` in natural-log units."""
     d = np.asarray(d, dtype=np.float64)
     prior = np.array(config.PRIOR, dtype=np.float64)
     prior /= prior.sum()
@@ -49,9 +51,25 @@ def table(d: np.ndarray) -> np.ndarray:
     out = np.empty((len(d), config.GRID))
     for i in range(0, len(d), _BLOCK):
         x = np.log(d[i : i + _BLOCK])[:, None, None] - log_len - log_u
-        mix = (prior * np.exp(-(x**2) / (2 * config.SIG**2))).sum(axis=2)
+        mix = (prior * np.exp(-(x**2) / (2 * sig**2))).sum(axis=2)
         out[i : i + _BLOCK] = np.log(mix + 1e-300)
     return out
+
+
+def _normal_logpdf(x: np.ndarray, mean: np.ndarray | float, sd: float) -> np.ndarray:
+    return -0.5 * ((x - mean) / sd) ** 2 - math.log(sd * math.sqrt(2 * math.pi))
+
+
+def fit_quality(d: np.ndarray, unit_s: float) -> float:
+    """Mean per-note log-likelihood of the comb at `unit_s`, minus that of a log-normal fitted to d by
+    maximum likelihood. Near 0 or above when the durations sit on the comb; well below when they don't."""
+    x = np.log(np.asarray(d, dtype=np.float64))
+    prior = np.array(config.PRIOR, dtype=np.float64)
+    prior /= prior.sum()
+    mus = np.log(np.array(config.LENGTHS, dtype=np.float64) * unit_s)
+    comb = (prior[None, :] * np.exp(_normal_logpdf(x[:, None], mus[None, :], config.SIG))).sum(axis=1)
+    null = _normal_logpdf(x, x.mean(), max(float(x.std()), 1e-3))
+    return float(np.mean(np.log(comb + 1e-300) - null))
 
 
 @dataclass(frozen=True)
@@ -64,9 +82,8 @@ class UnitFit:
 def fit(loglik: np.ndarray) -> UnitFit:
     """Argmax of one summed log-likelihood per unit.
 
-    `confidence` is the posterior of the chosen unit against half and double it, under the model, with
-    the prior applied to each duration. It saturates near 1 as a section grows and is not calibrated: on
-    dev, all 63 sections more than 10% off had confidence of 0.99 or more. Don't gate on it.
+    `confidence` here is the posterior of the chosen unit against half and double it, under the model.
+    It saturates near 1 as a section grows, so the node does not use it: see `confidence` below.
     """
     ll = np.asarray(loglik, dtype=np.float64)
     if ll.shape != (config.GRID,):
@@ -87,3 +104,30 @@ def estimate(d: np.ndarray) -> UnitFit:
     if len(d) == 0:
         raise ValueError("no note durations")
     return fit(table(d).sum(axis=0))
+
+
+def split_half(d: np.ndarray) -> float:
+    """Agreement of the units fitted to the first and second half of d: min over max, in (0, 1].
+    0.0 when either half has fewer than MIN_FOR_CONFIDENCE durations."""
+    d = np.asarray(d, dtype=np.float64)
+    h = len(d) // 2
+    if h < config.MIN_FOR_CONFIDENCE or len(d) - h < config.MIN_FOR_CONFIDENCE:
+        return 0.0
+    a, b = estimate(d[:h]).half_note_s, estimate(d[h:]).half_note_s
+    return min(a, b) / max(a, b)
+
+
+def confidence(d: np.ndarray, unit_fit: UnitFit) -> float:
+    """How far to trust a section's unit, in [0, 1], by config.CONFIDENCE_RULE. 0.0 when d has fewer
+    than MIN_FOR_CONFIDENCE durations."""
+    if len(d) < config.MIN_FOR_CONFIDENCE:
+        return 0.0
+    rule = config.CONFIDENCE_RULE
+    if rule not in ("split", "fit", "min"):
+        raise ValueError(f"unknown CONFIDENCE_RULE {rule!r}")
+    split = split_half(d)
+    if rule == "split":
+        return split
+    q = fit_quality(d, unit_fit.half_note_s)
+    by_fit = float(np.clip((q - config.FQ_LOW) / (config.FQ_HIGH - config.FQ_LOW), 0.0, 1.0))
+    return by_fit if rule == "fit" else min(split, by_fit)

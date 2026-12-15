@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unicodedata
 from bisect import bisect_right
+from dataclasses import dataclass
 from pathlib import Path
 
 from hymnstring.contracts import (
@@ -27,6 +28,7 @@ from hymnstring.notation import FlatNote, parse_hymn, walk_chains
 from hymnstring.notation import Syllable as NotationSyllable
 from hymnstring.synth import (
     build_score,
+    realistic,
     random_hymn,
     random_settings,
     sample_count,
@@ -116,15 +118,20 @@ def score(truth: PulseUnit, got: PulseUnit) -> list[float]:
     return ratios
 
 
-def hear(seed: int, folder: Path, one_verse: bool = False, true_notes: bool = False) -> list[float]:
+def hear(seed: int, folder: Path, one_verse: bool = False, true_notes: bool = False,
+         realism: bool = False) -> list[float]:
     """Sing the seed's test hymn, run the nodes and score the pulse unit by true section."""
-    return _hear(seed, folder, one_verse, true_notes)[0]
+    return _hear(seed, folder, one_verse, true_notes, realism)[0]
 
 
-def _hear(seed: int, folder: Path, one_verse: bool, true_notes: bool) -> tuple[list[float], PulseUnit, PulseUnit]:
+def _hear(seed: int, folder: Path, one_verse: bool, true_notes: bool,
+          realism: bool = False) -> tuple[list[float], PulseUnit, PulseUnit]:
     """The ratios, the true pulse unit and the node's. With true_notes, no audio is made and no model
-    runs: the true note starts go straight to the node."""
+    runs: the true note starts go straight to the node. With realism, the settings pass through
+    `realistic` first, so the hymn is sung with scatter, uneven levels and drift."""
     string, settings = test_hymn(seed)
+    if realism:
+        settings = realistic(settings, seed)
     text = synthetic_text(string, settings, one_verse)
     if true_notes:
         truth = true_values(string, settings)
@@ -149,6 +156,27 @@ def _hear(seed: int, folder: Path, one_verse: bool, true_notes: bool) -> tuple[l
     return score(truth.pulse_unit, got), truth.pulse_unit, got
 
 
+@dataclass(frozen=True)
+class Summary:
+    """Shares of true sections whose found unit is within 10% (w10) or 20% (w20) of the true one, or
+    an octave off: within 10% of twice or half of it."""
+
+    w10: float
+    w20: float
+    octave: float
+
+
+def summary(ratios: list[float]) -> Summary:
+    n = len(ratios)
+    if n == 0:
+        return Summary(0.0, 0.0, 0.0)
+    return Summary(
+        w10=sum(abs(r - 1) <= 0.10 for r in ratios) / n,
+        w20=sum(abs(r - 1) <= 0.20 for r in ratios) / n,
+        octave=sum(abs(r / 2 - 1) <= 0.10 or abs(2 * r - 1) <= 0.10 for r in ratios) / n,
+    )
+
+
 def _share(ratios: list[float]) -> str:
     good = sum(abs(r - 1) <= TOLERANCE for r in ratios)
     return f"{good}/{len(ratios)} = {good / len(ratios):.3f}"
@@ -164,7 +192,7 @@ def _main(args: argparse.Namespace) -> int:
     found = true = 0
     with tempfile.TemporaryDirectory() as folder:
         for seed in seeds:
-            ratios[seed], truth, got = _hear(seed, Path(folder), args.one_verse, args.true_notes)
+            ratios[seed], truth, got = _hear(seed, Path(folder), args.one_verse, args.true_notes, args.realism)
             for ratio, section in zip(ratios[seed], truth.sections):
                 total_s += section.end_s - section.start_s
                 good_s += (section.end_s - section.start_s) * (abs(ratio - 1) <= TOLERANCE)
@@ -172,6 +200,8 @@ def _main(args: argparse.Namespace) -> int:
     every = [r for rs in ratios.values() for r in rs]
     print(f"seeds {seeds.start} to {seeds.stop - 1} ({len(ratios)} hymns, {len(every)} sections)")
     print(f"overall: within 10% in {_share(every)}")
+    stats = summary(every)
+    print(f"summary: w10 {stats.w10:.3f} w20 {stats.w20:.3f} octave {stats.octave:.3f}")
     groups = {
         "wobble": lambda s: f"{test_hymn(s)[1].timing_wobble:g}",
         "noise": lambda s: "none" if test_hymn(s)[1].noise_snr_db is None else f"{test_hymn(s)[1].noise_snr_db:g} dB",
@@ -199,6 +229,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--first-seed", type=int, default=1000)
     parser.add_argument("--count", type=int, default=200)
     parser.add_argument("--one-verse", action="store_true", help="every line in verse 0")
+    parser.add_argument("--realism", action="store_true", help="sing with pitch scatter, uneven levels, "
+                        "log-normal timing and tempo drift")
     parser.add_argument("--true-notes", action="store_true", help="use the true note starts, no audio")
     return _main(parser.parse_args(argv))
 

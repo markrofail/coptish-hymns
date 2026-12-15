@@ -1,20 +1,15 @@
 """Pulse unit: the size of the half note, per section.
 
-Each section's `confidence` is the posterior of its chosen unit against half and double it, under the
-model, with the prior applied to each duration. It saturates near 1 as a section grows and is not
-calibrated: on dev, all 63 sections more than 10% off had confidence of 0.99 or more. Downstream nodes
-must not gate on it.
+Sections are cut by log-likelihood gain per note (see `sections`). Each section's `confidence` comes
+from `unit.confidence`, by `config.CONFIDENCE_RULE`: the agreement of the units fitted to its two
+halves, or how well the comb explains its durations, so it separates a right unit from a wrong one.
 
 Known limits.
 - No outlier floor: a duration longer than 4 half notes can create a stray section or flip the unit.
   Such durations come from a held final note (the aligner's `hold_last` allows up to 8 s), merged
   notes, or a mid-text `catch_all` span, which `durations` doesn't cut at.
-- Real durations are continuous: on the real doxology the units varied 2.1 times within a verse, all at
-  confidence 1.00, against the plan's sanity bar of a steady 0.2 to 0.7 s.
-- Stray sections: on dev, 449 sections were found against 399 true, and the case-based score doesn't
-  see them.
-- The way forward is an owner decision: a redesign would use split-half agreement or a fit-quality
-  signal, and would be scored on fresh seeds 1200 to 1399.
+- Real durations are continuous: on the real doxology the units varied 2.1 times within a verse, against
+  the plan's sanity bar of a steady 0.2 to 0.7 s. `real.py` checks a recording against that bar.
 """
 
 from hymnstring.contracts import PulseInput, PulseUnit
@@ -22,7 +17,7 @@ from hymnstring.contracts.audio import PulseSection
 from hymnstring.harness import ContractError, Node
 from hymnstring.nodes.pulse_unit import config
 from hymnstring.nodes.pulse_unit.sections import cut
-from hymnstring.nodes.pulse_unit.unit import durations, fit, table
+from hymnstring.nodes.pulse_unit.unit import confidence, durations, fit, table
 
 def _verse_starts(given: PulseInput) -> list[float]:
     """The start of the first syllable of each line whose verse differs from the line before."""
@@ -46,6 +41,7 @@ def run(given: PulseInput) -> PulseUnit:
     if len(d) == 0:
         raise ContractError("pulse_unit: no notes to measure the pulse from")
     rows = table(d)
+    rows_cut = table(d, config.SIG_CUT)
     whole = fit(rows.sum(axis=0))
     duration = given.voice.duration_s
     if len(d) < config.MIN_FOR_CONFIDENCE:
@@ -54,7 +50,7 @@ def run(given: PulseInput) -> PulseUnit:
     long_pause = config.LONG_PAUSE_HALVES * whole.half_note_s
     candidates = _verse_starts(given) + [
         b.end_s for b in given.note_starts.breaths if b.end_s - b.start_s >= long_pause]
-    firsts = cut(starts, rows, candidates)
+    firsts = cut(starts, rows_cut, candidates)
     edges = [0, *firsts, len(d)]
     bounds = [0.0]
     for k in firsts:
@@ -67,7 +63,7 @@ def run(given: PulseInput) -> PulseUnit:
     for (a, b), start, end in zip(zip(edges[:-1], edges[1:]), bounds[:-1], bounds[1:]):
         got = fit(rows[a:b].sum(axis=0))
         sections.append(PulseSection(start_s=start, end_s=end, half_note_s=got.half_note_s,
-                                     confidence=got.confidence))
+                                     confidence=confidence(d[a:b], got)))
     return PulseUnit(source="note_durations", sections=tuple(sections))
 
 

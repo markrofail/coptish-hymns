@@ -3,7 +3,7 @@ import pytest
 
 from hymnstring.contracts import NoteStarts
 from hymnstring.nodes.pulse_unit import config
-from hymnstring.nodes.pulse_unit.unit import durations, estimate, table
+from hymnstring.nodes.pulse_unit.unit import confidence, durations, estimate, fit_quality, split_half, table
 
 
 def _mult(u, mults):
@@ -78,3 +78,40 @@ def test_table_shape_and_finite_max():
     t = table(np.array([0.2, 0.5, 1.0, 5.0]))
     assert t.shape == (4, config.GRID)
     assert np.isfinite(t.max(axis=1)).all()
+
+
+def test_split_half_agreement():
+    assert split_half(_exact()) >= 0.95
+    two = np.concatenate([_exact(0.2), _exact(0.3)])
+    assert split_half(two) == pytest.approx(0.67, abs=0.05)
+    assert split_half(_exact()[:8]) == 0.0
+
+
+def test_fit_quality_signs():
+    rng = np.random.default_rng(21)
+    comb = _exact(0.3) * rng.uniform(0.97, 1.03, size=len(_exact()))
+    assert fit_quality(comb, 0.3) > -0.1
+    smooth = np.exp(rng.normal(np.log(0.4), 0.6, size=200))
+    assert fit_quality(smooth, estimate(smooth).half_note_s) < -0.5
+
+
+def test_confidence_rules(monkeypatch):
+    rng = np.random.default_rng(22)
+    good = _exact() * rng.uniform(0.97, 1.03, size=len(_exact()))
+    bad = np.exp(rng.normal(np.log(0.4), 0.6, size=100))
+    for rule in ("split", "fit", "min"):
+        monkeypatch.setattr(config, "CONFIDENCE_RULE", rule)
+        for d in (good, bad):
+            assert 0.0 <= confidence(d, estimate(d)) <= 1.0
+        assert confidence(good, estimate(good)) > confidence(bad, estimate(bad))
+    f = estimate(good)
+    monkeypatch.setattr(config, "CONFIDENCE_RULE", "split")
+    split = confidence(good, f)
+    assert split == split_half(good)
+    monkeypatch.setattr(config, "CONFIDENCE_RULE", "fit")
+    q = fit_quality(good, f.half_note_s)
+    want = min(max((q - config.FQ_LOW) / (config.FQ_HIGH - config.FQ_LOW), 0.0), 1.0)
+    assert confidence(good, f) == pytest.approx(want)
+    monkeypatch.setattr(config, "CONFIDENCE_RULE", "min")
+    assert confidence(good, f) == pytest.approx(min(split, want))
+    assert confidence(good[:3], f) == 0.0

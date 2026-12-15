@@ -2,7 +2,7 @@ import pytest
 
 from hymnstring.contracts import PulseUnit, SyllableTimes
 from hymnstring.contracts.audio import PulseSection
-from hymnstring.nodes.pulse_unit.evaluate import hear, main, score, synthetic_text, test_hymn as make_hymn
+from hymnstring.nodes.pulse_unit.evaluate import hear, main, score, summary, synthetic_text, test_hymn as make_hymn
 from hymnstring.synth import true_values
 
 
@@ -95,3 +95,17 @@ def test_cli_count_zero_exits_2_with_no_traceback(capsys):
     assert captured.out == ""
     assert "--count must be at least 1" in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_summary_counts():
+    got = summary([1.0, 1.15, 2.0, 0.5, 1.05])
+
+    assert (got.w10, got.w20, got.octave) == pytest.approx((0.4, 0.6, 0.4))
+
+
+def test_cli_realism_flag(capsys):
+    main(["--first-seed", "0", "--count", "1", "--true-notes", "--realism"])
+
+    out = capsys.readouterr().out
+    assert "w10 " in out and "w20 " in out and "octave " in out
+    assert "sections found: " in out and " true" in out
