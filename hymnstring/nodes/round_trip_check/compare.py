@@ -27,7 +27,8 @@ class MotifPair:
 
     label: int
     phrases: tuple[int, int]
-    same_section: bool
+    same_section: bool  # both uses take their step from one input step section (NoteSpan.input_section); only such
+    # a pair is judged: across a step change a use's place carries about its level times the change in step
     d_steps: float
 
 
@@ -117,7 +118,7 @@ def motif_pairs(rd: Redraw) -> list[MotifPair]:
     for i, (a, na, da) in enumerate(uses):
         for b, nb, db in uses[i + 1:]:
             if a.label == b.label and a.chain != b.chain:
-                pairs.append(MotifPair(a.label, (na.phrase, nb.phrase), na.section == nb.section, db - da))
+                pairs.append(MotifPair(a.label, (na.phrase, nb.phrase), na.input_section == nb.input_section, db - da))
     return pairs
 
 

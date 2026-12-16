@@ -29,7 +29,10 @@ class NoteSpan:
     step_cents: float | None  # the step of its phrase's merged section
     cents: float | None  # cumulative cents in the hymn frame, a step change counted where it lands
     unit: int  # offset unit id
-    section: int  # merged step section id
+    section: int  # merged step section id (sections whose steps differ by under MERGE_LOG are one)
+    input_section: int  # index in the input StepSize of the section whose step its phrase takes (its own, or the
+    # neighbour it snapped to); two sections that merge keep their own indices here, so a motif is compared only
+    # within one of them
 
 
 @dataclass(frozen=True)
@@ -328,7 +331,8 @@ def draw(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: Pu
     spans = tuple(
         NoteSpan(float(starts[i]), float(ends[i]), int(ev.phrase[i]), int(ev.chain[i]), int(ev.syl[i]),
                  float(ev.length[i]), int(ev.hlevel[i]), None if np.isnan(ev_step[i]) else float(ev_step[i]),
-                 None if np.isnan(cents[i]) else float(cents[i]), int(ev_unit[i]), int(ev_group[i]))
+                 None if np.isnan(cents[i]) else float(cents[i]), int(ev_unit[i]), int(ev_group[i]),
+                 int(sec[ev.phrase[i]]))
         for i in notes
     )
     motif_spans = []

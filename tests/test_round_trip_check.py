@@ -11,7 +11,7 @@ from hymnstring.contracts.audio import PulseUnit, StepSize
 from hymnstring.contracts.judgement import PhraseString
 from hymnstring.harness import ContractError
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text, test_hymn as make_hymn
-from hymnstring.nodes.round_trip_check import RESOLUTION, run
+from hymnstring.nodes.round_trip_check import RESOLUTION, config, run
 from hymnstring.nodes.round_trip_check.compare import motif_pairs, phrase_stats, pulse_mismatch
 from hymnstring.nodes.round_trip_check.redraw import draw
 from hymnstring.notation import FlatNote, Motif, Move, SameLevel, parse_hymn, walk_chains, write_line
@@ -168,6 +168,61 @@ def test_motif_fault_fails():
                                        for e in report.phrases[index].errors), report.phrases[index]
                         return
     raise AssertionError("no motif fault could be made")
+
+
+def near_steps_input(seed=184, ratio=1.045):
+    """The seed's test hymn (two step sections) with its second section's step `ratio` times its first's. Under 5%
+    apart (MERGE_LOG), the two sections are one offset unit per chain."""
+    string, settings = make_hymn(seed)
+    sections = list(settings.sections)
+    sections[1] = sections[1].model_copy(update={"step_cents": sections[0].step_cents * ratio})
+    return given_for(string, settings.model_copy(update={"sections": tuple(sections)}))
+
+
+def phrase_side(rd, boundary_s):
+    """Phrase index -> 0 when the middle of its notes is before the boundary, else 1."""
+    mids = {}
+    for n in rd.note_spans:
+        mids.setdefault(n.phrase, []).append((n.start_s + n.end_s) / 2)
+    return {p: int(np.mean(m) >= boundary_s) for p, m in mids.items()}
+
+
+def test_motif_uses_in_two_merged_step_sections_are_not_compared():
+    given = near_steps_input()
+    steps = given.step_size.sections
+    assert len(steps) == 2 and abs(np.log(steps[1].step_cents / steps[0].step_cents)) < config.MERGE_LOG
+    rd = draw(parse_hymn(given.string.text), given.pitch_track, given.syllable_times, given.pulse_unit, given.step_size)
+    assert {n.section for n in rd.note_spans} == {0}  # merged: one offset unit per chain across both sections
+    side = phrase_side(rd, steps[1].start_s)
+    across = [m for m in motif_pairs(rd) if side[m.phrases[0]] != side[m.phrases[1]]]
+    assert across, "the test needs a motif used on both sides of the step change"
+
+    report = run(given)
+
+    assert not any(e.startswith("motif: ") for c in report.phrases for e in c.errors), \
+        [e for c in report.phrases for e in c.errors]
+    assert failing(report) == set()
+    assert not any(m.same_section for m in across)
+    assert all(n.input_section == side[n.phrase] for n in rd.note_spans)
+
+
+def test_motif_pairs_across_step_sections_make_one_note():
+    for seed in (2, 5, 8):
+        given = the_input(seed)
+        rd = draw(parse_hymn(given.string.text), given.pitch_track, given.syllable_times, given.pulse_unit,
+                  given.step_size)
+        across = sum(not m.same_section for m in motif_pairs(rd))
+        if across > 1:
+            break
+    else:
+        raise AssertionError("no hymn with motif pairs across step sections")
+
+    report = run(given)
+
+    motif_notes = [n for n in report.notes if "motif" in n]
+    assert motif_notes == [f"{across} motif pairs span different step sections and were not compared"]
+    assert report.notes[-1] == RESOLUTION
+    assert not any("motif" in n for n in run(the_input(0)).notes)  # one step section: every pair is compared
 
 
 def test_wrong_pulse_is_a_note_not_a_failure():

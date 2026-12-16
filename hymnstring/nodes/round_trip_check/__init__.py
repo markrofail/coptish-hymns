@@ -7,11 +7,14 @@ track (one offset per chain in a step section, one drift for the hymn) and compa
 
 - `pitch:` a phrase fails when a stretch of its voiced frames is too long off the line, or its median error is too big;
 - `join:` ... or its error jumps from the previous phrase of its chain;
-- `motif:` ... or a motif sung in it disagrees with its other uses in the same step section.
+- `motif:` ... or a motif sung in it disagrees with its other uses in the same input step section. Two input sections
+  whose steps merge into one offset unit (MERGE_LOG) still count as two here: across a step change a use's place
+  carries about its level times the change in step, so such pairs are not compared.
 
 What the check cannot say about a phrase is a caveat on it (a step section that drifts when refitted, a step taken from
 the next section, nothing voiced, no step); what applies to the whole report (a suspect pulse unit, the resolution,
-motifs that differ across step sections) is a note. All thresholds are in steps and half notes: see `config`.
+how many motif pairs span different step sections and were not compared) is a note. All thresholds are in steps and
+half notes: see `config`.
 
 Known limits:
 - It finds changes of RESOLUTION_HALF_NOTES half notes of line or more. Smaller changes, and changes that leave the
@@ -96,19 +99,17 @@ def run(data: RoundTripInput) -> RoundTripReport:
                 f"join: the pitch jumps {s.join_steps:.2f} steps from the previous phrase of its chain "
                 f"(bar {config.JOIN_STEPS:g}), at {where}")
     notes = []
-    for pair in motif_pairs(rd):
+    pairs = motif_pairs(rd)
+    for pair in pairs:
         a, b = pair.phrases
-        if abs(pair.d_steps) <= config.MOTIF_STEPS:
-            continue
-        if pair.same_section:
+        if pair.same_section and abs(pair.d_steps) > config.MOTIF_STEPS:
             for mine, other in ((a, b), (b, a)):
                 found.setdefault(mine, []).append(
                     f"motif: motif {pair.label} sits {abs(pair.d_steps):.2f} steps from its use in "
                     f"{data.string.phrases[other].phrase_id} (bar {config.MOTIF_STEPS:g}), at {_span(rd, mine)}")
-        else:
-            notes.append(f"motif {pair.label} differs by {abs(pair.d_steps):.2f} steps between "
-                         f"{data.string.phrases[a].phrase_id} and {data.string.phrases[b].phrase_id}, which are in "
-                         "different step sections: not counted as a fault")
+    if across := sum(not pair.same_section for pair in pairs):
+        notes.append(f"{across} motif pair{'s span' if across > 1 else ' spans'} different step sections and "
+                     f"{'were' if across > 1 else 'was'} not compared")
     mismatch = pulse_mismatch(hymn, data.syllable_times, data.pulse_unit)
     if mismatch > config.PULSE_SUSPECT:
         notes.insert(0, f"pulse unit suspect: the phrase lengths differ from the written lengths by a factor of "
