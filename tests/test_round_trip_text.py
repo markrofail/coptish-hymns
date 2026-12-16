@@ -83,6 +83,27 @@ def test_each_lyric_fault_is_named(fault):
     assert found > 50
 
 
+def test_a_string_with_no_syllables_fails_every_phrase_against_a_text_with_some():
+    hymn = parse_hymn("p1 ltr: 2 ^ 1\np2 ltr: 2")
+    assert written_syllables(hymn) == []
+
+    errors = text_errors(hymn, text_of(["ⲁ", "ⲃ"]))
+
+    assert set(errors) == {0, 1}
+    assert all(e.startswith("text: ") for es in errors.values() for e in es)
+    assert text_errors(hymn, PreparedText(fingerprint="t", tradition="greco_bohairic", syllables=(), lines=())) == {}
+
+
+def test_a_text_with_no_syllables_fails_the_phrases_that_have_some():
+    hymn = parse_hymn("p1 ltr: ⲁ:2 ⲃ:2\np2 ltr: ⲅ:2")
+    empty = PreparedText(fingerprint="t", tradition="greco_bohairic", syllables=(), lines=())
+
+    errors = text_errors(hymn, empty)
+
+    assert set(errors) == {0, 1}
+    assert all(e.startswith("text: ") for es in errors.values() for e in es)
+
+
 def input_with(string, text):
     payload = json.loads((EXAMPLES / "round_trip_input.json").read_text(encoding="utf-8"))
     payload["string"] = json.loads(string.model_dump_json())

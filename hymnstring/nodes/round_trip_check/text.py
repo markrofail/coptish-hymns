@@ -20,7 +20,8 @@ def written_syllables(hymn: Hymn) -> list[tuple[str, int]]:
 
 
 def text_errors(hymn: Hymn, text: PreparedText) -> dict[int, list[str]]:
-    """Phrase index to its `text: ` errors. A gap in the string (the text has syllables it lacks) is put on the
+    """Phrase index to its `text: ` errors. Invariant: when the two syllable lists differ, at least one phrase has an
+    error (a string with no syllables at all puts it on every phrase). A gap in the string (the text has syllables it lacks) is put on the
     phrases either side of it, and a run of like syllables there counts as one place."""
     written = written_syllables(hymn)
     got = [syllable for syllable, _ in written]
@@ -41,7 +42,7 @@ def text_errors(hymn: Hymn, text: PreparedText) -> dict[int, list[str]]:
         while hi < len(got) and got[hi] in values:
             hi += 1
         near = range(max(lo - 1, 0), min(hi + 1, len(written))) if b1 == b0 else range(lo, hi)
-        phrases = {written[i][1] for i in near}
+        phrases = {written[i][1] for i in near} or set(range(len(hymn.phrases)))  # a string with no syllables
         for phrase in sorted(phrases):
             errors.setdefault(phrase, []).append(message)
     return errors
