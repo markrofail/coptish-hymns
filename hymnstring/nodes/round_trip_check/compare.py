@@ -111,7 +111,8 @@ def motif_pairs(rd: Redraw) -> list[MotifPair]:
         if len(frames) < config.MIN_FRAMES:
             continue
         offset = np.array([rd.offsets[int(u)] for u in rd.unit[frames]])
-        measured = float(np.median(rd.residual[frames] + offset)) + first.level * first.step_cents
+        measured = float(np.median(rd.residual[frames] + offset)) + first.cents  # the line at its first note, plus
+        # how far the measured pitch sits from the line through the use's frames
         expected = first.cents + (m.expected_level - first.level) * first.step_cents
         uses.append((m, first, (measured - expected) / first.step_cents))
     pairs = []

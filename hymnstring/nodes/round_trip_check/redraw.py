@@ -26,8 +26,8 @@ class NoteSpan:
     syllable: int  # the syllable it sounds in; -1 before the first
     length: float  # in half-note units
     level: int  # hymn level (chains placed by their motifs, as the synthesiser does)
-    step_cents: float | None  # the step of its phrase's merged section
-    cents: float | None  # cumulative cents in the hymn frame, a step change counted where it lands
+    step_cents: float | None  # the step of its phrase's section (its own, or the neighbour it snapped to)
+    cents: float | None  # the line's cents in the hymn frame: each move counted at the step where it lands
     unit: int  # offset unit id
     section: int  # merged step section id (sections whose steps differ by under MERGE_LOG are one)
     input_section: int  # index in the input StepSize of the section whose step its phrase takes (its own, or the
@@ -55,10 +55,10 @@ class Redraw:
 
     t: np.ndarray  # frame times, s
     measured: np.ndarray  # cents (100 Hz = 0), NaN when unvoiced
-    predicted: np.ndarray  # hymn level x the step of its section, NaN in pauses and outside the string
+    predicted: np.ndarray  # the line's cents (NoteSpan.cents) of the note sounding; NaN in pauses, outside the string
     phrase: np.ndarray  # int, phrase index per frame, -1 outside any event
     unit: np.ndarray  # int, offset unit id per frame, -1 outside any event
-    step_of_phrase: tuple[float | None, ...]  # None: no step section has a step
+    step_of_phrase: tuple[float | None, ...]  # the step of its section (own or snapped); None: no section has a step
     unit_of_phrase: tuple[float, ...]  # pulse unit (half note, s) per phrase
     snapped: tuple[bool, ...]  # the phrase took a neighbouring step section's step
     residual: np.ndarray  # measured - predicted - offset - drift, octave-folded, cents
@@ -136,15 +136,20 @@ class _ByTime:
                        0, len(self.values) - 1)
 
 
-def _share_of_time(ev: _Events, mid: np.ndarray, width: np.ndarray, by: _ByTime) -> np.ndarray:
-    """For each phrase, the id of the section of `by` holding most of its note time (-1 for a phrase with no
-    laid-out note)."""
+def _share_of_time(ev: _Events, starts: np.ndarray, ends: np.ndarray, by: _ByTime) -> np.ndarray:
+    """For each phrase, the id of the section of `by` holding most of its note time, each note's time shared among
+    the sections it overlaps (-1 for a phrase with no laid-out note). The first section reaches back and the last
+    forward without end, as in `_ByTime.index`. Counted whole at its middle, one long note just past a change could
+    carry its phrase over (dev seed 23: 0.74 s of note, 0.39 s of it past the change, outweighed 0.88 s before it)."""
+    edges = np.concatenate([[-np.inf], by.starts[1:], [np.inf]])
+    laid = ev.is_note & np.isfinite(starts)
+    lo, hi = np.where(laid, starts, 0.0), np.where(laid, ends, 0.0)
+    overlap = np.clip(np.minimum(hi[:, None], edges[None, 1:]) - np.maximum(lo[:, None], edges[None, :-1]), 0, None)
     out = np.full(ev.n_phrases, -1)
-    section = by.index(mid)
     for p in range(ev.n_phrases):
-        m = (ev.phrase == p) & ev.is_note & np.isfinite(mid)
+        m = (ev.phrase == p) & laid
         if m.any():
-            out[p] = int(np.argmax(np.bincount(section[m], weights=width[m], minlength=len(by.values))))
+            out[p] = int(np.argmax(overlap[m].sum(axis=0)))
     return out
 
 
@@ -155,24 +160,43 @@ def _spread(a: float, b: float, rng: np.ndarray, weights: np.ndarray, out_s, out
     out_e[rng] = a + (b - a) * cum[1:] / cum[-1]
 
 
+LAYOUT_PASSES = 4  # at most this many layouts at the phrases' units; one or two settle almost every hymn
+
+
 def _layout(ev: _Events, times: np.ndarray, pulse: _ByTime) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Start and end of every event, and the pulse unit of each phrase. Each syllable's notes (and the pauses
     inside it) fill its window in proportion to length x the unit of their phrase, so a syllable that runs across a
-    tempo change is not laid out at one tempo; the pauses between syllables fill the gap."""
+    tempo change is not laid out at one tempo; the pauses between syllables fill the gap.
+
+    A first pass at one tempo gives each phrase the pulse section holding most of its time. The syllables are then
+    laid out at those units, and again whenever that layout puts a phrase in another section, until the two agree
+    (at most LAYOUT_PASSES times): one syllable sung through a whole phrase and across a tempo change can put most of
+    that phrase past the change at one tempo, though it is sung before it (dev seed 208)."""
     n, nsyl = len(ev.length), len(ev.syl_first)
     if nsyl != len(times):
         raise ValueError(f"string has {nsyl} syllables, times have {len(times)}")
     starts, ends = np.full(n, np.nan), np.full(n, np.nan)
-    # a first pass at one tempo gives each phrase the pulse section holding most of its time
     for k in range(nsyl):
         nxt = ev.syl_first[k + 1] if k + 1 < nsyl else n
         rng = np.arange(ev.syl_first[k], nxt)
         _spread(times[k][0], max(times[k + 1][0] if k + 1 < nsyl else times[k][1], times[k][1]), rng,
                 ev.length[rng], starts, ends)
     unit = np.full(ev.n_phrases, float(np.median(pulse.values)))
-    chosen = _share_of_time(ev, (starts + ends) / 2, ends - starts, pulse)
-    unit[chosen >= 0] = pulse.values[chosen[chosen >= 0]]
-    weight = ev.length * unit[ev.phrase]
+    for done in range(LAYOUT_PASSES):
+        chosen = _share_of_time(ev, starts, ends, pulse)
+        again = unit.copy()
+        again[chosen >= 0] = pulse.values[chosen[chosen >= 0]]
+        if done and np.array_equal(again, unit):
+            break
+        unit = again
+        starts, ends = _at_units(ev, times, ev.length * unit[ev.phrase])
+    return starts, ends, unit
+
+
+def _at_units(ev: _Events, times: np.ndarray, weight: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each syllable's notes and inner pauses fill its window in proportion to `weight`; the pauses after its last
+    note fill the gap to the next syllable in proportion to length."""
+    n, nsyl = len(ev.length), len(ev.syl_first)
     starts, ends = np.full(n, np.nan), np.full(n, np.nan)
     for k in range(nsyl):
         a, b = times[k]
@@ -184,15 +208,16 @@ def _layout(ev: _Events, times: np.ndarray, pulse: _ByTime) -> tuple[np.ndarray,
             g0 = ends[last]
             g1 = times[k + 1][0] if k + 1 < nsyl else g0 + weight[gap].sum()
             _spread(g0, max(g1, g0), gap, ev.length[gap], starts, ends)
-    return starts, ends, unit
+    return starts, ends
 
 
 def _predict_cents(ev: _Events, step_at: np.ndarray) -> np.ndarray:
     """Cents of every note in the hymn frame: each move between consecutive notes counts its hymn levels at the
-    step in force where it lands, as the synthesiser grows cents section by section."""
+    step in force where it lands, as the synthesiser grows cents section by section. A note with no step has none
+    (NaN) and the path goes on from the note before it."""
     cents = np.full(len(ev.length), np.nan)
     prev_c, prev_h = 0.0, None
-    for i in np.flatnonzero(ev.is_note):
+    for i in np.flatnonzero(ev.is_note & np.isfinite(step_at)):
         c = 0.0 if prev_h is None else prev_c + (ev.hlevel[i] - prev_h) * step_at[i]
         cents[i] = prev_c = c
         prev_h = ev.hlevel[i]
@@ -243,13 +268,13 @@ def _snap(ev: _Events, sec: np.ndarray, starts, ends, step: _ByTime, measured: n
     return sec
 
 
-def _merge(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Adjacent sections with nearly the same step are one unit, at their mean step: the group of each section and
-    the step of each group."""
+def _merge(values: np.ndarray) -> np.ndarray:
+    """Adjacent sections with nearly the same step share their offsets (one unit per chain); each is still drawn at its
+    own step. The group of each section."""
     group = np.zeros(len(values), int)
     for j in range(1, len(values)):
         group[j] = group[j - 1] + (abs(np.log(values[j] / values[j - 1])) >= config.MERGE_LOG)
-    return group, np.array([values[group == g].mean() for g in range(group.max() + 1)])
+    return group
 
 
 def _fit(measured, predicted, t, unit, phrase) -> tuple[dict[int, float], float, np.ndarray]:
@@ -301,22 +326,27 @@ def draw(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: Pu
     with np.errstate(invalid="ignore", divide="ignore"):
         f0 = np.array([np.nan if v is None else v for v in track.f0_hz])
         measured = 1200 * np.log2(f0 / 100.0)
-    own = _share_of_time(ev, (starts + ends) / 2, ends - starts, by_step)  # a phrase sits in one step section
+    own = _share_of_time(ev, starts, ends, by_step)  # a phrase sits in one step section
     has_step = not np.isnan(by_step.values).any()
     sec = _snap(ev, own, starts, ends, by_step, measured, hop) if has_step else own
     snapped = tuple(bool(a != b) for a, b in zip(sec, own))
     if has_step:
-        group, values = _merge(by_step.values)
+        group = _merge(by_step.values)
         phrase_group = np.where(sec >= 0, group[np.clip(sec, 0, None)], -1)
-        step_of_phrase = tuple(None if g < 0 else float(values[g]) for g in phrase_group)
+        step_of_phrase = tuple(None if j < 0 else float(by_step.values[j]) for j in sec)
     else:
         phrase_group = np.where(sec >= 0, 0, -1)
         step_of_phrase = (None,) * ev.n_phrases
     ev_group = phrase_group[ev.phrase]
-    ev_step = np.array([np.nan if g < 0 or not has_step else values[g] for g in ev_group])
+    ev_sec = sec[ev.phrase]
+    ev_step = np.where((ev_sec >= 0) & has_step, by_step.values[np.clip(ev_sec, 0, None)], np.nan)
     ev_unit = np.where(ev_group >= 0, ev.chain * (int(phrase_group.max()) + 1) + ev_group, -1)
-    pred_ev = np.where(ev.is_note, ev.hlevel * ev_step, np.nan)
+    # the line is the string's cents, each move counted at the step of the section it lands in, as the synthesiser
+    # sings it: within one step it is level x step plus a constant per unit, which the unit's offset takes; across
+    # two merged sections it stays exact, where level x their mean step was off by level x half their difference
+    # (dev seed 209: joins up to 0.27 steps on a correct string)
     cents = _predict_cents(ev, ev_step)
+    pred_ev = np.where(ev.is_note, cents, np.nan)
     valid = np.flatnonzero(np.isfinite(starts))
     pos = np.searchsorted(starts[valid], t, side="right") - 1
     idx = np.where(pos >= 0, valid[np.clip(pos, 0, None)], -1)

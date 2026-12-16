@@ -2,8 +2,9 @@
 
 Order: the track must reach the last syllable; then the text check (the string's written syllables against the
 text's, exactly), and when they differ the phrases with a difference fail and the pitch is not checked. Otherwise
-the string is redrawn on the syllable times with the step and pulse unit looked up by time, fitted to the pitch
-track (one offset per chain in a step section, one drift for the hymn) and compared phrase by phrase:
+the string is redrawn on the syllable times with the step and pulse unit looked up by time (the line in cents, each
+move counted at the step where it lands), fitted to the pitch track (one offset per chain in a step section, one drift
+for the hymn) and compared phrase by phrase:
 
 - `pitch:` a phrase fails when a stretch of its voiced frames is too long off the line, or its median error is too big;
 - `join:` ... or its error jumps from the previous phrase of its chain;

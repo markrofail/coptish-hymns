@@ -161,8 +161,8 @@ def test_snap_to_neighbour_section():
 def test_sections_within_5_percent_merge():
     hymn, truth = sung(1, steps=(150.0, 155.0))
     rd = draw_truth(hymn, truth)
-    assert rd.step_of_phrase == pytest.approx((152.5,) * 12)
-    assert len({n.unit for n in rd.note_spans}) == len({n.chain for n in rd.note_spans})
+    assert rd.step_of_phrase == pytest.approx((150.0,) * 6 + (155.0,) * 6)  # each drawn at its own step
+    assert len({n.unit for n in rd.note_spans}) == len({n.chain for n in rd.note_spans})  # one offset unit per chain
     far = draw_truth(hymn, truth, step=with_steps(truth, [(s.start_s, s.end_s, v) for s, v in
                                                           zip(truth.step_size.sections, (150.0, 190.0))]))
     assert len({n.unit for n in far.note_spans}) > len({n.chain for n in far.note_spans})
