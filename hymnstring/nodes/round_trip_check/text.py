@@ -21,7 +21,7 @@ def written_syllables(hymn: Hymn) -> list[tuple[str, int]]:
 
 def text_errors(hymn: Hymn, text: PreparedText) -> dict[int, list[str]]:
     """Phrase index to its `text: ` errors. A gap in the string (the text has syllables it lacks) is put on the
-    phrases either side of it."""
+    phrases either side of it, and a run of like syllables there counts as one place."""
     written = written_syllables(hymn)
     got = [syllable for syllable, _ in written]
     want = [unicodedata.normalize("NFC", s.text) for s in text.syllables]
@@ -33,10 +33,15 @@ def text_errors(hymn: Hymn, text: PreparedText) -> dict[int, list[str]]:
         if op == "equal":
             continue
         message = f"text: {op}: text syllables {a0}-{a1} {want[a0:a1]} vs string syllables {b0}-{b1} {got[b0:b1]}"
-        if b1 > b0:
-            phrases = {written[b0][1]}
-        else:
-            phrases = {written[i][1] for i in (b0 - 1, b0) if 0 <= i < len(written)}
+        lo, hi = (b0, b1) if b1 > b0 else (b0, b0)  # the string's syllables at fault, or the gap
+        values = set(got[b0:b1] or want[a0:a1])
+        # a like syllable next to the fault is as likely the one at fault: the diff puts it at one end of the run
+        while lo > 0 and got[lo - 1] in values:
+            lo -= 1
+        while hi < len(got) and got[hi] in values:
+            hi += 1
+        near = range(max(lo - 1, 0), min(hi + 1, len(written))) if b1 == b0 else range(lo, hi)
+        phrases = {written[i][1] for i in near}
         for phrase in sorted(phrases):
             errors.setdefault(phrase, []).append(message)
     return errors

@@ -70,10 +70,14 @@ def test_each_lyric_fault_is_named(fault):
         for k in range(len(written) - 1):
             if fault == "swap" and written[k][0] == written[k + 1][0]:
                 continue
-            if fault in ("drop", "duplicate") and written[k][0] in {written[k - 1][0] if k else None, written[k + 1][0]}:
-                continue  # one of two like syllables in a row: which one is at fault can't be told
             errors = text_errors(hymn, text_of(faulted([s for s, _ in written], k, fault)))
-            assert written[k][1] in errors, (seed, k, fault)
+            like = [j for j in (k - 1, k + 1) if 0 <= j < len(written) and written[j][0] == written[k][0]]
+            if fault in ("drop", "duplicate") and like:
+                # one of two like syllables in a row: the diff can't tell which is at fault, so it may name either
+                assert errors, (seed, k, fault)
+                assert set(errors) & {written[j][1] for j in [k, *like]}, (seed, k, fault)
+            else:
+                assert written[k][1] in errors, (seed, k, fault)
             assert all(e.startswith("text: ") for es in errors.values() for e in es)
             found += 1
     assert found > 50
