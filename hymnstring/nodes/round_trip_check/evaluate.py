@@ -64,8 +64,9 @@ class FaultRow:
     kind: str
     size: float | None  # half notes of line moved; None for a text fault
     caught: bool  # a phrase fails that did not fail in the correct string (for a text fault: with a `text:` error)
-    motif_eligible: bool  # a motif fault with another use of the label in the same step section
+    motif_eligible: bool  # a motif fault with another use of the label in the same input step section (true step)
     motif_caught: bool  # ... and a new `motif:` error
+    phrase: str = ""  # id of the first phrase the fault touches
 
 
 @dataclass(frozen=True)
@@ -174,7 +175,8 @@ def evaluate_seed(seed: int, realism: bool, inputs: str, cache: Path) -> tuple[H
         for planted in plant(hymn, kind, seed, FAULTS_PER_KIND):
             report = check(to_string(planted.hymn), chosen)
             if kind in TEXT_KINDS:
-                faults.append(FaultRow(seed, kind, None, bool(_with_error(report, "text:")), False, False))
+                faults.append(FaultRow(seed, kind, None, bool(_with_error(report, "text:")), False, False,
+                                       hymn.phrases[planted.site].phrase_id))
                 continue
             size = 0.0 if kind.startswith("motif") else size_half_notes(
                 hymn, planted.hymn, truth.syllable_times, truth.pulse_unit, truth.step_size)
@@ -182,7 +184,9 @@ def evaluate_seed(seed: int, realism: bool, inputs: str, cache: Path) -> tuple[H
             eligible = kind.startswith("motif") and any(
                 pair.same_section and pair.label == planted.info["label"]
                 and planted.info["chain"] in (chain_of[pair.phrases[0]], chain_of[pair.phrases[1]]) for pair in pairs)
-            faults.append(FaultRow(seed, kind, size, bool(new), eligible, bool(_with_error(report, "motif:") - base_motif)))
+            motif_caught = bool(_with_error(report, "motif:") - base_motif)
+            faults.append(FaultRow(seed, kind, size, bool(new), eligible, motif_caught,
+                                   hymn.phrases[planted.site].phrase_id))
     return row, faults
 
 
@@ -224,6 +228,34 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
     return out
 
 
+def masking_lines(summary: Summary) -> list[str]:
+    """A fault is caught only through a phrase that passes in the correct string, so a phrase that already fails there
+    (with node inputs, a node error) can hide one. For each kind of bar: how many faults were missed and how many of
+    those sit in a hymn whose correct string fails, and the share caught over the hymns whose correct string passes.
+    Then each missed fault of BIG_HALF_NOTES or more, and each missed same-section motif fault. No bar uses these."""
+    passing = {h.seed for h in summary.hymns if not h.failing}
+    sized = [f for f in summary.faults if f.kind in SIZED_KINDS and f.size is not None and f.size > 0]
+    motif = [f for f in summary.faults if f.motif_eligible]
+    lines = ["masking (a phrase that already fails in the correct string can hide a fault):"]
+    for name, rows, caught in (("faults >=2", [f for f in sized if f.size >= 2], lambda f: f.caught),
+                               (f"faults >={BIG_HALF_NOTES}", [f for f in sized if f.size >= BIG_HALF_NOTES],
+                                lambda f: f.caught),
+                               ("same-section motif", motif, lambda f: f.motif_caught)):
+        missed = [f for f in rows if not caught(f)]
+        clean = [f for f in rows if f.seed in passing]
+        hit = sum(caught(f) for f in clean)
+        lines.append(f"  {name}: missed {len(missed)}, {sum(f.seed not in passing for f in missed)} of them in a hymn "
+                     f"whose correct string fails; over the {len(passing)} hymns whose correct string passes caught "
+                     f"{hit}/{len(clean)} ({_share(hit, len(clean)):.1%})")
+    for f in summary.faults:
+        big = f.kind in SIZED_KINDS and f.size is not None and f.size >= BIG_HALF_NOTES and not f.caught
+        if big or (f.motif_eligible and not f.motif_caught):
+            size = f" size {f.size:.1f}" if big else ""
+            lines.append(f"  missed: seed {f.seed} {f.kind}{size} at {f.phrase}; correct string "
+                         f"{'passes' if f.seed in passing else 'fails'} with these inputs")
+    return lines
+
+
 def report_lines(summary: Summary) -> list[str]:
     """The figures, then a verdict line per bar and an overall one."""
     hymns, faults = summary.hymns, summary.faults
@@ -256,6 +288,7 @@ def report_lines(summary: Summary) -> list[str]:
     lines.append(f"motif faults with another use in the same step section: caught {sum(f.motif_caught for f in motif)}/{len(motif)}")
     text = [f for f in faults if f.kind in TEXT_KINDS]
     lines.append(f"text faults caught: {sum(f.caught for f in text)}/{len(text)}")
+    lines += masking_lines(summary)
     lines.append("wrong inputs flagged: " + ", ".join(
         f"{label} {sum(h.flagged.get(label, False) for h in hymns)}/{len(hymns)}" for label, _, _ in SANITY))
     held = bars(summary)

@@ -65,6 +65,31 @@ def test_node_inputs_demand_that_each_failing_hymn_passes_with_true_inputs():
     assert "seed 3: p2; with true inputs: passes (node error); step-suspect caveat on a failing phrase: yes" in lines
 
 
+def test_masking_by_a_failing_correct_string_is_reported_without_moving_a_bar():
+    s = good_summary("node")
+    hymns = (HymnRow(0, ("p2",), True, False, dict(FLAGGED)),) + s.hymns[1:]
+    faults = s.faults + (
+        FaultRow(0, "step1", 15.0, False, False, False, "p2"),  # missed where the correct string fails
+        FaultRow(1, "swap", 3.0, False, False, False, "p4"),  # missed where it passes
+        FaultRow(0, "motif2", 0.0, False, True, False, "p5"),
+    )
+    masked = Summary("node", False, hymns, faults)
+
+    lines = report_lines(masked)
+
+    assert [label for label, _ in bars(masked)] == [label for label, _ in bars(Summary("node", False, hymns, faults))]
+    assert "  faults >=2: missed 2, 1 of them in a hymn whose correct string fails; over the 9 hymns whose correct " \
+           "string passes caught 18/19 (94.7%)" in lines
+    assert "  faults >=12: missed 1, 1 of them in a hymn whose correct string fails; over the 9 hymns whose correct " \
+           "string passes caught 9/9 (100.0%)" in lines
+    assert "  same-section motif: missed 1, 1 of them in a hymn whose correct string fails; over the 9 hymns whose " \
+           "correct string passes caught 9/9 (100.0%)" in lines
+    assert "  missed: seed 0 step1 size 15.0 at p2; correct string fails with these inputs" in lines
+    assert "  missed: seed 0 motif2 at p5; correct string fails with these inputs" in lines
+    assert not any("seed 1 swap" in line for line in lines)  # under 12 half notes: counted, not listed
+    assert sum(line.startswith("bar ") for line in lines) == len(bars(masked))
+
+
 def test_realism_is_reported_not_judged():
     s = good_summary(realism=True)
     flawed = Summary("node", True, (HymnRow(0, ("p1",), False, False, {}),) + s.hymns[1:], s.faults)
