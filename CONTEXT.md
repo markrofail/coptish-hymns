@@ -160,7 +160,7 @@ Sources: https://en.wikipedia.org/wiki/Coptic_script and https://en.wikipedia.or
 | Pitch contour | RMVPE | Built for vocal pitch and robust to noise; an ONNX port runs with onnxruntime at 10 ms frames: https://huggingface.co/Scicom-intl/rmvpe-onnx. Lighter fallbacks: CREPE, pYIN (librosa). |
 | Pulse unit | Own code, plus Beat This! for cymbal hits | https://pypi.org/project/beat-this/ |
 | Lyric aligner | torchaudio 2.2.2's `MMS_FA` pipeline with `torchaudio.functional.forced_align` and its star token | Meta's MMS, by way of romanisation. It has Intel Mac builds for Python 3.10 to 3.12 and pins torch 2.2.2. It stays behind the aligner node's interface, because torchaudio removed this API in 2.9. The weights are CC-BY-NC 4.0, non-commercial. |
-| Agents | Claude, through the Anthropic Python SDK | Key from `ANTHROPIC_API_KEY`; model name pinned in one config value; every call recorded and replayable. |
+| Agents | Claude, through Claude Code's scripted mode (`claude -p`) on the owner's Pro login | Owner's decision, 2026-12-16. The Anthropic Python SDK with `ANTHROPIC_API_KEY` is the other choice of one config setting. Model name pinned in one config value; every call recorded and replayable. Pro's usage limits bound how many calls an evaluation can make. |
 
 Why the agents don't listen to the audio: PitchBench, a 2026 benchmark, found current audio-language models don't hear pitch reliably, even on simple synthetic tones (https://benchmarklist.com/benchmarks/pitchbench/). So specialist models measure the audio, and the LLM reasons over text, numbers and plots.
 

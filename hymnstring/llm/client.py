@@ -1,7 +1,9 @@
 """The one LLM client wrapper: every call is recorded under a hash of its inputs.
 
-Tests run in replay mode and never call the API. Set HYMNSTRING_LLM=record to
-make real calls and save them. Record mode never replaces a recording: when the
+Tests run in replay mode and never call Claude. Set HYMNSTRING_LLM=record to
+make real calls and save them. A call goes through Claude Code's scripted mode
+(`claude -p`) by default, which needs Claude Code signed in (run `claude`, then
+`/login`); with config.BACKEND = "api" it goes to the API with ANTHROPIC_API_KEY. Record mode never replaces a recording: when the
 file for a call already exists, its answer is returned and no call is made. To
 re-record a call, delete its file. A caller's `check` refuses an answer by raising LLMError:
 a new answer that fails it is not saved, and a stored one that fails it is reported with its path. A saved recording holds the hashes of the
@@ -11,6 +13,8 @@ system prompt and the schema, not their text; the key is over the full request.
 import hashlib
 import json
 import os
+import subprocess
+import tempfile
 import threading
 from pathlib import Path
 from collections.abc import Callable
@@ -21,6 +25,10 @@ import anthropic
 from hymnstring.llm import config
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+BACKENDS = ("claude_code", "api")
+# Claude Code would use these instead of the owner's login.
+_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE")
+_run = subprocess.run  # looked up at call time, so tests can replace it
 
 
 class LLMError(RuntimeError):
@@ -41,12 +49,16 @@ class Recorder:
         store: Path,
         mode: Literal["replay", "record"] | None = None,
         client: object | None = None,
+        run: Callable[..., subprocess.CompletedProcess] | None = None,
     ):
+        if config.BACKEND not in BACKENDS:
+            raise ValueError(f"config.BACKEND must be 'claude_code' or 'api', not {config.BACKEND!r}")
         self.store = Path(store)
         self.mode = mode or os.environ.get("HYMNSTRING_LLM") or "replay"
         if self.mode not in ("replay", "record"):
             raise ValueError(f"HYMNSTRING_LLM must be replay or record, not {self.mode!r}")
         self._client = client
+        self._runner = run
         self._lock = threading.Lock()
 
     def _request(self, system: str, user: str, schema: dict) -> dict:
@@ -101,6 +113,54 @@ class Recorder:
         return parsed
 
     def _call(self, system: str, user: str, schema: dict) -> dict:
+        if config.BACKEND == "claude_code":
+            return self._call_claude_code(system, user, schema)
+        return self._call_api(system, user, schema)
+
+    def _call_claude_code(self, system: str, user: str, schema: dict) -> dict:
+        argv = [
+            config.CLAUDE_BIN, "-p", "--safe-mode", "--tools", "", "--strict-mcp-config",
+            "--no-session-persistence", "--disable-slash-commands",
+            "--model", config.MODEL, "--effort", config.EFFORT,
+            "--system-prompt", system, "--json-schema", _canonical(schema), "--output-format", "json",
+        ]
+        env = {k: v for k, v in os.environ.items() if k not in _CREDENTIALS}
+        run = self._runner or _run
+        try:
+            with tempfile.TemporaryDirectory() as cwd:  # one per call: calls run in parallel
+                done = run(
+                    argv, input=user, capture_output=True, text=True, env=env, cwd=cwd,
+                    timeout=config.CLAUDE_TIMEOUT_S,
+                )
+        except FileNotFoundError:
+            raise LLMError(
+                f"Claude Code ({config.CLAUDE_BIN!r}) was not found; install it and sign in "
+                "(run `claude`, then `/login`), or set config.BACKEND = 'api'"
+            ) from None
+        except subprocess.TimeoutExpired:
+            raise LLMError(f"Claude Code timed out after {config.CLAUDE_TIMEOUT_S} s") from None
+        if done.returncode != 0:
+            raise LLMError(f"Claude Code exited with code {done.returncode}: {(done.stderr or '')[:300]}")
+        try:
+            out = json.loads(done.stdout)
+        except json.JSONDecodeError:
+            raise LLMError(f"Claude Code's output is not JSON: {(done.stdout or '')[:300]!r}") from None
+        if not isinstance(out, dict):
+            raise LLMError(f"Claude Code's output is not a JSON object: {done.stdout[:300]!r}")
+        if out.get("is_error"):
+            raise LLMError(f"Claude Code reported an error: {str(out.get('result'))[:300]}")
+        if out.get("structured_output") is None:
+            raise LLMError(f"Claude Code gave no structured_output: {str(out.get('result'))[:300]}")
+        return {
+            "text": json.dumps(out["structured_output"], ensure_ascii=False),
+            "stop_reason": out.get("stop_reason"),
+            "model": ",".join(sorted(out.get("modelUsage") or {})),
+            "usage": out.get("usage"),
+            "backend": "claude_code",
+            "cost_estimate_usd": out.get("total_cost_usd"),
+        }
+
+    def _call_api(self, system: str, user: str, schema: dict) -> dict:
         with self._lock:
             if self._client is None:
                 self._client = anthropic.Anthropic(max_retries=5)
@@ -133,4 +193,5 @@ class Recorder:
             "stop_reason": message.stop_reason,
             "model": message.model,
             "usage": dict(usage),
+            "backend": "api",
         }

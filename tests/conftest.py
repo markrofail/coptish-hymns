@@ -1,16 +1,23 @@
 import anthropic
 import pytest
 
+import hymnstring.llm.client
+
 
 @pytest.fixture(autouse=True)
 def no_real_api(monkeypatch):
-    """Tests replay only: HYMNSTRING_LLM is replay and anthropic.Anthropic can't be built."""
+    """Tests replay only: HYMNSTRING_LLM is replay; anthropic.Anthropic and the claude program can't be run."""
     monkeypatch.setenv("HYMNSTRING_LLM", "replay")
 
     def refuse(*args, **kwargs):
         pytest.fail("a test constructed anthropic.Anthropic; tests must never call the API")
 
     monkeypatch.setattr(anthropic, "Anthropic", refuse)
+
+    def refuse_claude(*args, **kwargs):
+        pytest.fail("a test ran Claude Code; tests must never call Claude")
+
+    monkeypatch.setattr(hymnstring.llm.client, "_run", refuse_claude)
 
 
 @pytest.fixture(scope="session")

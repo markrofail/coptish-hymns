@@ -26,7 +26,7 @@ The design was made in a Claude chat you can't see. Read CONTEXT.md (design deci
 - When separation is needed, try `audio-separator` 0.24.1 on PyTorch 2.2.2 first. If it fails, use Demucs 4.1.0. As a last resort, separate on another machine and cache the stems.
 - Use Python 3.11 or 3.12 in a virtual environment, with pinned dependencies. Python must stay at 3.12 or earlier on this Mac, because torch 2.2.2 and torchaudio 2.2.2 have no Intel Mac wheels for 3.13.
 - Keep model weights in a cache outside the repo. Never commit audio, weights or API keys, and keep test fixtures small.
-- The two agents read `ANTHROPIC_API_KEY` from the environment, and the model name lives in one config value.
+- The two agents call Claude through Claude Code's scripted mode (`claude -p`) on the owner's Pro login (owner's decision, 2026-12-16: the owner is the only user and the API is unfunded). The API, with `ANTHROPIC_API_KEY`, stays as the other choice of `BACKEND` in `hymnstring/llm/config.py`, and the model name lives in one config value.
 
 ## Gotchas
 

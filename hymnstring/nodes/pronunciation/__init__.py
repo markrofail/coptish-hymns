@@ -5,7 +5,7 @@ from pathlib import Path
 
 from hymnstring.contracts import PreparedText, Sounds
 from hymnstring.harness import ContractError, Node
-from hymnstring.llm import LLMError, Recorder, ReplayMiss
+from hymnstring.llm import LLMError, Recorder, ReplayMiss, config
 from hymnstring.pronounce import PronounceError, pronounce
 
 
@@ -19,10 +19,11 @@ def run(given: PreparedText) -> Sounds:
     except PronounceError as error:
         raise ContractError(f"pronunciation: {error}") from error
     except ReplayMiss as error:
-        raise ContractError(
-            f"pronunciation: {error}. Run this node once with HYMNSTRING_LLM=record and ANTHROPIC_API_KEY set "
-            "to record Claude's answer."
-        ) from error
+        if config.BACKEND == "api":
+            how = "Run this node once with HYMNSTRING_LLM=record and ANTHROPIC_API_KEY set to record Claude's answer."
+        else:
+            how = "Run this node once with HYMNSTRING_LLM=record, with Claude Code signed in, to record Claude's answer."
+        raise ContractError(f"pronunciation: {error}. {how}") from error
     except LLMError as error:
         raise ContractError(f"pronunciation: Claude's exceptions failed: {error}") from error
 

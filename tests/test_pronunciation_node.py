@@ -36,7 +36,7 @@ def test_a_missing_recording_exits_2_naming_what_to_record(tmp_path):
 
     assert done.returncode == 2
     assert "HYMNSTRING_LLM=record" in done.stderr
-    assert "ANTHROPIC_API_KEY" in done.stderr
+    assert "Claude Code signed in" in done.stderr
     assert "Traceback" not in done.stderr
 
 

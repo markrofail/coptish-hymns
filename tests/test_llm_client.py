@@ -1,6 +1,8 @@
 import hashlib
 import json
+import subprocess
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -45,6 +47,12 @@ class FakeClient:
         if self.raises:
             raise self.raises
         return FakeStream(self.message)
+
+
+@pytest.fixture(autouse=True)
+def api_backend(monkeypatch):
+    """The tests with a fake API client exercise the API path; the Claude Code tests switch it back."""
+    monkeypatch.setattr(config, "BACKEND", "api")
 
 
 def recorder(tmp_path, client=None, mode="record"):
@@ -148,6 +156,7 @@ def test_recording_holds_no_secrets(tmp_path):
     text = next(tmp_path.glob("n-*.json")).read_text(encoding="utf-8")
     assert "ANTHROPIC_API_KEY" not in text
     assert "sk-ant" not in text
+    assert json.loads(text)["response"]["backend"] == "api"
 
 
 def test_unknown_mode_is_refused(tmp_path):
@@ -283,3 +292,108 @@ def test_an_sdk_error_becomes_an_llm_error_without_the_request_headers(tmp_path)
     assert "Connection error." in str(error.value)
     assert "sk-ant" not in str(error.value)
     assert list(tmp_path.glob("*.json")) == []
+
+
+GOOD = {
+    "is_error": False,
+    "subtype": "success",
+    "structured_output": {"greeting": "hi"},
+    "result": "...",
+    "stop_reason": "tool_use",
+    "usage": {"input_tokens": 2},
+    "modelUsage": {"claude-opus-5-5": {}},
+    "total_cost_usd": 0.01,
+}
+
+
+class FakeRun:
+    def __init__(self, stdout=None, returncode=0, stderr="", raises=None):
+        self.stdout = json.dumps(GOOD) if stdout is None else stdout
+        self.returncode, self.stderr, self.raises = returncode, stderr, raises
+        self.calls = []
+
+    def __call__(self, argv, **kwargs):
+        self.calls.append((argv, kwargs))
+        if self.raises:
+            raise self.raises
+        return subprocess.CompletedProcess(argv, self.returncode, self.stdout, self.stderr)
+
+
+@pytest.fixture
+def claude_code(monkeypatch):
+    monkeypatch.setattr(config, "BACKEND", "claude_code")
+
+
+def test_claude_code_command_is_minimal(tmp_path, monkeypatch, claude_code):
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.setenv(name, "dummy")
+    run = FakeRun()
+    Recorder(tmp_path / "store", mode="record", run=run).ask_json("n", "my system", "my user", SCHEMA)
+    ((argv, kwargs),) = run.calls
+    assert argv[0] == config.CLAUDE_BIN
+    for flag in ("-p", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"):
+        assert flag in argv
+    pairs = set(zip(argv, argv[1:]))
+    for pair in [
+        ("--tools", ""),
+        ("--model", config.MODEL),
+        ("--effort", config.EFFORT),
+        ("--system-prompt", "my system"),
+        ("--output-format", "json"),
+    ]:
+        assert pair in pairs
+    (schema_text,) = [b for a, b in zip(argv, argv[1:]) if a == "--json-schema"]
+    assert json.loads(schema_text) == SCHEMA
+    assert kwargs["input"] == "my user"
+    assert not {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"} & set(kwargs["env"])
+    assert kwargs["cwd"] not in (str(tmp_path), str(Path.cwd()))
+    assert kwargs["timeout"] == config.CLAUDE_TIMEOUT_S
+
+
+def test_claude_code_answer_is_recorded(tmp_path, claude_code):
+    got = Recorder(tmp_path, mode="record", run=FakeRun()).ask_json("n", "s", "u", SCHEMA)
+    assert got == {"greeting": "hi"}
+    (path,) = tmp_path.glob("n-*.json")
+    text = path.read_text(encoding="utf-8")
+    response = json.loads(text)["response"]
+    assert response["backend"] == "claude_code"
+    assert response["model"] == "claude-opus-5-5"
+    assert json.loads(response["text"]) == {"greeting": "hi"}
+    assert response["cost_estimate_usd"] == 0.01
+    assert "ANTHROPIC_API_KEY" not in text and "sk-ant" not in text
+
+
+@pytest.mark.parametrize(
+    "run, message",
+    [
+        (FakeRun(returncode=1, stderr="boom"), "boom"),
+        (FakeRun(stdout=json.dumps({**GOOD, "is_error": True, "result": "Claude usage limit reached"})), "usage limit"),
+        (FakeRun(stdout="not json"), "not JSON"),
+        (FakeRun(stdout=json.dumps({k: v for k, v in GOOD.items() if k != "structured_output"})), "structured_output"),
+        (FakeRun(raises=FileNotFoundError("claude")), "claude"),
+        (FakeRun(raises=subprocess.TimeoutExpired("claude", 1)), "timed out"),
+    ],
+)
+def test_claude_code_failures_raise_and_save_nothing(tmp_path, claude_code, run, message):
+    with pytest.raises(LLMError, match=message):
+        Recorder(tmp_path, mode="record", run=run).ask_json("n", "s", "u", SCHEMA)
+    assert list(tmp_path.glob("*.json")) == []
+
+
+def test_key_is_the_same_for_both_backends(tmp_path, monkeypatch):
+    keys = []
+    for backend in ("api", "claude_code"):
+        monkeypatch.setattr(config, "BACKEND", backend)
+        keys.append(Recorder(tmp_path).key("s", "u", SCHEMA))
+    assert keys[0] == keys[1]
+
+
+def test_unknown_backend_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "BACKEND", "web")
+    with pytest.raises(ValueError, match="claude_code.*api"):
+        Recorder(tmp_path)
+
+
+def test_default_runner_is_guarded(tmp_path, claude_code):
+    with pytest.raises(pytest.fail.Exception):
+        Recorder(tmp_path, mode="record").ask_json("n", "s", "u", SCHEMA)
