@@ -27,7 +27,8 @@ def _note_medians(rd: Redraw) -> tuple[np.ndarray, np.ndarray]:
 
 def _slope(x: np.ndarray, y: np.ndarray, w: np.ndarray, groups: np.ndarray) -> float | None:
     """Cents per level: the slope of pitch on level within chains, weighted by frames; notes more than half a step off
-    are dropped and the fit repeated once. None when no chain has two notes at different levels."""
+    are dropped and the fit repeated once. None when no chain has two notes at different levels, in the first pass or
+    in the second: a pass that collapses is not trusted, whatever the first one gave."""
     keep = np.ones(len(x), bool)
     s = None
     for _ in range(2):
@@ -51,20 +52,35 @@ def _slope(x: np.ndarray, y: np.ndarray, w: np.ndarray, groups: np.ndarray) -> f
     return float(s)
 
 
-def refit(rd: Redraw, step: StepSize) -> tuple[StepCheck, ...]:
-    """One check per step section in time order: the node's step, and how far a refit from the note medians
-    (measured pitch on the string's hymn level, within chains) moves it, refit minus estimate. The drift is None when the
-    section has no step, or fewer than REFIT_MIN_NOTES measured notes, or no level change to measure a step on."""
+def refit_with_failures(rd: Redraw, step: StepSize) -> tuple[tuple[StepCheck, ...], tuple[bool, ...]]:
+    """`refit`, and per section whether it was left unconfirmed: it has a step and at least REFIT_MIN_NOTES measured
+    notes, yet no slope came out (no level change to fit, or the outlier pass dropped every chain's second note). The
+    drift is None then: a collapsed pass is not trusted, however far the first pass was from the estimate."""
     med, weight = _note_medians(rd)
     starts = np.array([n.start_s for n in rd.note_spans])
     level = np.array([n.level for n in rd.note_spans], float)
     chain = np.array([n.chain for n in rd.note_spans])
-    out = []
+    out, failed = [], []
     for section in step.sections:
-        estimate, drift = section.step_cents, None
+        estimate, drift, bad = section.step_cents, None, False
         if estimate is not None:
             sel = np.flatnonzero(~np.isnan(med) & (starts >= section.start_s) & (starts < section.end_s))
-            if len(sel) >= config.REFIT_MIN_NOTES and (s := _slope(level[sel], med[sel], weight[sel], chain[sel])) is not None:
-                drift = s - estimate
+            if len(sel) >= config.REFIT_MIN_NOTES:
+                if (s := _slope(level[sel], med[sel], weight[sel], chain[sel])) is not None:
+                    drift = s - estimate
+                else:
+                    bad = True
         out.append(StepCheck(start_s=section.start_s, end_s=section.end_s, estimated_cents=estimate, drift_cents=drift))
-    return tuple(out)
+        failed.append(bad)
+    return tuple(out), tuple(failed)
+
+
+def unconfirmed(rd: Redraw, step: StepSize) -> tuple[bool, ...]:
+    return refit_with_failures(rd, step)[1]
+
+
+def refit(rd: Redraw, step: StepSize) -> tuple[StepCheck, ...]:
+    """One check per step section in time order: the node's step, and how far a refit from the note medians
+    (measured pitch on the string's hymn level, within chains) moves it, refit minus estimate. The drift is None when the
+    section has no step, or fewer than REFIT_MIN_NOTES measured notes, or no level change to measure a step on."""
+    return refit_with_failures(rd, step)[0]

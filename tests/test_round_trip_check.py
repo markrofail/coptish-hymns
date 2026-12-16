@@ -336,3 +336,62 @@ def test_cli_json_round_trip(tmp_path):
     assert done.returncode == 0, done.stderr
     report = RoundTripReport.model_validate(json.loads(target.read_text(encoding="utf-8")))
     assert len(report.phrases) == 6 and RESOLUTION in report.notes
+
+
+UNCONFIRMED = "step not confirmed: the section could not be refitted"
+
+
+def test_a_section_whose_refit_fails_puts_a_caveat_on_its_phrases(monkeypatch):
+    from hymnstring.nodes.round_trip_check import steps as steps_module
+
+    given = the_input(1)
+    assert not any(UNCONFIRMED in c.caveats for c in run(given).phrases)
+
+    monkeypatch.setattr(steps_module, "_slope", lambda *a, **k: None)
+    report = run(given)
+
+    assert all(s.drift_cents is None for s in report.steps)
+    assert any(UNCONFIRMED in c.caveats for c in report.phrases)
+
+
+def test_a_phrase_in_a_section_with_no_step_carries_a_borrowed_step_caveat():
+    borrowed = "step borrowed from the neighbouring section"
+    string, settings = make_hymn(1)
+    truth = synthesise(string, settings).truth
+    first, second = truth.step_size.sections[:2]
+    none_second = StepSize(sections=(first, second.model_copy(update={"step_cents": None, "confidence": 0.0})))
+    assert not any(borrowed in c.caveats for c in run(given_for(string, settings)).phrases)
+
+    report = run(given_for(string, settings, step_size=none_second))
+
+    assert any(borrowed in c.caveats for c in report.phrases)
+    assert not any(borrowed in c.caveats for c in report.phrases[:1])
+
+
+def test_two_uses_of_a_motif_paired_with_the_same_phrase_give_one_error_the_larger(monkeypatch):
+    import hymnstring.nodes.round_trip_check as module
+    from hymnstring.nodes.round_trip_check.compare import MotifPair
+
+    pairs = [MotifPair(99, (0, 1), True, 0.5), MotifPair(99, (0, 1), True, -0.9)]
+    monkeypatch.setattr(module, "motif_pairs", lambda rd: pairs)
+
+    report = run(the_input(1))
+
+    mine = [e for e in report.phrases[0].errors if e.startswith("motif: motif 99 ")]
+    assert len(mine) == 1 and "0.90 steps" in mine[0]
+    assert len([e for e in report.phrases[1].errors if e.startswith("motif: motif 99 ")]) == 1
+
+
+def test_a_wrong_pulse_unit_can_fail_correct_phrases_and_the_note_says_so():
+    from hymnstring.contracts.audio import PulseUnit
+
+    given = the_input(1)
+    wrong = PulseUnit(source=given.pulse_unit.source, sections=tuple(
+        s.model_copy(update={"half_note_s": s.half_note_s * 2}) for s in given.pulse_unit.sections))
+    notes = run(given.model_copy(update={"pulse_unit": wrong})).notes
+    suspect = [n for n in notes if n.startswith("pulse unit suspect")]
+
+    assert suspect and "does not depend" not in suspect[0] and "can fail correct phrases" in suspect[0]
+    import hymnstring.nodes.round_trip_check as module
+
+    assert "leaves the pitch check passing" not in module.__doc__

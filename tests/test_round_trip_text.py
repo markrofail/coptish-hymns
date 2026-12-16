@@ -164,3 +164,20 @@ PINNED = {
 def test_synthetic_text_plain_evaluate_unchanged(seed, tmp_path):
     assert hear(seed, tmp_path) == pytest.approx(PINNED["pulse"][seed], abs=1e-9)
     assert step_evaluate.hear(seed, tmp_path) == pytest.approx(PINNED["step"][seed], abs=1e-9)
+
+
+def test_a_dropped_lyric_is_put_on_its_own_phrase_even_when_it_was_the_phrase_only_syllable():
+    hymn = parse_hymn("p1 ltr: ⲁ:2 ⲃ:2\np2 ltr: 2\np3 ltr: ⲇ:2 ⲉ:2")  # p2's only lyric is gone
+
+    errors = text_errors(hymn, text_of(["ⲁ", "ⲃ", "ⲅ", "ⲇ", "ⲉ"]))
+
+    assert set(errors) == {0, 1, 2}  # from the phrase of the syllable before the gap to that of the one after
+    assert all(e.startswith("text: ") for es in errors.values() for e in es)
+
+
+def test_a_gap_at_either_end_of_the_string_reaches_the_first_or_last_phrase():
+    at_end = parse_hymn("p1 ltr: ⲁ:2\np2 ltr: ⲃ:2\np3 ltr: 2")
+    at_start = parse_hymn("p1 ltr: 2\np2 ltr: ⲃ:2\np3 ltr: ⲅ:2")
+
+    assert set(text_errors(at_end, text_of(["ⲁ", "ⲃ", "ⲅ"]))) == {1, 2}
+    assert set(text_errors(at_start, text_of(["ⲁ", "ⲃ", "ⲅ"]))) == {0, 1}

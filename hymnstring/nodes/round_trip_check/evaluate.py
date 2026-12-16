@@ -40,7 +40,8 @@ from hymnstring.synth import realistic, synthesise, true_values, write_wav
 FAULTS_PER_KIND = 5
 BINS = ((0.0, 2.0, "<2"), (2.0, 4.0, "2-4"), (4.0, 10.0, "4-10"), (10.0, float("inf"), ">=10"))
 SIZED_KINDS = tuple(k for k in PITCH_KINDS if not k.startswith("motif"))  # a motif fault moves a chain by a constant
-BIG_HALF_NOTES = 12
+BIG_HALF_NOTES = config.RESOLUTION_HALF_NOTES  # the bar is the resolution the report claims
+HELD_OUT = range(1000, 1800)  # the pulse and step evaluations' seeds, spent
 SANITY = (("step x1.25", "step", 1.25), ("step x0.8", "step", 0.8), ("pulse x2", "pulse", 2.0), ("pulse x0.5", "pulse", 0.5))
 BAR_CATCH, BAR_MOTIF, BAR_SANITY = 0.95, 0.99, 0.99
 DEFAULT_CACHE = Path(__file__).resolve().parents[3] / "work" / "rt-eval-cache"
@@ -56,6 +57,9 @@ class HymnRow:
     passes_with_true: bool | None  # None when it passes (or the inputs are true already)
     suspect_caveat: bool
     flagged: dict = field(default_factory=dict)  # sanity label -> flagged
+    failing_with_caveat: int = 0  # how many of the failing phrases carry any caveat
+    unconfirmed: bool = False  # a phrase carries the "step not confirmed" caveat
+    crash: str = ""  # the seed's evaluation raised: what it said (the hymn then counts as failing)
 
 
 @dataclass(frozen=True)
@@ -63,10 +67,12 @@ class FaultRow:
     seed: int
     kind: str
     size: float | None  # half notes of line moved; None for a text fault
-    caught: bool  # a phrase fails that did not fail in the correct string (for a text fault: with a `text:` error)
+    caught: bool  # a phrase fails that did not fail in the correct string (for a text fault: the faulted phrase has a
+    # `text:` error)
     motif_eligible: bool  # a motif fault with another use of the label in the same input step section (true step)
     motif_caught: bool  # ... and a new `motif:` error
     phrase: str = ""  # id of the first phrase the fault touches
+    site_fails: bool = False  # that phrase already fails in the correct string with the same inputs
 
 
 @dataclass(frozen=True)
@@ -166,7 +172,9 @@ def evaluate_seed(seed: int, realism: bool, inputs: str, cache: Path) -> tuple[H
         flagged[label] = (any(c.startswith("step suspect") for p in wrong.phrases for c in p.caveats) if which == "step"
                           else any(n.startswith("pulse unit suspect") for n in wrong.notes))
     row = HymnRow(seed, tuple(base.phrases[i].phrase_id for i in sorted(failing)), passes_true,
-                  any(c.startswith("step suspect") for i in failing for c in base.phrases[i].caveats), flagged)
+                  any(c.startswith("step suspect") for i in failing for c in base.phrases[i].caveats), flagged,
+                  sum(bool(base.phrases[i].caveats) for i in failing),
+                  any(c.startswith("step not confirmed") for p in base.phrases for c in p.caveats))
 
     chain_of = {w.index: w.chain for w in walk_chains(hymn)}
     pairs = motif_pairs(draw(hymn, heard.track, truth.syllable_times, truth.pulse_unit, truth.step_size))
@@ -175,8 +183,8 @@ def evaluate_seed(seed: int, realism: bool, inputs: str, cache: Path) -> tuple[H
         for planted in plant(hymn, kind, seed, FAULTS_PER_KIND):
             report = check(to_string(planted.hymn), chosen)
             if kind in TEXT_KINDS:
-                faults.append(FaultRow(seed, kind, None, bool(_with_error(report, "text:")), False, False,
-                                       hymn.phrases[planted.site].phrase_id))
+                faults.append(FaultRow(seed, kind, None, planted.site in _with_error(report, "text:"), False, False,
+                                       hymn.phrases[planted.site].phrase_id, planted.site in failing))
                 continue
             size = 0.0 if kind.startswith("motif") else size_half_notes(
                 hymn, planted.hymn, truth.syllable_times, truth.pulse_unit, truth.step_size)
@@ -186,7 +194,7 @@ def evaluate_seed(seed: int, realism: bool, inputs: str, cache: Path) -> tuple[H
                 and planted.info["chain"] in (chain_of[pair.phrases[0]], chain_of[pair.phrases[1]]) for pair in pairs)
             motif_caught = bool(_with_error(report, "motif:") - base_motif)
             faults.append(FaultRow(seed, kind, size, bool(new), eligible, motif_caught,
-                                   hymn.phrases[planted.site].phrase_id))
+                                   hymn.phrases[planted.site].phrase_id, planted.site in failing))
     return row, faults
 
 
@@ -261,12 +269,30 @@ def masking_lines(summary: Summary) -> list[str]:
         lines.append(f"  {name}: missed {len(missed)}, {sum(f.seed not in passing for f in missed)} of them in a hymn "
                      f"whose correct string fails; over the {len(passing)} hymns whose correct string passes caught "
                      f"{hit}/{len(clean)} ({_share(hit, len(clean)):.1%})")
+    if summary.inputs == "node":
+        lines += phrase_level_lines(summary, passing, [("faults >=2", [f for f in sized if f.size >= 2], lambda f: f.caught),
+                                                       (f"faults >={BIG_HALF_NOTES}", [f for f in sized if f.size >= BIG_HALF_NOTES], lambda f: f.caught),
+                                                       ("same-section motif", motif, lambda f: f.motif_caught)])
     for f in summary.faults:
         big = f.kind in SIZED_KINDS and f.size is not None and f.size >= BIG_HALF_NOTES and not f.caught
         if big or (f.motif_eligible and not f.motif_caught):
             size = f" size {f.size:.1f}" if big else ""
             lines.append(f"  missed: seed {f.seed} {f.kind}{size} at {f.phrase}; correct string "
                          f"{'passes' if f.seed in passing else 'fails'} with these inputs")
+    return lines
+
+
+def phrase_level_lines(summary: Summary, passing: set[int], bars_: list) -> list[str]:
+    """Information only: beside each node-input bar (judged over the hymns whose correct string passes), how many hymns
+    and faults it judges, and how much a phrase-level mask would exclude instead: a fault is excluded only when its
+    own phrase already fails in the correct string."""
+    lines = []
+    for name, rows, caught in bars_:
+        judged = [f for f in rows if f.seed in passing]
+        at_phrase = [f for f in rows if not f.site_fails]
+        lines.append(f"  {name}: judged over {len(passing)} hymns, {len(judged)} faults; masked at hymn level "
+                     f"{len(rows) - len(judged)}/{len(rows)}, at phrase level instead {len(rows) - len(at_phrase)}/{len(rows)}; "
+                     f"caught {sum(caught(f) for f in at_phrase)}/{len(at_phrase)} at phrase level")
     return lines
 
 
@@ -278,6 +304,15 @@ def report_lines(summary: Summary) -> list[str]:
              f"{summary.inputs} inputs, {len(faults)} planted faults"]
     failing = [h for h in hymns if h.failing]
     lines.append(f"correct hymns failing: {len(failing)}/{len(hymns)}")
+    for h in hymns:
+        if h.crash:
+            lines.append(f"  CRASH {h.crash}")
+    lines.append(f"hymns with a step not confirmed (section could not be refitted): "
+                 f"{sum(h.unconfirmed for h in hymns)}/{len(hymns)}")
+    if summary.inputs == "node":
+        node_error = [h for h in failing if h.passes_with_true]
+        lines.append(f"failing phrases of node-error hymns carrying any caveat: "
+                     f"{sum(h.failing_with_caveat for h in node_error)}/{sum(len(h.failing) for h in node_error)}")
     for h in failing:
         traced = ("" if h.passes_with_true is None else
                   f"; with true inputs: {'passes (node error)' if h.passes_with_true else 'still fails'}")
@@ -318,7 +353,11 @@ def report_lines(summary: Summary) -> list[str]:
 # ---------------------------------------------------------------- running
 
 def _work(args):
-    return evaluate_seed(*args)
+    """One seed; a crash is a failing hymn that names the seed, so that one bad seed does not end the run."""
+    try:
+        return evaluate_seed(*args)
+    except Exception as error:  # noqa: BLE001 - recorded and counted against the bars
+        return HymnRow(args[0], ("crash",), None, False, {}, crash=f"seed {args[0]}: {type(error).__name__}: {error}"), []
 
 
 def _initialise(overrides: dict) -> None:
@@ -362,6 +401,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.count < 1:
         print(f"evaluate: --count must be at least 1, not {args.count}", file=sys.stderr)
+        return 2
+    wanted = range(args.first_seed, args.first_seed + args.count)
+    if wanted.start < HELD_OUT.stop and wanted.stop > HELD_OUT.start:
+        print(f"evaluate: seeds {wanted.start} to {wanted.stop - 1} overlap {HELD_OUT.start} to {HELD_OUT.stop - 1}, "
+              f"which belong to the pulse and step evaluations and are spent; tune on 0 to 199 and run 1800 to 1999 "
+              f"once", file=sys.stderr)
         return 2
     summary = evaluate(range(args.first_seed, args.first_seed + args.count), args.realism, args.inputs, args.jobs,
                        args.cache_dir, dict(args.overrides))

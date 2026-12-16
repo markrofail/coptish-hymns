@@ -208,3 +208,21 @@ def test_refit_drift():
                                       for s in truth.step_size.sections))
         for c in refit(draw_truth(hymn, truth, step=big), big):
             assert abs(c.drift_cents) / c.estimated_cents > 0.15
+
+
+def test_a_refit_that_collapses_leaves_the_drift_none_and_is_reported():
+    from hymnstring.nodes.round_trip_check import steps as steps_module
+
+    x, w, g = np.array([0.0, 1.0, 2.0, 3.0]), np.ones(4), np.zeros(4, int)
+    assert steps_module._slope(x, np.array([0.0, 100.0, 0.0, 100.0]), w, g) is None  # first pass 20 c, then none kept
+
+    hymn, truth = sung(1)
+    rd = draw_truth(hymn, truth)
+    assert not any(steps_module.unconfirmed(rd, truth.step_size))
+    original = steps_module._slope
+    steps_module._slope = lambda *a, **k: None
+    try:
+        checks, failed = steps_module.refit_with_failures(rd, truth.step_size)
+    finally:
+        steps_module._slope = original
+    assert all(c.drift_cents is None for c in checks) and all(failed)

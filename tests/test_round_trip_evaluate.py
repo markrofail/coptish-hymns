@@ -81,13 +81,13 @@ def test_masking_by_a_failing_correct_string_is_reported_without_moving_a_bar():
     assert [label for label, _ in bars(masked)] == [label for label, _ in bars(Summary("node", False, hymns, faults))]
     assert "  faults >=2: missed 2, 1 of them in a hymn whose correct string fails; over the 9 hymns whose correct " \
            "string passes caught 18/19 (94.7%)" in lines
-    assert "  faults >=12: missed 1, 1 of them in a hymn whose correct string fails; over the 9 hymns whose correct " \
+    assert "  faults >=10: missed 1, 1 of them in a hymn whose correct string fails; over the 9 hymns whose correct " \
            "string passes caught 9/9 (100.0%)" in lines
     assert "  same-section motif: missed 1, 1 of them in a hymn whose correct string fails; over the 9 hymns whose " \
            "correct string passes caught 9/9 (100.0%)" in lines
     assert "  missed: seed 0 step1 size 15.0 at p2; correct string fails with these inputs" in lines
     assert "  missed: seed 0 motif2 at p5; correct string fails with these inputs" in lines
-    assert not any("seed 1 swap" in line for line in lines)  # under 12 half notes: counted, not listed
+    assert not any("seed 1 swap" in line for line in lines)  # under 10 half notes: counted, not listed
     assert sum(line.startswith("bar ") for line in lines) == len(bars(masked))
 
 
@@ -95,7 +95,7 @@ def catch_bars(summary):
     """The verdicts of the three fault-catch bars, by their first word after "faults"/"same-section"."""
     out = {}
     for label, ok in bars(summary):
-        for key, start in (("two", "faults of 2 "), ("big", "faults of 12 "), ("motif", "same-section motif")):
+        for key, start in (("two", "faults of 2 "), ("big", "faults of 10 "), ("motif", "same-section motif")):
             if label.startswith(start):
                 out[key] = (label, ok)
     return out
@@ -114,7 +114,7 @@ def test_with_node_inputs_the_catch_bars_count_only_hymns_whose_correct_string_p
     assert all(ok for _, ok in held.values()) and all(ok for _, ok in bars(node))
     assert held["two"][0] == ("faults of 2 half notes or more caught 18/18 over the 9 hymns whose correct string "
                               "passes (>= 95%); over all hymns 20/24")
-    assert held["big"][0] == ("faults of 12 half notes or more caught 9/9 over the 9 hymns whose correct string "
+    assert held["big"][0] == ("faults of 10 half notes or more caught 9/9 over the 9 hymns whose correct string "
                               "passes (all); over all hymns 10/11")
     assert held["motif"][0] == ("same-section motif faults caught 9/9 over the 9 hymns whose correct string passes "
                                 "(>= 99%); over all hymns 10/11")
@@ -124,7 +124,7 @@ def test_with_node_inputs_the_catch_bars_count_only_hymns_whose_correct_string_p
     # true inputs are judged over every hymn, as before
     true = Summary("true", False, s.hymns, s.faults + hidden)
     assert not any(ok for _, ok in catch_bars(true).values())
-    assert catch_bars(true)["big"][0] == "faults of 12 half notes or more caught 10/11 (all)"
+    assert catch_bars(true)["big"][0] == "faults of 10 half notes or more caught 10/11 (all)"
 
 
 def test_realism_is_reported_not_judged():
@@ -170,3 +170,102 @@ def test_a_seed_with_cached_inputs_runs_without_audio(tmp_path):
     assert all(f.caught for f in faults if f.kind.startswith("lyric"))
     assert all(f.size is None for f in faults if f.kind.startswith("lyric"))
     assert all(f.caught for f in faults if f.size is not None and f.size >= ev.BIG_HALF_NOTES)
+
+
+def test_the_big_fault_bar_is_the_resolution_the_report_claims():
+    from hymnstring.nodes.round_trip_check import config
+
+    assert ev.BIG_HALF_NOTES == config.RESOLUTION_HALF_NOTES == 10
+    s = good_summary()
+    missed = Summary("true", False, s.hymns, s.faults + (FaultRow(0, "swap", 10.5, False, False, False),))
+    assert not catch_bars(missed)["big"][1]
+    assert catch_bars(missed)["big"][0].startswith("faults of 10 half notes or more caught")
+
+
+def cached_seed(tmp_path, seed=0):
+    string, settings = settings_of(seed)
+    truth = true_values(string, settings)
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    (folder / f"{seed}.json").write_text(json.dumps({"track": truth.pitch_track.model_dump(mode="json"),
+                                                     "pulse": truth.pulse_unit.model_dump(mode="json"),
+                                                     "step": truth.step_size.model_dump(mode="json")}))
+    return string
+
+
+def test_a_text_fault_counts_as_caught_only_through_its_own_phrase(tmp_path, monkeypatch):
+    from hymnstring.contracts import RoundTripReport
+    from hymnstring.contracts.judgement import PhraseCheck
+
+    string = cached_seed(tmp_path)
+
+    def stub(data):  # every changed string gets a text error on the first phrase only
+        bad = data.string.text != string.text
+        return RoundTripReport(steps=(), phrases=tuple(
+            PhraseCheck(phrase_id=p.phrase_id, passed=not (bad and i == 0), pitch_error_cents=None,
+                        errors=("text: x",) if bad and i == 0 else (), caveats=())
+            for i, p in enumerate(data.string.phrases)))
+
+    monkeypatch.setattr(ev, "run", stub)
+    _, faults = evaluate_seed(0, False, "true", tmp_path)
+
+    text = [f for f in faults if f.kind.startswith("lyric")]
+    first = string.phrases[0].phrase_id
+    assert any(f.phrase != first for f in text)
+    assert all(f.caught == (f.phrase == first) for f in text)
+
+
+def test_a_crashing_seed_is_a_failing_hymn_that_names_the_seed(tmp_path, monkeypatch):
+    def stub(seed, realism, inputs, cache):
+        if seed == 1:
+            raise RuntimeError("boom")
+        return HymnRow(seed, (), None, False, dict(FLAGGED)), []
+
+    monkeypatch.setattr(ev, "evaluate_seed", stub)
+
+    summary = ev.evaluate(range(3), False, "true", 1, tmp_path, {})
+
+    assert [h.seed for h in summary.hymns] == [0, 1, 2]
+    crashed = summary.hymns[1]
+    assert crashed.failing and "seed 1" in crashed.crash and "RuntimeError" in crashed.crash and "boom" in crashed.crash
+    lines = report_lines(summary)
+    assert any("crash" in line and "seed 1" in line for line in lines)
+    assert not all(ok for _, ok in bars(summary))
+
+
+def test_the_dev_run_refuses_the_ranges_that_belong_to_other_evaluations(capsys, monkeypatch):
+    monkeypatch.setattr(ev, "evaluate", lambda *a, **k: pytest.fail("must not run"))
+    for first, count in ((1000, 10), (900, 101), (1799, 1), (0, 2000), (1500, 500)):
+        assert ev.main(["--first-seed", str(first), "--count", str(count)]) == 2
+        assert "1000" in capsys.readouterr().err
+    monkeypatch.setattr(ev, "evaluate", lambda *a, **k: good_summary())
+    assert ev.main(["--first-seed", "1800", "--count", "200"]) == 0
+    assert ev.main(["--first-seed", "900", "--count", "100"]) == 0
+
+
+def test_node_input_figures_carry_the_info_lines():
+    s = good_summary("node")
+    hymns = (HymnRow(0, ("p2", "p3"), True, False, dict(FLAGGED), failing_with_caveat=1),) + s.hymns[1:]
+    faults = s.faults + (
+        FaultRow(0, "step2", 15.0, False, False, False, "p2", site_fails=True),  # hidden at both levels
+        FaultRow(0, "step2", 15.0, False, False, False, "p4", site_fails=False),  # hidden at hymn level only
+    )
+
+    lines = report_lines(Summary("node", False, hymns, faults))
+
+    assert "failing phrases of node-error hymns carrying any caveat: 1/2" in lines
+    assert ("  faults >=2: judged over 9 hymns, 18 faults; masked at hymn level 4/22, at phrase level instead 1/22; "
+            "caught 20/21 at phrase level") in lines
+    assert ("  faults >=10: judged over 9 hymns, 9 faults; masked at hymn level 3/12, at phrase level instead 1/12; "
+            "caught 10/11 at phrase level") in lines
+    assert ("  same-section motif: judged over 9 hymns, 9 faults; masked at hymn level 1/10, at phrase level instead "
+            "0/10; caught 10/10 at phrase level") in lines
+    assert not any("carrying any caveat" in line for line in report_lines(good_summary("true")))
+
+
+def test_the_report_counts_hymns_with_an_unconfirmed_step():
+    s = good_summary()
+    hymns = (HymnRow(0, (), None, False, dict(FLAGGED), unconfirmed=True),) + s.hymns[1:]
+
+    assert "hymns with a step not confirmed (section could not be refitted): 1/10" in report_lines(
+        Summary("true", False, hymns, s.faults))

@@ -21,8 +21,9 @@ def written_syllables(hymn: Hymn) -> list[tuple[str, int]]:
 
 def text_errors(hymn: Hymn, text: PreparedText) -> dict[int, list[str]]:
     """Phrase index to its `text: ` errors. Invariant: when the two syllable lists differ, at least one phrase has an
-    error (a string with no syllables at all puts it on every phrase). A gap in the string (the text has syllables it lacks) is put on the
-    phrases either side of it, and a run of like syllables there counts as one place."""
+    error (a string with no syllables at all puts it on every phrase). A gap in the string (the text has syllables it lacks) is put on every
+    phrase from that of the syllable before it to that of the one after (the first or last phrase at the hymn's ends),
+    so a phrase whose only syllable was dropped has it too, and a run of like syllables there counts as one place."""
     written = written_syllables(hymn)
     got = [syllable for syllable, _ in written]
     want = [unicodedata.normalize("NFC", s.text) for s in text.syllables]
@@ -41,8 +42,14 @@ def text_errors(hymn: Hymn, text: PreparedText) -> dict[int, list[str]]:
             lo -= 1
         while hi < len(got) and got[hi] in values:
             hi += 1
-        near = range(max(lo - 1, 0), min(hi + 1, len(written))) if b1 == b0 else range(lo, hi)
-        phrases = {written[i][1] for i in near} or set(range(len(hymn.phrases)))  # a string with no syllables
+        if not written:
+            phrases = set(range(len(hymn.phrases)))  # a string with no syllables
+        elif b1 == b0:  # every phrase from that of the syllable before the gap to that of the one after
+            first = written[lo - 1][1] if lo > 0 else 0
+            last = written[hi][1] if hi < len(written) else len(hymn.phrases) - 1
+            phrases = set(range(min(first, last), max(first, last) + 1))
+        else:
+            phrases = {written[i][1] for i in range(lo, hi)}
         for phrase in sorted(phrases):
             errors.setdefault(phrase, []).append(message)
     return errors
