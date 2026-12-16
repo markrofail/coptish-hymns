@@ -23,8 +23,8 @@ MED_STEPS = 0.4  # a phrase fails when its median error is over this, in steps, 
 # dev correct at most 0.24 | 0.18 (frame by frame, as before Task 5: 0.35 on 0-199, 0.47 on held-out 1862)
 JOIN_STEPS = 0.3  # ... or when its median error jumps this much from the phrase before it in the same chain and unit;
 # dev correct at most 0.09 | 0.11
-MOTIF_STEPS = 0.35  # two uses of a motif in one input step section must agree to this, in steps; dev correct at most
-# 0.21 | 0.22 (before uses in two merged input sections stopped being compared: 0.40 on seed 197)
+MOTIF_STEPS = 0.35  # two uses of a motif in one merged step section must agree to this, in steps
+# (cents over the pair's mean step); dev correct at most 0.21 | 0.22 (judged by input section, seed 197 reached 0.40)
 MIN_FRAMES = 5  # a phrase needs this many compared frames for any of the statistics
 DRIFT_SUSPECT = 0.15  # a step section whose refitted step differs from its estimate by this share is suspect; dev
 # correct at most 0.03 | 0.03; with the step x1.25 at least 0.16 | 0.17, x0.8 at least 0.21 | 0.20 (largest section)

@@ -11,13 +11,14 @@ that passes keeps its own step.
 - `pitch:` a phrase fails when a stretch of its voiced frames is too long off the line, or its median error is too big
   (a vibrato note counts at its centre, the pitch the string gives it);
 - `join:` ... or its error jumps from the previous phrase of its chain;
-- `motif:` ... or a motif sung in it disagrees with its other uses in the same input step section. Two input sections
-  whose steps merge into one offset unit (MERGE_LOG) still count as two here: across a step change a use's place
-  carries about its level times the change in step, so such pairs are not compared.
+- `motif:` ... or a motif sung in it disagrees with its other uses in the same merged step section (input sections whose
+  steps differ by under MERGE_LOG are one). Their distance is taken in cents and divided by the pair's mean step. Across sections
+  whose steps differ by more, a use's place carries about its level times the change in step, so such pairs are not
+  compared.
 
 What the check cannot say about a phrase is a caveat on it (a step section that drifts when refitted, a step taken from
 the next section, nothing voiced, no step); what applies to the whole report (a suspect pulse unit, the resolution,
-how many motif pairs span different step sections and were not compared) is a note. A step the check could not
+how many motif pairs span different merged step sections and were not compared) is a note. A step the check could not
 confirm (a refit that failed) or took from a neighbour is a caveat too. All thresholds are in steps and
 half notes: see `config`.
 

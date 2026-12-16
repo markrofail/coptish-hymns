@@ -14,7 +14,7 @@ from hymnstring.contracts import PitchTrack, RoundTripInput
 from hymnstring.contracts.audio import StepSize
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text
 from hymnstring.nodes.round_trip_check import config, run
-from hymnstring.nodes.round_trip_check.compare import fails, phrase_stats
+from hymnstring.nodes.round_trip_check.compare import fails, motif_pairs, phrase_stats
 from hymnstring.nodes.round_trip_check.evaluate import FAULTS_PER_KIND
 from hymnstring.nodes.round_trip_check.faults import plant, to_string
 from hymnstring.nodes.round_trip_check.redraw import draw
@@ -148,6 +148,23 @@ def test_steps_that_merge_are_each_drawn_at_their_own_step():
     assert set(rd.step_of_phrase) == set(steps)
     assert failing(report) == set()
     assert max(p.pitch_error_cents or 0.0 for p in report.phrases) < config.MED_STEPS / 4 * min(steps)
+
+
+def test_a_motif_used_in_two_merged_sections_is_judged_in_one(seed=197):
+    """Dev seed 197: p7 (162 cents) and p16 (169 cents) are two input sections within MERGE_LOG, so one merged section.
+    A correct string must pass the motif check there, and the pair is compared (in cents over their mean step)."""
+    given = true_input(seed, pitch_track=node_track(seed))
+    rd = draw(parse_hymn(given.string.text), given.pitch_track, given.syllable_times, given.pulse_unit,
+              given.step_size)
+    section = {n.phrase: n.section for n in rd.note_spans}
+    assert section[7] == section[16]
+    pairs = [m for m in motif_pairs(rd) if {section[m.phrases[0]], section[m.phrases[1]]} == {section[7]}
+             and ({7, 16} & set(m.phrases))]
+
+    report = run(given)
+
+    assert pairs and all(m.same_section for m in pairs)
+    assert not any(e.startswith("motif: ") for c in report.phrases for e in c.errors), failing(report)
 
 
 def planted_move(seed: int, phrase: int, delta: int):

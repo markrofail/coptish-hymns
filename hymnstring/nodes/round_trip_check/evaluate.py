@@ -69,7 +69,7 @@ class FaultRow:
     size: float | None  # half notes of line moved; None for a text fault
     caught: bool  # a phrase fails that did not fail in the correct string (for a text fault: the faulted phrase has a
     # `text:` error)
-    motif_eligible: bool  # a motif fault with another use of the label in the same input step section (true step)
+    motif_eligible: bool  # a motif fault with another use of the label in the same merged step section (true step)
     motif_caught: bool  # ... and a new `motif:` error
     phrase: str = ""  # id of the first phrase the fault touches
     site_fails: bool = False  # that phrase already fails in the correct string with the same inputs
@@ -334,7 +334,7 @@ def report_lines(summary: Summary) -> list[str]:
     missed = sorted((f.size for f in sized if not f.caught), reverse=True)[:6]
     lines.append(f"  largest missed sizes: {[round(m, 2) for m in missed]}")
     motif = [f for f in faults if f.motif_eligible]
-    lines.append(f"motif faults with another use in the same step section: caught {sum(f.motif_caught for f in motif)}/{len(motif)}")
+    lines.append(f"motif faults with another use in the same merged step section: caught {sum(f.motif_caught for f in motif)}/{len(motif)}")
     text = [f for f in faults if f.kind in TEXT_KINDS]
     lines.append(f"text faults caught: {sum(f.caught for f in text)}/{len(text)}")
     lines += masking_lines(summary)

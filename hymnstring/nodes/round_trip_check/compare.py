@@ -24,12 +24,13 @@ class PhraseStats:
 
 @dataclass(frozen=True)
 class MotifPair:
-    """Two uses of one motif label in different chains; `d_steps` is how far apart they sit, in steps."""
+    """Two uses of one motif label in different chains; `d_steps` is how far apart they sit, in cents divided by the
+    pair's mean step."""
 
     label: int
     phrases: tuple[int, int]
-    same_section: bool  # both uses take their step from one input step section (NoteSpan.input_section); only such
-    # a pair is judged: across a step change a use's place carries about its level times the change in step
+    same_section: bool  # both uses sit in one merged step section (NoteSpan.section); only such a pair is judged:
+    # across sections whose steps differ by more than MERGE_LOG a use's place carries about its level times the change
     d_steps: float
 
 
@@ -153,12 +154,13 @@ def motif_pairs(rd: Redraw) -> list[MotifPair]:
         measured = float(np.median(rd.residual[frames] + offset)) + first.cents  # the line at its first note, plus
         # how far the measured pitch sits from the line through the use's frames
         expected = first.cents + (m.expected_level - first.level) * first.step_cents
-        uses.append((m, first, (measured - expected) / first.step_cents))
+        uses.append((m, first, measured - expected))  # cents
     pairs = []
     for i, (a, na, da) in enumerate(uses):
         for b, nb, db in uses[i + 1:]:
             if a.label == b.label and a.chain != b.chain:
-                pairs.append(MotifPair(a.label, (na.phrase, nb.phrase), na.input_section == nb.input_section, db - da))
+                pairs.append(MotifPair(a.label, (na.phrase, nb.phrase), na.section == nb.section,
+                                       (db - da) / ((na.step_cents + nb.step_cents) / 2)))
     return pairs
 
 

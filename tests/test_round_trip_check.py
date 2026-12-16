@@ -187,7 +187,7 @@ def phrase_side(rd, boundary_s):
     return {p: int(np.mean(m) >= boundary_s) for p, m in mids.items()}
 
 
-def test_motif_uses_in_two_merged_step_sections_are_not_compared():
+def test_motif_uses_in_two_input_sections_that_merged_are_compared():
     given = near_steps_input()
     steps = given.step_size.sections
     assert len(steps) == 2 and abs(np.log(steps[1].step_cents / steps[0].step_cents)) < config.MERGE_LOG
@@ -199,11 +199,13 @@ def test_motif_uses_in_two_merged_step_sections_are_not_compared():
 
     report = run(given)
 
+    assert all(m.same_section for m in across)
+    assert all(abs(m.d_steps) < config.MOTIF_STEPS for m in across), [m.d_steps for m in across]
     assert not any(e.startswith("motif: ") for c in report.phrases for e in c.errors), \
         [e for c in report.phrases for e in c.errors]
     assert failing(report) == set()
-    assert not any(m.same_section for m in across)
-    assert all(n.input_section == side[n.phrase] for n in rd.note_spans)
+    assert not any("motif" in n for n in report.notes)  # no pair is left uncompared
+    assert {n.input_section for n in rd.note_spans} == {0, 1}
 
 
 def test_motif_pairs_across_step_sections_make_one_note():
