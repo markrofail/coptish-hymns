@@ -1,13 +1,14 @@
 """The statistics behind the phrase rule: how far each phrase's measured pitch is from the redrawn string, the jump at
-each join, the agreement of a motif's uses, and how well the pulse unit explains the phrase lengths."""
+each join, the agreement of a motif's uses, and how well the pulse unit explains the phrase lengths; and the redraw the
+check judges, in which only a phrase that fails at its own step section's step may take a neighbouring section's."""
 
 from dataclasses import dataclass
 
 import numpy as np
 
-from hymnstring.contracts import PulseUnit, SyllableTimes
+from hymnstring.contracts import PitchTrack, PulseUnit, StepSize, SyllableTimes
 from hymnstring.nodes.round_trip_check import config
-from hymnstring.nodes.round_trip_check.redraw import Redraw, _ByTime, _events_of, _layout, fold
+from hymnstring.nodes.round_trip_check.redraw import Redraw, _ByTime, _events_of, _layout, draw, fold
 from hymnstring.notation import Hymn
 
 
@@ -16,9 +17,9 @@ class PhraseStats:
     """All None when the phrase has no step or fewer than MIN_FRAMES compared frames."""
 
     run_half_notes: float | None  # longest stretch more than RUN_BAD_STEPS off (time tolerance RUN_TIME_TOL)
-    med_steps: float | None  # median |residual|
+    med_steps: float | None  # median |residual|, each vibrato note's frames at the note's centre (`centred`)
     join_steps: float | None  # jump of the signed median residual from the previous phrase of the same chain and unit
-    med_cents: float | None  # median |residual|, in cents
+    med_cents: float | None  # med_steps in cents
 
 
 @dataclass(frozen=True)
@@ -71,8 +72,23 @@ def _tolerant_error(rd: Redraw, frames: np.ndarray, k: int) -> np.ndarray:
     return best
 
 
+def centred(rd: Redraw) -> np.ndarray:
+    """The residual with every frame of a vibrato note set to the note's median residual. The string writes a
+    vibrato note as a swing about one pitch, so its centre is what the string says; frame by frame, a swing as wide as
+    the step (dev hymns: 60-140 cents peak to peak, steps 80-240) gives a phrase sung mostly in vibrato a median error
+    near the bar on its own (held-out 1862, 1886 and 1926: 0.41-0.47 steps). Other notes keep every frame's residual,
+    so a note drawn partly over its neighbour still counts only the frames that are off."""
+    out = rd.residual.copy()
+    for k in np.flatnonzero([n.vibrato for n in rd.note_spans]):
+        frames = np.flatnonzero((rd.note == k) & ~np.isnan(rd.residual))
+        if len(frames):
+            out[frames] = np.median(rd.residual[frames])
+    return out
+
+
 def phrase_stats(rd: Redraw) -> list[PhraseStats]:
     hop = rd.t[1] - rd.t[0] if len(rd.t) > 1 else 1.0
+    at_centre = centred(rd)
     out: list[PhraseStats] = []
     last_signed: dict[int, float] = {}  # offset unit -> signed median residual (steps) of its last phrase
     for p, step in enumerate(rd.step_of_phrase):
@@ -91,10 +107,33 @@ def phrase_stats(rd: Redraw) -> list[PhraseStats]:
         valid = ~np.isnan(rd.residual[span]) & (rd.phrase[span] == p)
         error = _tolerant_error(rd, span, int(round(config.RUN_TIME_TOL * rd.unit_of_phrase[p] / hop))) / step
         run = max((b - a for a, b in longest_run(error > config.RUN_BAD_STEPS, valid & ~np.isnan(error))), default=0)
-        out.append(PhraseStats(run_half_notes=run * hop / rd.unit_of_phrase[p],
-                               med_steps=float(np.median(np.abs(residual))) / step, join_steps=join,
-                               med_cents=float(np.median(np.abs(residual)))))
+        med = float(np.median(np.abs(at_centre[compared])))
+        out.append(PhraseStats(run_half_notes=run * hop / rd.unit_of_phrase[p], med_steps=med / step, join_steps=join,
+                               med_cents=med))
     return out
+
+
+def fails(s: PhraseStats) -> bool:
+    """The phrase rule's pitch and join parts (the errors `run` writes for a phrase, motifs aside)."""
+    return ((s.run_half_notes or 0.0) > config.RUN_HALF_NOTES or (s.med_steps or 0.0) > config.MED_STEPS
+            or (s.join_steps or 0.0) > config.JOIN_STEPS)
+
+
+def draw_and_judge(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: PulseUnit,
+                   step: StepSize) -> tuple[Redraw, list[PhraseStats]]:
+    """The redraw the check judges, and its phrase statistics. Every phrase first takes its own step section's step;
+    only the phrases that then fail (`fails`) may take a neighbouring section's (the snap), and the redraw is fitted
+    again. The step node can place a boundary up to a phrase from the true change, and a phrase left on the wrong side
+    fails at the step it was given; a phrase that fits its own step keeps it. Its error at either step can be noise
+    alone (two adjacent levels, much vibrato), and a snap made on noise moved held-out 1885 p7 off by 1.29 steps."""
+    rd = draw(hymn, track, syllable_times, pulse, step, may_snap=())
+    stats = phrase_stats(rd)
+    failing = {p for p, s in enumerate(stats) if fails(s)}
+    if failing:
+        again = draw(hymn, track, syllable_times, pulse, step, may_snap=failing)
+        if any(again.snapped):
+            return again, phrase_stats(again)
+    return rd, stats
 
 
 def motif_pairs(rd: Redraw) -> list[MotifPair]:

@@ -5,6 +5,7 @@ whole hymn one linear drift. Nothing is quantised to semitones or absolute pitch
 from their nodes and are looked up by time.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 import numpy as np
@@ -33,6 +34,7 @@ class NoteSpan:
     input_section: int  # index in the input StepSize of the section whose step its phrase takes (its own, or the
     # neighbour it snapped to); two sections that merge keep their own indices here, so a motif is compared only
     # within one of them
+    vibrato: bool = False  # the string writes it as a vibrato note
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,7 @@ class Redraw:
     motif_spans: tuple[MotifSpan, ...]
     offsets: dict[int, float]  # fitted offset per unit id, cents
     drift_cents_per_s: float  # the hymn-wide linear drift, cents per second
+    note: np.ndarray  # int, index into note_spans per frame, -1 outside any note
 
 
 @dataclass
@@ -73,6 +76,7 @@ class _Events:
     phrase: np.ndarray
     chain: np.ndarray
     is_note: np.ndarray
+    vibrato: np.ndarray  # a note the string writes with vibrato
     length: np.ndarray  # half-note units
     hlevel: np.ndarray
     syl: np.ndarray  # syllable index per event, -1 before the first
@@ -85,7 +89,7 @@ class _Events:
 def _events_of(hymn: Hymn) -> _Events:
     walked = list(walk_chains(hymn))
     offsets = chain_offsets(walked)
-    phrase, chain, is_note, length, level, syl = [], [], [], [], [], []
+    phrase, chain, is_note, vibrato, length, level, syl = [], [], [], [], [], [], []
     syl_first, syl_last, motifs = [], [], []
     known: dict[int, int] = {}  # label -> hymn level of its plain occurrences, the first wins
     k = -1
@@ -104,14 +108,15 @@ def _events_of(hymn: Hymn) -> _Events:
             elif note and k >= 0:
                 syl_last[k] = len(phrase) - 1
             is_note.append(note)
+            vibrato.append(note and e.kind == "vibrato")
             syl.append(k)
         for use in w.flat.motifs:
             start = use.start_level + offsets[w.chain]
             known.setdefault(use.label, start - use.shift)
             motifs.append((use.label, use.shift, w.chain, base + use.first_event, base + use.end_event, start,
                            known[use.label] + use.shift))
-    return _Events(np.array(phrase), np.array(chain), np.array(is_note), np.array(length), np.array(level),
-                   np.array(syl), syl_first, syl_last, motifs, len(hymn.phrases))
+    return _Events(np.array(phrase), np.array(chain), np.array(is_note), np.array(vibrato, bool), np.array(length),
+                   np.array(level), np.array(syl), syl_first, syl_last, motifs, len(hymn.phrases))
 
 
 class _ByTime:
@@ -229,12 +234,15 @@ def fold(x: np.ndarray) -> np.ndarray:
     return np.where(np.abs(x) > config.FOLD_CENTS, x - 1200 * np.round(x / 1200), x)
 
 
-def _snap(ev: _Events, sec: np.ndarray, starts, ends, step: _ByTime, measured: np.ndarray, hop: float) -> np.ndarray:
-    """Each phrase may take the step of the section before or after its own when its median absolute residual
-    (one offset per phrase) is below SNAP_MARGIN x that at its own section's step: the step node can place a section
-    boundary up to a phrase away from the true change."""
+def _snap(ev: _Events, sec: np.ndarray, starts, ends, step: _ByTime, measured: np.ndarray, hop: float,
+          may_snap: Collection[int] | None = None) -> np.ndarray:
+    """Each phrase in `may_snap` (None: every phrase) may take the step of the section before or after its own when
+    its median absolute residual (one offset per phrase) is below SNAP_MARGIN x that at its own section's step: the
+    step node can place a section boundary up to a phrase away from the true change."""
     sec = sec.copy()
     for p in range(ev.n_phrases):
+        if may_snap is not None and p not in may_snap:
+            continue
         notes = np.flatnonzero(ev.is_note & (ev.phrase == p) & np.isfinite(starts))
         if len(notes) < 3 or np.ptp(ev.hlevel[notes]) < 1 or sec[p] < 0:
             continue
@@ -313,9 +321,11 @@ def _fit(measured, predicted, t, unit, phrase) -> tuple[dict[int, float], float,
     return offset, drift, np.where(both, fold(raw - off - drift * t), np.nan)
 
 
-def draw(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: PulseUnit, step: StepSize) -> Redraw:
+def draw(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: PulseUnit, step: StepSize,
+         may_snap: Collection[int] | None = None) -> Redraw:
     """Lays the string out on the syllable times, predicts its pitch with the step and pulse unit looked up by time,
-    and fits it to the track. Raises ValueError when the string and the times count different syllables."""
+    and fits it to the track. Only the phrases in `may_snap` (None: every phrase) may take a neighbouring step
+    section's step. Raises ValueError when the string and the times count different syllables."""
     ev = _events_of(hymn)
     by_pulse = _ByTime(pulse.sections, [s.half_note_s for s in pulse.sections])
     by_step = _ByTime(step.sections, [s.step_cents for s in step.sections])
@@ -328,7 +338,7 @@ def draw(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: Pu
         measured = 1200 * np.log2(f0 / 100.0)
     own = _share_of_time(ev, starts, ends, by_step)  # a phrase sits in one step section
     has_step = not np.isnan(by_step.values).any()
-    sec = _snap(ev, own, starts, ends, by_step, measured, hop) if has_step else own
+    sec = _snap(ev, own, starts, ends, by_step, measured, hop, may_snap) if has_step else own
     snapped = tuple(bool(a != b) for a, b in zip(sec, own))
     if has_step:
         group = _merge(by_step.values)
@@ -358,11 +368,14 @@ def draw(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: Pu
     offsets, drift, residual = _fit(measured, predicted, t, unit_f, phrase_f)
     notes = np.flatnonzero(ev.is_note & np.isfinite(starts))
     note_of_event = {int(i): k for k, i in enumerate(notes)}
+    lookup = np.full(len(ev.length), -1)
+    lookup[notes] = np.arange(len(notes))
+    note_f = np.where(inside, lookup[np.clip(idx, 0, None)], -1)
     spans = tuple(
         NoteSpan(float(starts[i]), float(ends[i]), int(ev.phrase[i]), int(ev.chain[i]), int(ev.syl[i]),
                  float(ev.length[i]), int(ev.hlevel[i]), None if np.isnan(ev_step[i]) else float(ev_step[i]),
                  None if np.isnan(cents[i]) else float(cents[i]), int(ev_unit[i]), int(ev_group[i]),
-                 int(sec[ev.phrase[i]]))
+                 int(sec[ev.phrase[i]]), bool(ev.vibrato[i]))
         for i in notes
     )
     motif_spans = []
@@ -371,4 +384,4 @@ def draw(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: Pu
         if inner:
             motif_spans.append(MotifSpan(label, shift, int(chain), inner[0], inner[-1] + 1, int(start), int(expected)))
     return Redraw(t, measured, predicted, phrase_f, unit_f, step_of_phrase, tuple(float(u) for u in unit_of_phrase),
-                  snapped, residual, spans, tuple(motif_spans), offsets, drift)
+                  snapped, residual, spans, tuple(motif_spans), offsets, drift, note_f)

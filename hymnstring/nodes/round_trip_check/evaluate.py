@@ -7,9 +7,10 @@ times stay true). With `--realism` the hymn is sung with scatter, uneven levels 
 operating point and is not judged. The audio chain is slow, so each seed's node outputs are cached as JSON under
 `work/rt-eval-cache/` (delete it when a node changes); the check itself runs fresh every time.
 
-Tune only on seeds 0 to 199. Seeds 1000 to 1799 belong to the pulse and step evaluations. Seeds 1800 to 1999 are the
-held-out range of this check and are run once, with the final code; `--first-seed` has no default so that no range is
-run by accident.
+Tune only on the dev seeds 0 to 599: choose on 0 to 299 and confirm on 300 to 599. Seeds 1000 to 1799 belong to the
+pulse and step evaluations and are never run. Seeds 1800 to 1999 were this check's first held-out range (spent: they
+serve as regression cases only); 2000 to 2199 are the held-out range, run once with the final code. `--first-seed` has
+no default so that no range is run by accident.
 """
 
 import argparse
@@ -29,9 +30,8 @@ from hymnstring.nodes.pitch_contour import run as pitch_run
 from hymnstring.nodes.pulse_unit import run as pulse_run
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text
 from hymnstring.nodes.round_trip_check import config, run
-from hymnstring.nodes.round_trip_check.compare import motif_pairs
+from hymnstring.nodes.round_trip_check.compare import draw_and_judge, motif_pairs
 from hymnstring.nodes.round_trip_check.faults import KINDS, PITCH_KINDS, TEXT_KINDS, plant, size_half_notes, to_string
-from hymnstring.nodes.round_trip_check.redraw import draw
 from hymnstring.nodes.step_size import run as step_run
 from hymnstring.nodes.step_size.evaluate import test_settings
 from hymnstring.notation import parse_hymn, walk_chains
@@ -177,7 +177,7 @@ def evaluate_seed(seed: int, realism: bool, inputs: str, cache: Path) -> tuple[H
                   any(c.startswith("step not confirmed") for p in base.phrases for c in p.caveats))
 
     chain_of = {w.index: w.chain for w in walk_chains(hymn)}
-    pairs = motif_pairs(draw(hymn, heard.track, truth.syllable_times, truth.pulse_unit, truth.step_size))
+    pairs = motif_pairs(draw_and_judge(hymn, heard.track, truth.syllable_times, truth.pulse_unit, truth.step_size)[0])
     faults = []
     for kind in KINDS:
         for planted in plant(hymn, kind, seed, FAULTS_PER_KIND):
@@ -405,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     wanted = range(args.first_seed, args.first_seed + args.count)
     if wanted.start < HELD_OUT.stop and wanted.stop > HELD_OUT.start:
         print(f"evaluate: seeds {wanted.start} to {wanted.stop - 1} overlap {HELD_OUT.start} to {HELD_OUT.stop - 1}, "
-              f"which belong to the pulse and step evaluations and are spent; tune on 0 to 199 and run 1800 to 1999 "
+              f"which belong to the pulse and step evaluations and are spent; tune on 0 to 599 and run 2000 to 2199 "
               f"once", file=sys.stderr)
         return 2
     summary = evaluate(range(args.first_seed, args.first_seed + args.count), args.realism, args.inputs, args.jobs,

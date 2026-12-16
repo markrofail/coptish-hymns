@@ -4,9 +4,12 @@ Order: the track must reach the last syllable; then the text check (the string's
 text's, exactly), and when they differ the phrases with a difference fail and the pitch is not checked. Otherwise
 the string is redrawn on the syllable times with the step and pulse unit looked up by time (the line in cents, each
 move counted at the step where it lands), fitted to the pitch track (one offset per chain in a step section, one drift
-for the hymn) and compared phrase by phrase:
+for the hymn) and compared phrase by phrase. A phrase that fails at its own step section's step may then take a
+neighbouring section's (the step node can misplace a boundary by a phrase), and the redraw is fitted again; a phrase
+that passes keeps its own step.
 
-- `pitch:` a phrase fails when a stretch of its voiced frames is too long off the line, or its median error is too big;
+- `pitch:` a phrase fails when a stretch of its voiced frames is too long off the line, or its median error is too big
+  (a vibrato note counts at its centre, the pitch the string gives it);
 - `join:` ... or its error jumps from the previous phrase of its chain;
 - `motif:` ... or a motif sung in it disagrees with its other uses in the same input step section. Two input sections
   whose steps merge into one offset unit (MERGE_LOG) still count as two here: across a step change a use's place
@@ -25,6 +28,7 @@ Known limits:
 - A wrong step or pulse unit is reported as a caveat or a note, not as a string fault, but it can still fail correct
   phrases: the layout weights the notes inside a syllable by the pulse unit of their phrase, and the run statistic is
   measured in that unit, so a wrong or misplaced pulse unit (or step section boundary) can fail a correct phrase.
+- A phrase that passes at a wrong step (a step boundary misplaced by a phrase) keeps that step: it is not moved.
 - The thresholds were set on synthetic hymns; real singing (vibrato, slides, a tracker that misses notes) is not
   measured yet.
 """
@@ -35,8 +39,8 @@ from hymnstring.contracts import RoundTripInput, RoundTripReport
 from hymnstring.contracts.judgement import PhraseCheck, StepCheck
 from hymnstring.harness import ContractError, Node
 from hymnstring.nodes.round_trip_check import config
-from hymnstring.nodes.round_trip_check.compare import motif_pairs, phrase_stats, pulse_mismatch
-from hymnstring.nodes.round_trip_check.redraw import Redraw, draw
+from hymnstring.nodes.round_trip_check.compare import draw_and_judge, motif_pairs, pulse_mismatch
+from hymnstring.nodes.round_trip_check.redraw import Redraw
 from hymnstring.nodes.round_trip_check.steps import refit_with_failures
 from hymnstring.nodes.round_trip_check.text import text_errors
 from hymnstring.notation import parse_hymn
@@ -81,12 +85,11 @@ def run(data: RoundTripInput) -> RoundTripReport:
     if errors:
         return _text_failure(data, errors)
     try:
-        rd = draw(hymn, track, data.syllable_times, data.pulse_unit, data.step_size)
+        rd, stats = draw_and_judge(hymn, track, data.syllable_times, data.pulse_unit, data.step_size)
     except ValueError as error:  # the text matches the string, so the times are what disagree
         raise ContractError(f"round_trip_check: the syllable times disagree with the text: the text and the string "
                             f"have {len(data.text.syllables)} syllables, the times {len(times)} ({error})") from error
     steps, unconfirmed = refit_with_failures(rd, data.step_size)
-    stats = phrase_stats(rd)
     found: dict[int, list[str]] = {}
     for index, s in enumerate(stats):
         where = _span(rd, index)

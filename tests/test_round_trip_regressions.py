@@ -1,17 +1,26 @@
 """Regression cases for the round-trip check, on the step node's test hymns (`step_size.evaluate.test_settings`), as
-in the evaluation; 23, 208 and 209 are dev seeds. Every case runs on the synthesiser's own values: no audio model
-runs."""
+in the evaluation. The held-out misses of 2026-12-16 are seeds 1862, 1885, 1886 and 1926 (spent, so usable here);
+1, 4, 23, 197, 208 and 209 are dev seeds. Every case runs on the synthesiser's own values, with the pitch node's track
+read from the evaluation's cache where the miss needs it (skipped when that cache is absent): no audio model runs."""
+
+import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from hymnstring.contracts import RoundTripInput
+from hymnstring.contracts import PitchTrack, RoundTripInput
+from hymnstring.contracts.audio import StepSize
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text
 from hymnstring.nodes.round_trip_check import config, run
+from hymnstring.nodes.round_trip_check.compare import fails, phrase_stats
 from hymnstring.nodes.round_trip_check.redraw import draw
 from hymnstring.nodes.step_size.evaluate import test_settings as step_test_settings
-from hymnstring.notation import parse_hymn
+from hymnstring.notation import FlatNote, parse_hymn, walk_chains
 from hymnstring.synth import true_values
+
+CACHE = Path(__file__).resolve().parents[1] / "work" / "rt-eval-cache" / "plain"
+SNAPPED = "step taken from the neighbouring step section, which fits this phrase better"
 
 
 def true_input(seed: int, **replace_parts) -> RoundTripInput:
@@ -23,8 +32,74 @@ def true_input(seed: int, **replace_parts) -> RoundTripInput:
     return RoundTripInput(**(parts | replace_parts))
 
 
+def node_track(seed: int) -> PitchTrack:
+    """The pitch node's track for the seed, as the evaluation cached it."""
+    path = CACHE / f"{seed}.json"
+    if not path.exists():
+        pytest.skip(f"no cached pitch track for seed {seed} (run the evaluation once to make it)")
+    return PitchTrack.model_validate(json.loads(path.read_text())["track"])
+
+
 def failing(report):
     return {(c.phrase_id, e) for c in report.phrases for e in c.errors}
+
+
+@pytest.mark.parametrize("seed, phrase", [(1862, 1), (1886, 11), (1926, 2)])
+def test_a_phrase_sung_mostly_in_vibrato_is_judged_at_its_notes_centres(seed, phrase):
+    """Held-out misses: 78-100% of the phrase is vibrato 128-135 cents wide over a step of 84-105 cents. Frame by
+    frame the swing alone gave a median error of 0.38-0.47 steps (bar 0.4); at the notes' centres it is a small share
+    of the bar."""
+    given = true_input(seed)
+    hymn = parse_hymn(given.string.text)
+    rd = draw(hymn, given.pitch_track, given.syllable_times, given.pulse_unit, given.step_size)
+    assert any(e.kind == "vibrato" for w in walk_chains(hymn) if w.index == phrase for e in w.flat.events
+               if isinstance(e, FlatNote))
+
+    report = run(given)
+
+    assert failing(report) == set()
+    check = report.phrases[phrase]
+    assert check.pitch_error_cents / rd.step_of_phrase[phrase] < config.MED_STEPS / 2, check
+
+
+@pytest.mark.parametrize("seed", [1862, 1885, 1886, 1926])
+def test_the_held_out_misses_pass_with_the_pitch_nodes_track(seed):
+    """The four correct strings that failed on the held-out run, with the same pitch track (true step and pulse)."""
+    report = run(true_input(seed, pitch_track=node_track(seed)))
+
+    assert failing(report) == set()
+    assert not any(SNAPPED in c.caveats for c in report.phrases)
+
+
+def test_a_phrase_that_fits_its_own_step_keeps_it():
+    """Dev seed 197, exact track: p2 holds two adjacent levels, so its error is noise at either step and it snapped to
+    the next section's (the held-out 1885 p7 did the same and failed by 1.29 steps); the snap moved the motif uses
+    after it by over half a step."""
+    report = run(true_input(197))
+
+    assert failing(report) == set()
+    assert not any(SNAPPED in c.caveats for c in report.phrases)
+
+
+def test_a_phrase_that_fails_at_its_own_step_can_still_take_a_neighbours():
+    """The step boundary placed one phrase early, as the step node can: the phrase left on the wrong side fails at the
+    step it was given and takes the neighbouring section's, with the caveat. Dev seed 4: 177 and 240 cents."""
+    given = true_input(4)
+    first, second = given.step_size.sections
+    hymn = parse_hymn(given.string.text)
+    rd = draw(hymn, given.pitch_track, given.syllable_times, given.pulse_unit, given.step_size)
+    early = min(n.start_s for n in rd.note_spans if n.phrase == 5)  # p6, the last phrase of the first section
+    moved = StepSize(sections=(first.model_copy(update={"end_s": early}),
+                               second.model_copy(update={"start_s": early})))
+
+    moved_input = given.model_copy(update={"step_size": moved})
+    unsnapped = draw(hymn, given.pitch_track, given.syllable_times, given.pulse_unit, moved, may_snap=())
+    assert fails(phrase_stats(unsnapped)[5]), "the test needs p6 to fail at the step it was given"
+
+    report = run(moved_input)
+
+    assert SNAPPED in report.phrases[5].caveats
+    assert report.phrases[5].passed, report.phrases[5].errors
 
 
 def test_a_syllable_sung_across_a_tempo_change_is_laid_out_at_each_phrases_tempo():
