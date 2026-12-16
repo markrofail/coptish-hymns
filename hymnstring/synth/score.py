@@ -10,13 +10,13 @@ from bisect import bisect_right
 from collections.abc import Iterator
 from dataclasses import dataclass
 from fractions import Fraction
-from itertools import groupby
 from typing import Literal
 
 import numpy as np
 
 from hymnstring.contracts import SynthSettings
 from hymnstring.notation import ChainedPhrase, FlatNote, FlatPause, Hymn, Move, Syllable, walk_chains
+from hymnstring.notation.flatten import chain_offsets
 
 # which random source: the second number in each generator's seed (rule 22)
 TIMING = 0
@@ -79,7 +79,7 @@ def build_score(hymn: Hymn, settings: SynthSettings) -> Score:
     sinks too low, has no syllable on its first note, or has a section that starts after its last phrase."""
     in_section = _sections_of_phrases(hymn, settings)
     walked = list(walk_chains(hymn))
-    offsets = _chain_offsets(walked)
+    offsets = chain_offsets(walked)
     note_events = [(w, e) for w in walked for e in w.flat.events if isinstance(e, FlatNote)]
     levels = [e.level + offsets[w.chain] for w, e in note_events]
     cents = _cents(levels, [in_section[w.index] for w, _ in note_events], settings)
@@ -144,19 +144,6 @@ def _sections_of_phrases(hymn: Hymn, settings: SynthSettings) -> list[int]:
                 f"and the hymn has only {len(hymn.phrases)}"
             )
     return [bisect_right(starts, index) - 1 for index in range(len(hymn.phrases))]
-
-
-def _chain_offsets(walked: list[ChainedPhrase]) -> dict[int, int]:
-    """Rule 5: how many hymn levels above its own level 0 each chain sits."""
-    known: dict[int, int] = {}  # motif label -> hymn level of its plain occurrences
-    offsets: dict[int, int] = {}
-    for chain, phrases in groupby(walked, key=lambda w: w.chain):
-        uses = [use for w in phrases for use in w.flat.motifs]
-        offset = next((known[u.label] + u.shift - u.start_level for u in uses if u.label in known), 0)
-        for use in uses:
-            known.setdefault(use.label, offset + use.start_level - use.shift)
-        offsets[chain] = offset
-    return offsets
 
 
 def _cents(levels: list[int], sections: list[int], settings: SynthSettings) -> list[float]:

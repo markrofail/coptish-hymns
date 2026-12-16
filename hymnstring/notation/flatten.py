@@ -3,6 +3,7 @@
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import groupby
 from typing import Literal
 
 from hymnstring.notation.model import (
@@ -176,3 +177,16 @@ def _shape(events: list[FlatEvent]) -> tuple[tuple[Move | None, str, Fraction], 
     if shape:
         shape[0] = (None,) + shape[0][1:]
     return tuple(shape)
+
+
+def chain_offsets(walked: list[ChainedPhrase]) -> dict[int, int]:
+    """Rule 5: how many hymn levels above its own level 0 each chain sits."""
+    known: dict[int, int] = {}  # motif label -> hymn level of its plain occurrences
+    offsets: dict[int, int] = {}
+    for chain, phrases in groupby(walked, key=lambda w: w.chain):
+        uses = [use for w in phrases for use in w.flat.motifs]
+        offset = next((known[u.label] + u.shift - u.start_level for u in uses if u.label in known), 0)
+        for use in uses:
+            known.setdefault(use.label, offset + use.start_level - use.shift)
+        offsets[chain] = offset
+    return offsets
