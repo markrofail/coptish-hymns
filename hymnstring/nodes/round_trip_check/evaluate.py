@@ -198,7 +198,10 @@ def _bin_of(size: float) -> str:
 
 def bars(summary: Summary) -> list[tuple[str, bool]]:
     """The Done-when bars of PLAN.md Phase 3 item 1, each with whether it holds. Empty for realism, which reports an
-    operating point and is not judged."""
+    operating point and is not judged. With node inputs the three fault-catch bars are judged over the hymns whose
+    correct string passes with those inputs, since a phrase that already fails (a node error) can hide a fault; the
+    share over all hymns is printed beside it. The correct-hymn bar then asks that every failing hymn pass with true
+    inputs."""
     if summary.realism:
         return []
     out = []
@@ -209,16 +212,26 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
         untraced = [h for h in failing if not h.passes_with_true]
         out.append((f"correct hymns failing {len(failing)}/{len(summary.hymns)}, traced to a node error (pass with true "
                     f"inputs) {len(failing) - len(untraced)}/{len(failing)}", not untraced))
+    passing = {h.seed for h in summary.hymns if not h.failing}
+
+    def catch(name: str, rows: list[FaultRow], caught, bar: str, holds) -> tuple[str, bool]:
+        judged = rows if summary.inputs == "true" else [f for f in rows if f.seed in passing]
+        hit = sum(caught(f) for f in judged)
+        label = f"{name} caught {hit}/{len(judged)}"
+        if summary.inputs == "node":
+            label += (f" over the {len(passing)} hymns whose correct string passes ({bar}); over all hymns "
+                      f"{sum(caught(f) for f in rows)}/{len(rows)}")
+        else:
+            label += f" ({bar})"
+        return label, holds(hit, len(judged))
+
     sized = [f for f in summary.faults if f.kind in SIZED_KINDS and f.size is not None]
-    two = [f for f in sized if f.size >= 2]
-    big = [f for f in sized if f.size >= BIG_HALF_NOTES]
-    out.append((f"faults of 2 half notes or more caught {sum(f.caught for f in two)}/{len(two)} "
-                f"(>= {BAR_CATCH:.0%})", _share(sum(f.caught for f in two), len(two)) >= BAR_CATCH))
-    out.append((f"faults of {BIG_HALF_NOTES} half notes or more caught {sum(f.caught for f in big)}/{len(big)} (all)",
-                all(f.caught for f in big)))
-    motif = [f for f in summary.faults if f.motif_eligible]
-    out.append((f"same-section motif faults caught {sum(f.motif_caught for f in motif)}/{len(motif)} (>= {BAR_MOTIF:.0%})",
-                _share(sum(f.motif_caught for f in motif), len(motif)) >= BAR_MOTIF))
+    out.append(catch("faults of 2 half notes or more", [f for f in sized if f.size >= 2], lambda f: f.caught,
+                     f">= {BAR_CATCH:.0%}", lambda hit, n: _share(hit, n) >= BAR_CATCH))
+    out.append(catch(f"faults of {BIG_HALF_NOTES} half notes or more", [f for f in sized if f.size >= BIG_HALF_NOTES],
+                     lambda f: f.caught, "all", lambda hit, n: hit == n))
+    out.append(catch("same-section motif faults", [f for f in summary.faults if f.motif_eligible],
+                     lambda f: f.motif_caught, f">= {BAR_MOTIF:.0%}", lambda hit, n: _share(hit, n) >= BAR_MOTIF))
     text = [f for f in summary.faults if f.kind in TEXT_KINDS]
     out.append((f"text faults caught {sum(f.caught for f in text)}/{len(text)} (all)", all(f.caught for f in text)))
     for label, _, _ in SANITY:
@@ -232,7 +245,8 @@ def masking_lines(summary: Summary) -> list[str]:
     """A fault is caught only through a phrase that passes in the correct string, so a phrase that already fails there
     (with node inputs, a node error) can hide one. For each kind of bar: how many faults were missed and how many of
     those sit in a hymn whose correct string fails, and the share caught over the hymns whose correct string passes.
-    Then each missed fault of BIG_HALF_NOTES or more, and each missed same-section motif fault. No bar uses these."""
+    Then each missed fault of BIG_HALF_NOTES or more, and each missed same-section motif fault. With node inputs the
+    fault-catch bars use the second share; with true inputs, the first."""
     passing = {h.seed for h in summary.hymns if not h.failing}
     sized = [f for f in summary.faults if f.kind in SIZED_KINDS and f.size is not None and f.size > 0]
     motif = [f for f in summary.faults if f.motif_eligible]

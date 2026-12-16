@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -88,6 +89,42 @@ def test_masking_by_a_failing_correct_string_is_reported_without_moving_a_bar():
     assert "  missed: seed 0 motif2 at p5; correct string fails with these inputs" in lines
     assert not any("seed 1 swap" in line for line in lines)  # under 12 half notes: counted, not listed
     assert sum(line.startswith("bar ") for line in lines) == len(bars(masked))
+
+
+def catch_bars(summary):
+    """The verdicts of the three fault-catch bars, by their first word after "faults"/"same-section"."""
+    out = {}
+    for label, ok in bars(summary):
+        for key, start in (("two", "faults of 2 "), ("big", "faults of 12 "), ("motif", "same-section motif")):
+            if label.startswith(start):
+                out[key] = (label, ok)
+    return out
+
+
+def test_with_node_inputs_the_catch_bars_count_only_hymns_whose_correct_string_passes():
+    s = good_summary("node")
+    hymns = (HymnRow(0, ("p2",), True, False, dict(FLAGGED)),) + s.hymns[1:]  # seed 0 fails: a node error
+    hidden = (FaultRow(0, "step1", 3.0, False, False, False, "p2"),) * 3 + (
+        FaultRow(0, "step2", 15.0, False, False, False, "p2"),
+        FaultRow(0, "motif1", 0.0, False, True, False, "p2"))
+    node = Summary("node", False, hymns, s.faults + hidden)
+
+    held = catch_bars(node)
+
+    assert all(ok for _, ok in held.values()) and all(ok for _, ok in bars(node))
+    assert held["two"][0] == ("faults of 2 half notes or more caught 18/18 over the 9 hymns whose correct string "
+                              "passes (>= 95%); over all hymns 20/24")
+    assert held["big"][0] == ("faults of 12 half notes or more caught 9/9 over the 9 hymns whose correct string "
+                              "passes (all); over all hymns 10/11")
+    assert held["motif"][0] == ("same-section motif faults caught 9/9 over the 9 hymns whose correct string passes "
+                                "(>= 99%); over all hymns 10/11")
+    # the same misses in a hymn whose correct string passes still fail each bar
+    seen = Summary("node", False, hymns, s.faults + tuple(replace(f, seed=1) for f in hidden))
+    assert not any(ok for _, ok in catch_bars(seen).values())
+    # true inputs are judged over every hymn, as before
+    true = Summary("true", False, s.hymns, s.faults + hidden)
+    assert not any(ok for _, ok in catch_bars(true).values())
+    assert catch_bars(true)["big"][0] == "faults of 12 half notes or more caught 10/11 (all)"
 
 
 def test_realism_is_reported_not_judged():
