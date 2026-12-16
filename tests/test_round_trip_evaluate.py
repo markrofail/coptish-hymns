@@ -127,6 +127,35 @@ def test_with_node_inputs_the_catch_bars_count_only_hymns_whose_correct_string_p
     assert catch_bars(true)["big"][0] == "faults of 10 half notes or more caught 10/11 (all)"
 
 
+def test_with_node_inputs_a_sanity_bar_skips_hymns_whose_given_input_is_already_flagged():
+    s = good_summary("node")
+    # seeds 0-4: the given step already carries a step-suspect caveat, and scaling it flags nothing;
+    # seeds 5-6: the given pulse already has the pulse unit suspect note, and scaling it flags nothing
+    broken = dict(FLAGGED, **{"step x1.25": False, "step x0.8": False})
+    pulse_broken = dict(FLAGGED, **{"pulse x2": False, "pulse x0.5": False})
+    hymns = (tuple(HymnRow(i, (), None, False, dict(broken), step_given_flagged=True) for i in range(5))
+             + tuple(HymnRow(i, (), None, False, dict(pulse_broken), pulse_given_flagged=True) for i in (5, 6))
+             + s.hymns[7:])
+    node = Summary("node", False, hymns, s.faults)
+
+    verdict = dict(bars(node))
+    labels = {label.split(" flagged")[0]: label for label in verdict if " flagged in " in label}
+
+    assert all(ok for _, ok in bars(node))
+    assert labels["step x1.25"] == ("step x1.25 flagged in 5/5 hymns whose given step is not already flagged "
+                                    "(>= 99%); over all hymns 5/10")
+    assert labels["pulse x0.5"] == ("pulse x0.5 flagged in 8/8 hymns whose given pulse is not already flagged "
+                                    "(>= 99%); over all hymns 8/10")
+    # a miss in a hymn whose given input is clean still fails the bar
+    miss = Summary("node", False, hymns[:9] + (HymnRow(9, (), None, False, dict(FLAGGED, **{"pulse x2": False})),), s.faults)
+    assert not all(ok for label, ok in bars(miss) if label.startswith("pulse x2"))
+    # true inputs: every hymn counts, the flags of the givens are ignored
+    true = Summary("true", False, hymns, s.faults)
+    assert not all(ok for label, ok in bars(true) if label.startswith("step x1.25"))
+    assert [label for label, _ in bars(true) if label.startswith("step x1.25")] == [
+        "step x1.25 flagged in 5/10 hymns (>= 99%)"]
+
+
 def test_realism_is_reported_not_judged():
     s = good_summary(realism=True)
     flawed = Summary("node", True, (HymnRow(0, ("p1",), False, False, {}),) + s.hymns[1:], s.faults)

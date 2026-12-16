@@ -59,6 +59,8 @@ class HymnRow:
     flagged: dict = field(default_factory=dict)  # sanity label -> flagged
     failing_with_caveat: int = 0  # how many of the failing phrases carry any caveat
     unconfirmed: bool = False  # a phrase carries the "step not confirmed" caveat
+    step_given_flagged: bool = False  # the given, unscaled step already carries a step-suspect caveat
+    pulse_given_flagged: bool = False  # the given, unscaled pulse already has the pulse unit suspect note
     crash: str = ""  # the seed's evaluation raised: what it said (the hymn then counts as failing)
 
 
@@ -174,7 +176,9 @@ def evaluate_seed(seed: int, realism: bool, inputs: str, cache: Path) -> tuple[H
     row = HymnRow(seed, tuple(base.phrases[i].phrase_id for i in sorted(failing)), passes_true,
                   any(c.startswith("step suspect") for i in failing for c in base.phrases[i].caveats), flagged,
                   sum(bool(base.phrases[i].caveats) for i in failing),
-                  any(c.startswith("step not confirmed") for p in base.phrases for c in p.caveats))
+                  any(c.startswith("step not confirmed") for p in base.phrases for c in p.caveats),
+                  step_given_flagged=any(c.startswith("step suspect") for p in base.phrases for c in p.caveats),
+                  pulse_given_flagged=any(n.startswith("pulse unit suspect") for n in base.notes))
 
     chain_of = {w.index: w.chain for w in walk_chains(hymn)}
     pairs = motif_pairs(draw_and_judge(hymn, heard.track, truth.syllable_times, truth.pulse_unit, truth.step_size)[0])
@@ -242,10 +246,19 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
                      lambda f: f.motif_caught, f">= {BAR_MOTIF:.0%}", lambda hit, n: _share(hit, n) >= BAR_MOTIF))
     text = [f for f in summary.faults if f.kind in TEXT_KINDS]
     out.append((f"text faults caught {sum(f.caught for f in text)}/{len(text)} (all)", all(f.caught for f in text)))
-    for label, _, _ in SANITY:
-        n = sum(h.flagged.get(label, False) for h in summary.hymns)
-        out.append((f"{label} flagged in {n}/{len(summary.hymns)} hymns (>= {BAR_SANITY:.0%})",
-                    _share(n, len(summary.hymns)) >= BAR_SANITY))
+    for label, which, _ in SANITY:
+        if summary.inputs == "true":
+            n = sum(h.flagged.get(label, False) for h in summary.hymns)
+            out.append((f"{label} flagged in {n}/{len(summary.hymns)} hymns (>= {BAR_SANITY:.0%})",
+                        _share(n, len(summary.hymns)) >= BAR_SANITY))
+            continue
+        # a given input the check already flags tests nothing when scaled: judge only the hymns where it is not
+        clean = [h for h in summary.hymns if not (h.step_given_flagged if which == "step" else h.pulse_given_flagged)]
+        n = sum(h.flagged.get(label, False) for h in clean)
+        every = sum(h.flagged.get(label, False) for h in summary.hymns)
+        out.append((f"{label} flagged in {n}/{len(clean)} hymns whose given {which} is not already flagged "
+                    f"(>= {BAR_SANITY:.0%}); over all hymns {every}/{len(summary.hymns)}",
+                    _share(n, len(clean)) >= BAR_SANITY))
     return out
 
 
