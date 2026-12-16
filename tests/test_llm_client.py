@@ -345,6 +345,7 @@ def test_claude_code_command_is_minimal(tmp_path, monkeypatch, claude_code):
     (schema_text,) = [b for a, b in zip(argv, argv[1:]) if a == "--json-schema"]
     assert json.loads(schema_text) == SCHEMA
     assert kwargs["input"] == "my user"
+    assert kwargs["encoding"] == "utf-8"
     assert not {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"} & set(kwargs["env"])
     assert kwargs["cwd"] not in (str(tmp_path), str(Path.cwd()))
     assert kwargs["timeout"] == config.CLAUDE_TIMEOUT_S
@@ -370,7 +371,16 @@ def test_claude_code_answer_is_recorded(tmp_path, claude_code):
         (FakeRun(stdout=json.dumps({**GOOD, "is_error": True, "result": "Claude usage limit reached"})), "usage limit"),
         (FakeRun(stdout="not json"), "not JSON"),
         (FakeRun(stdout=json.dumps({k: v for k, v in GOOD.items() if k != "structured_output"})), "structured_output"),
+        (
+            FakeRun(
+                returncode=1,
+                stderr="[claude-code:x] {}",
+                stdout=json.dumps({"is_error": True, "subtype": "success", "result": "Claude usage limit reached"}),
+            ),
+            "usage limit",
+        ),
         (FakeRun(raises=FileNotFoundError("claude")), "claude"),
+        (FakeRun(raises=PermissionError("claude")), "could not be run"),
         (FakeRun(raises=subprocess.TimeoutExpired("claude", 1)), "timed out"),
     ],
 )

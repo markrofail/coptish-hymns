@@ -113,7 +113,7 @@ Everything can be built and tested in my workspace except the stronger models, w
 | Separation | Bypass only, unless its models download from GitHub (checked in Phase 2) | Bypass by default; `demucs` or `roformer` by setting |
 | Pitch contour | CREPE or pYIN | RMVPE |
 | Lyric aligner | Fallback that splits by syllable count | MMS aligner as an ONNX export on onnxruntime, with a numpy CTC aligner |
-| Pronunciation and interpreter agents | Stored LLM answers | Live calls with your Claude API key |
+| Pronunciation and interpreter agents | Stored LLM answers | Live calls through Claude Code on your Pro login (the API with a key is the other choice of one setting) |
 | All other parts | Full | Full |
 
 Your computer needs Python and ffmpeg; a GPU speeds up separation but is not required for short hymns. The MMS aligner is licensed for non-commercial use only, so it would need replacing before any paid use. Every other model's licence is checked when it is added.
@@ -129,7 +129,7 @@ Phase 0 needs only one review from you; the first real input is hymn texts for P
 - [x] Phase 2: syllable starts for the aligner's real check. You had no taps (2026-12-14), so a Claude-read reference stood in: two Claude readers marked every syllable start from pictures of the audio (spectrogram, pitch, loudness) without seeing the aligner's or tasbeha.org's times, and a third settled differences over 100 ms. It covers the Conclusion of the Doxologies (158 syllables) and the first 38 s of tasbeha.org's lesson "May their holy blessing" (35 syllables), 131 s of singing. The aligner scored a median of 50 ms and 96.9% within 250 ms. You passed the Phase 2 gate on 2026-12-15. tasbeha.org's word timings were made by the same MMS model, so they serve only as an agreement check.
 - [ ] Phase 2: note starts for 30 s of the Conclusion of the Doxologies, from 0:35 to 1:05. Optional: no taps are coming (2026-12-14), and the same Claude-read method can stand in.
 - [ ] Phase 3 onwards: cantor time to review strings on the review page.
-- [ ] Live runs: a Claude API key on your computer for the two agents. The key in your shell setup was rejected on 2026-12-14 (401), so it needs replacing.
+- [x] Live runs: Claude Code signed in on your Pro login (2026-12-16). The API key is no longer needed; the one in your shell setup was rejected on 2026-12-14 (401).
 
 ## Risks and mitigations
 

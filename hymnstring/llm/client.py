@@ -129,26 +129,34 @@ class Recorder:
         try:
             with tempfile.TemporaryDirectory() as cwd:  # one per call: calls run in parallel
                 done = run(
-                    argv, input=user, capture_output=True, text=True, env=env, cwd=cwd,
+                    argv, input=user, capture_output=True, text=True, encoding="utf-8", env=env, cwd=cwd,
                     timeout=config.CLAUDE_TIMEOUT_S,
                 )
         except FileNotFoundError:
             raise LLMError(
-                f"Claude Code ({config.CLAUDE_BIN!r}) was not found; install it and sign in "
-                "(run `claude`, then `/login`), or set config.BACKEND = 'api'"
+                f"Claude Code ({config.CLAUDE_BIN!r}) was not found: it is not installed or not on PATH; "
+                "install it and sign in (run `claude`, then `/login`), or set config.BACKEND = 'api'"
             ) from None
         except subprocess.TimeoutExpired:
             raise LLMError(f"Claude Code timed out after {config.CLAUDE_TIMEOUT_S} s") from None
-        if done.returncode != 0:
-            raise LLMError(f"Claude Code exited with code {done.returncode}: {(done.stderr or '')[:300]}")
+        except OSError as error:
+            raise LLMError(f"Claude Code ({config.CLAUDE_BIN!r}) could not be run: {type(error).__name__}") from None
         try:
             out = json.loads(done.stdout)
-        except json.JSONDecodeError:
-            raise LLMError(f"Claude Code's output is not JSON: {(done.stdout or '')[:300]!r}") from None
+        except (json.JSONDecodeError, TypeError):
+            out = None
+        # The reason for a failure is in stdout's `result`, even when the exit code is not 0.
+        if isinstance(out, dict) and out.get("is_error"):
+            raise LLMError(f"Claude Code reported an error: {str(out.get('result'))[:300]}")
+        if done.returncode != 0:
+            raise LLMError(
+                f"Claude Code exited with code {done.returncode}: stderr {(done.stderr or '')[:300]!r}; "
+                f"stdout {(done.stdout or '')[:300]!r}"
+            )
+        if out is None:
+            raise LLMError(f"Claude Code's output is not JSON: {(done.stdout or '')[:300]!r}")
         if not isinstance(out, dict):
             raise LLMError(f"Claude Code's output is not a JSON object: {done.stdout[:300]!r}")
-        if out.get("is_error"):
-            raise LLMError(f"Claude Code reported an error: {str(out.get('result'))[:300]}")
         if out.get("structured_output") is None:
             raise LLMError(f"Claude Code gave no structured_output: {str(out.get('result'))[:300]}")
         return {
