@@ -386,3 +386,13 @@ def test_the_ends_of_every_range_are_allowed(settings, section):
     payload["sections"][0] |= section
 
     contracts.SynthSettings.model_validate(payload)
+
+
+def test_a_phrase_check_may_carry_caveats_and_a_report_notes():
+    payload = example("RoundTripReport")
+    payload["phrases"][0]["caveats"] = ["pitch not checked: x"]
+    payload["notes"] = ["note"]
+
+    report = contracts.RoundTripReport.model_validate(payload)
+
+    assert report.phrases[0].caveats == ("pitch not checked: x",) and report.notes == ("note",)

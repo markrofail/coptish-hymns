@@ -64,6 +64,7 @@ class PhraseCheck(Contract):
     passed: bool
     pitch_error_cents: float | None = Field(ge=0)
     errors: tuple[NonEmpty, ...]
+    caveats: tuple[NonEmpty, ...] = ()  # what was not checked, and why; not a failure
 
     @model_validator(mode="after")
     def failing_means_having_an_error(self) -> Self:
@@ -88,6 +89,7 @@ class StepCheck(TimeSpan):
 class RoundTripReport(Contract):
     steps: tuple[StepCheck, ...]
     phrases: tuple[PhraseCheck, ...]
+    notes: tuple[NonEmpty, ...] = ()  # what applies to the whole report
 
 
 class ReviewRecord(Contract):

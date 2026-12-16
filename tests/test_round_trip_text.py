@@ -1,0 +1,138 @@
+import json
+import unicodedata
+from pathlib import Path
+
+import pytest
+
+from hymnstring.contracts import HymnString, PreparedText, RoundTripInput, RoundTripReport
+from hymnstring.contracts.text import Line, Syllable
+from hymnstring.nodes.pulse_unit.evaluate import hear, synthetic_text, test_hymn as make_hymn
+from hymnstring.nodes.round_trip_check import NODE, run
+from hymnstring.nodes.round_trip_check.text import text_errors, written_syllables
+from hymnstring.nodes.step_size import evaluate as step_evaluate
+from hymnstring.notation import parse_hymn
+from hymnstring.synth import random_hymn
+
+EXAMPLES = Path(__file__).parent.parent / "fixtures" / "contracts"
+
+
+def text_of(syllables):
+    """A text with these syllables on one line."""
+    return PreparedText(
+        fingerprint="t", tradition="greco_bohairic",
+        syllables=tuple(Syllable(index=i, text=s, word_index=i, is_greek=False, implied_vowel=None)
+                        for i, s in enumerate(syllables)),
+        lines=(Line(index=0, verse_index=0, first_syllable=0, last_syllable=len(syllables) - 1,
+                    repeat_of=None, text=" ".join(syllables)),),
+    )
+
+
+def the_hymn(seed):
+    string, settings = make_hymn(seed)
+    return string, settings, parse_hymn(string.text)
+
+
+def test_written_syllables_drop_added_letters():
+    hymn = parse_hymn("p1 ltr: ⲧ<+ⲉ>ⲛ:2 <-ϩ>ⲁ:2")
+
+    assert written_syllables(hymn) == [("ⲧⲛ", 0), ("ϩⲁ", 0)]
+
+
+def test_correct_string_has_no_text_errors():
+    string, settings, hymn = the_hymn(3)
+    assert text_errors(hymn, synthetic_text(string, settings)) == {}
+
+    string = random_hymn(3).string
+    settings = make_hymn(3)[1]
+    assert text_errors(parse_hymn(string.text), synthetic_text(string, settings)) == {}
+
+
+def faulted(want, k, fault):
+    """The text's syllables with a fault at k, and the string's phrase of syllable k."""
+    out = list(want)
+    if fault == "drop":
+        del out[k]
+    elif fault == "change":
+        out[k] = out[k] + "ⲝ"
+    elif fault == "duplicate":
+        out.insert(k, out[k])
+    else:
+        out[k], out[k + 1] = out[k + 1], out[k]
+    return out
+
+
+@pytest.mark.parametrize("fault", ["drop", "change", "duplicate", "swap"])
+def test_each_lyric_fault_is_named(fault):
+    found = 0
+    for seed in range(40):
+        string, settings, hymn = the_hymn(seed)
+        written = written_syllables(hymn)
+        for k in range(len(written) - 1):
+            if fault == "swap" and written[k][0] == written[k + 1][0]:
+                continue
+            if fault in ("drop", "duplicate") and written[k][0] in {written[k - 1][0] if k else None, written[k + 1][0]}:
+                continue  # one of two like syllables in a row: which one is at fault can't be told
+            errors = text_errors(hymn, text_of(faulted([s for s, _ in written], k, fault)))
+            assert written[k][1] in errors, (seed, k, fault)
+            assert all(e.startswith("text: ") for es in errors.values() for e in es)
+            found += 1
+    assert found > 50
+
+
+def input_with(string, text):
+    payload = json.loads((EXAMPLES / "round_trip_input.json").read_text(encoding="utf-8"))
+    payload["string"] = json.loads(string.model_dump_json())
+    payload["text"] = json.loads(text.model_dump_json())
+    return RoundTripInput.model_validate(payload)
+
+
+def test_run_text_failure_reports_and_skips_pitch():
+    seed = next(s for s in range(60) if len({p for _, p in written_syllables(the_hymn(s)[2])}) >= 2)
+    string, _, hymn = the_hymn(seed)
+    written = written_syllables(hymn)
+    dropped = text_of([s for i, (s, _) in enumerate(written) if i != 0])
+    bad = written[0][1]
+
+    report = run(input_with(string, dropped))
+
+    caveat = "pitch not checked: the string's syllables don't match the text"
+    assert isinstance(report, RoundTripReport)
+    failing = {c.phrase_id for c in report.phrases if not c.passed}
+    assert string.phrases[bad].phrase_id in failing
+    for index, check in enumerate(report.phrases):
+        assert check.phrase_id == string.phrases[index].phrase_id
+        if check.passed:
+            assert check.caveats == (caveat,) and check.pitch_error_cents is None
+        else:
+            assert all(e.startswith("text: ") for e in check.errors)
+    assert report.notes == (caveat,)
+    assert len(report.steps) == len(input_with(string, dropped).step_size.sections)
+    assert all(s.drift_cents is None for s in report.steps)
+
+
+def test_node_runs_through_the_harness():
+    assert NODE.name == "round_trip_check"
+
+
+def test_new_fields_default_empty():
+    old = json.loads((EXAMPLES / "round_trip_report.json").read_text(encoding="utf-8"))
+    del old["notes"]
+    del old["phrases"][0]["caveats"]
+
+    report = RoundTripReport.model_validate(old)
+
+    assert report.notes == () and report.phrases[0].caveats == ()
+
+
+# Recorded on the base commit, before synthetic_text left out added letters: the per-section ratios the pulse and
+# step evaluates give on seeds 0 and 1.
+PINNED = {
+    "pulse": {0: [0.9936282948071399], 1: [0.9840346526591013, 0.9971827067898936]},
+    "step": {0: [0.9986853510926533], 1: [0.9974256520796297, 1.001519103581467]},
+}
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_synthetic_text_plain_evaluate_unchanged(seed, tmp_path):
+    assert hear(seed, tmp_path) == pytest.approx(PINNED["pulse"][seed], abs=1e-9)
+    assert step_evaluate.hear(seed, tmp_path) == pytest.approx(PINNED["step"][seed], abs=1e-9)
