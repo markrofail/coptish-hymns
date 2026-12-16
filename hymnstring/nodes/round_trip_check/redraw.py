@@ -216,16 +216,33 @@ def _at_units(ev: _Events, times: np.ndarray, weight: np.ndarray) -> tuple[np.nd
     return starts, ends
 
 
-def _predict_cents(ev: _Events, step_at: np.ndarray) -> np.ndarray:
-    """Cents of every note in the hymn frame: each move between consecutive notes counts its hymn levels at the
-    step in force where it lands, as the synthesiser grows cents section by section. A note with no step has none
-    (NaN) and the path goes on from the note before it."""
+def _line(ev: _Events, own: np.ndarray, sec: np.ndarray, values: np.ndarray) -> np.ndarray:
+    """Cents of every note in the hymn frame, as the synthesiser sings them: within a step section, hymn level x its
+    step plus one constant, and each section's constant continues the line from the note sung before it, with the
+    sections as the phrases fall in time (`own`). A phrase that took a neighbouring section's step (`sec`) is drawn
+    at that step with that section's constant (continuing from the note before it when that section has no phrase of
+    its own), so it moves no other phrase's line: drawn as a path through it, a phrase snapped because of a fault
+    carried the line of the rest of its chain with it and absorbed the fault (dev 586). NaN for a note with no step."""
     cents = np.full(len(ev.length), np.nan)
-    prev_c, prev_h = 0.0, None
-    for i in np.flatnonzero(ev.is_note & np.isfinite(step_at)):
-        c = 0.0 if prev_h is None else prev_c + (ev.hlevel[i] - prev_h) * step_at[i]
-        cents[i] = prev_c = c
-        prev_h = ev.hlevel[i]
+    constant: dict[int, float] = {}
+    prev: tuple[float, int] | None = None  # cents and level of the last note drawn
+    notes = np.flatnonzero(ev.is_note)
+    for i in notes:
+        j = own[ev.phrase[i]]
+        if j < 0 or not np.isfinite(values[j]):
+            continue
+        if j not in constant:
+            constant[j] = 0.0 if prev is None else prev[0] - prev[1] * values[j]
+        cents[i] = ev.hlevel[i] * values[j] + constant[j]
+        prev = (cents[i], ev.hlevel[i])
+    for p in np.flatnonzero((sec != own) & (sec >= 0)):
+        j, mine = sec[p], notes[ev.phrase[notes] == p]
+        if not len(mine) or not np.isfinite(values[j]):
+            continue
+        if j not in constant:
+            before = notes[(notes < mine[0]) & np.isfinite(cents[notes])]
+            constant[j] = cents[before[-1]] - ev.hlevel[before[-1]] * values[j] if len(before) else 0.0
+        cents[mine] = ev.hlevel[mine] * values[j] + constant[j]
     return cents
 
 
@@ -285,8 +302,12 @@ def _merge(values: np.ndarray) -> np.ndarray:
     return group
 
 
-def _fit(measured, predicted, t, unit, phrase) -> tuple[dict[int, float], float, np.ndarray]:
-    """One robust offset per unit and one capped linear drift. Octave jumps are folded about each unit's median."""
+def _fit(measured, predicted, t, unit, phrase, swing) -> tuple[dict[int, float], float, np.ndarray]:
+    """One robust offset per unit and one capped linear drift. Octave jumps are folded about each unit's median.
+    `swing` gives, per frame, the vibrato note it sounds in (-1 for none): the fit takes each such note at its centre
+    (its median), as the string writes it. Frame by frame, the swing of a phrase split by a wrong move drew the median
+    toward the smaller part, so that part sat under a step off and the swing broke its run (dev 435, 506: faults of
+    10.7 and 11.5 half notes caught only through the median at the bar)."""
     both = ~np.isnan(measured) & ~np.isnan(predicted) & (unit >= 0)
     raw = np.where(both, measured - predicted, np.nan)
     unit, phrase = np.where(both, unit, -1), np.where(both, phrase, -1)
@@ -294,17 +315,21 @@ def _fit(measured, predicted, t, unit, phrase) -> tuple[dict[int, float], float,
         m = unit == u
         med = np.median(raw[m])
         raw[m] = fold(raw[m] - med) + med
+    fit = raw.copy()
+    for k in np.unique(swing[(swing >= 0) & both]):
+        m = (swing == k) & both
+        fit[m] = np.median(raw[m])
     units, offset, drift = np.unique(unit[unit >= 0]), {}, 0.0
     for _ in range(4):
         for u in units:
             m = unit == u
-            offset[int(u)] = float(np.median(raw[m] - drift * t[m]))
+            offset[int(u)] = float(np.median(fit[m] - drift * t[m]))
         xs, ys, ws, us = [], [], [], []  # phrase medians against time, centred within each unit
         for p in np.unique(phrase[phrase >= 0]):
             m = phrase == p
             u = int(unit[m][0])
             xs.append(t[m].mean())
-            ys.append(float(np.median(raw[m] - offset[u])))
+            ys.append(float(np.median(fit[m] - offset[u])))
             ws.append(m.sum())
             us.append(u)
         xs, ys, ws, us = map(np.array, (xs, ys, ws, us))
@@ -351,11 +376,10 @@ def draw(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: Pu
     ev_sec = sec[ev.phrase]
     ev_step = np.where((ev_sec >= 0) & has_step, by_step.values[np.clip(ev_sec, 0, None)], np.nan)
     ev_unit = np.where(ev_group >= 0, ev.chain * (int(phrase_group.max()) + 1) + ev_group, -1)
-    # the line is the string's cents, each move counted at the step of the section it lands in, as the synthesiser
-    # sings it: within one step it is level x step plus a constant per unit, which the unit's offset takes; across
-    # two merged sections it stays exact, where level x their mean step was off by level x half their difference
-    # (dev seed 209: joins up to 0.27 steps on a correct string)
-    cents = _predict_cents(ev, ev_step)
+    # the line is the string's cents as the synthesiser sings them (`_line`): within one step it is level x step
+    # plus a constant, which the unit's offset takes; across two merged sections it stays exact, where level x their
+    # mean step was off by level x half their difference (dev seed 209: joins up to 0.27 steps on a correct string)
+    cents = _line(ev, own, sec, by_step.values)
     pred_ev = np.where(ev.is_note, cents, np.nan)
     valid = np.flatnonzero(np.isfinite(starts))
     pos = np.searchsorted(starts[valid], t, side="right") - 1
@@ -365,12 +389,13 @@ def draw(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: Pu
     phrase_f = np.where(inside, ev.phrase[np.clip(idx, 0, None)], -1)
     unit_f = np.where(inside, ev_unit[np.clip(idx, 0, None)], -1)
     predicted = np.where(inside, pred_ev[np.clip(idx, 0, None)], np.nan)
-    offsets, drift, residual = _fit(measured, predicted, t, unit_f, phrase_f)
     notes = np.flatnonzero(ev.is_note & np.isfinite(starts))
     note_of_event = {int(i): k for k, i in enumerate(notes)}
     lookup = np.full(len(ev.length), -1)
     lookup[notes] = np.arange(len(notes))
     note_f = np.where(inside, lookup[np.clip(idx, 0, None)], -1)
+    swing = np.where((note_f >= 0) & ev.vibrato[notes[np.clip(note_f, 0, None)]], note_f, -1) if len(notes) else note_f
+    offsets, drift, residual = _fit(measured, predicted, t, unit_f, phrase_f, swing)
     spans = tuple(
         NoteSpan(float(starts[i]), float(ends[i]), int(ev.phrase[i]), int(ev.chain[i]), int(ev.syl[i]),
                  float(ev.length[i]), int(ev.hlevel[i]), None if np.isnan(ev_step[i]) else float(ev_step[i]),

@@ -1,7 +1,8 @@
 """Regression cases for the round-trip check, on the step node's test hymns (`step_size.evaluate.test_settings`), as
 in the evaluation. The held-out misses of 2026-12-16 are seeds 1862, 1885, 1886 and 1926 (spent, so usable here);
-1, 4, 23, 197, 208 and 209 are dev seeds. Every case runs on the synthesiser's own values, with the pitch node's track
-read from the evaluation's cache where the miss needs it (skipped when that cache is absent): no audio model runs."""
+1, 4, 23, 197, 208, 209, 435, 506 and 586 are dev seeds. Every case runs on the synthesiser's own values, with the
+pitch node's track read from the evaluation's cache where the miss needs it (skipped when that cache is absent): no
+audio model runs."""
 
 import json
 from pathlib import Path
@@ -14,6 +15,8 @@ from hymnstring.contracts.audio import StepSize
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text
 from hymnstring.nodes.round_trip_check import config, run
 from hymnstring.nodes.round_trip_check.compare import fails, phrase_stats
+from hymnstring.nodes.round_trip_check.evaluate import FAULTS_PER_KIND
+from hymnstring.nodes.round_trip_check.faults import plant, to_string
 from hymnstring.nodes.round_trip_check.redraw import draw
 from hymnstring.nodes.step_size.evaluate import test_settings as step_test_settings
 from hymnstring.notation import FlatNote, parse_hymn, walk_chains
@@ -145,3 +148,39 @@ def test_steps_that_merge_are_each_drawn_at_their_own_step():
     assert set(rd.step_of_phrase) == set(steps)
     assert failing(report) == set()
     assert max(p.pitch_error_cents or 0.0 for p in report.phrases) < config.MED_STEPS / 4 * min(steps)
+
+
+def planted_move(seed: int, phrase: int, delta: int):
+    """The evaluation's first planted top-level move fault at the phrase, changed by `delta` levels."""
+    hymn = parse_hymn(step_test_settings(seed)[0].text)
+    return next(f for f in plant(hymn, "step1", seed, FAULTS_PER_KIND)
+                if f.site == phrase and f.info == {"where": "top", "delta": delta})
+
+
+@pytest.mark.parametrize("seed, phrase", [(435, 0), (506, 3)])
+def test_a_wrong_move_in_a_one_phrase_chain_sung_with_vibrato_fails_its_run(seed, phrase):
+    """Dev 435 p1 and 506 p4 (confirm half), each a chain of its own, with a move one level wrong (10.7 and 11.5 half
+    notes of line). Fitted frame by frame, the vibrato's swing drew the offset toward the smaller part of the phrase,
+    which sat 0.6-0.7 steps off, and the swing broke its run; fitted on the notes' centres, it sits a step off and
+    the run rule fails it."""
+    given = true_input(seed)
+    fault = planted_move(seed, phrase, 1)
+
+    report = run(given.model_copy(update={"string": to_string(fault.hymn)}))
+
+    assert failing(run(given)) == set()
+    assert any(e.startswith("pitch: ") and "in a row" in e for e in report.phrases[phrase].errors), \
+        report.phrases[phrase]
+
+
+def test_a_phrase_snapped_because_of_a_fault_moves_no_other_phrases_line():
+    """Dev 586 (confirm half): a move one level low in p3 made p3 fail, so it took the next section's step (113
+    cents, its own is 134). Drawn as a path through p3, the line of p4-p6 moved with it and absorbed the fault; drawn
+    at its section's own constant, p3 moves nothing else and p4-p6 fail."""
+    given = true_input(586)
+    fault = planted_move(586, 2, -1)
+
+    report = run(given.model_copy(update={"string": to_string(fault.hymn)}))
+
+    assert SNAPPED in report.phrases[2].caveats
+    assert {"p4", "p5", "p6"} <= {c.phrase_id for c in report.phrases if not c.passed}
