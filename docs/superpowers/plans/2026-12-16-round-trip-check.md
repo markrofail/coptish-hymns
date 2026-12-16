@@ -260,3 +260,32 @@ The owner can't supply hazzat judgements (2026-12-14), so the design calls are m
     - a pulse unit that can't follow a slowing singer (the Midnight Doxology's median note rises from 1.43 to 2.06 half notes) reaches this check as a duration mismatch.
   - In PLAN.md "What I need from you", add an unticked line: "Phase 3: one cantor-approved string for a real hymn (the Conclusion of the Doxologies), as the round-trip check's first real test."
 - [ ] **Step 6: Run the whole suite, then commit** in small commits (faults and evaluate; tuning; held-out and docs).
+
+### Task 5 (added by ruling, 2026-12-16): fix the held-out misses, then a fresh held-out check
+
+The held-out run on 1800–1999 (code df6ef5f) missed two bars.
+- **Plain, true inputs:** 4/200 correct hymns failed.
+  - 1862 p2 (step 84 c), 1886 p12 (102 c) and 1926 p3 (105 c) failed the median bar at 0.47, 0.41 and 0.45 steps. Tracker noise in cents is large relative to a small step.
+  - 1885 p7 snapped to the previous section's step at a step change (103 c instead of 150 c) and fails by 1.29 steps.
+- **Plain, node inputs:** a deliberately halved pulse was flagged in only 195/200 hymns. Only one of the five (1839) had a node pulse that was already double.
+
+Every fault-catch bar passed. Seeds 1800–1999 are now spent: they can serve as regression cases, never as held-out.
+
+**Seeds.**
+- Dev becomes 0–599: 0–199 as before, plus 200–599, which have never been used.
+- Choose on 0–299 and confirm on 300–599.
+- The fresh held-out range is 2000–2199, run once on the final code after review.
+- Never run 1000–1799 again.
+
+**Bars.** The Done-when bars stay as ruled in the ledger, including the big-fault bar at 10 and node-input catch judged over hymns whose correct string passes.
+
+**Steps.**
+1. Diagnose. On correct hymns with true inputs over dev 0–599, measure phrase median and run errors in steps against the section's step size. Also diagnose 1885's snap, the dev exact-track seed 197 snap, and the four unflagged halved-pulse hymns.
+2. Fix, with no absolute pitches, semitones or BPM, and TDD:
+   - make the median and run rules robust to tracker noise at small steps, relative to the hymn itself (for example, against the hymn's own noise level) rather than to cents;
+   - stop spurious snaps;
+   - fix the pulse-flag gap if it is the check's fault, or report it if it is the node's.
+   Pin 1862, 1885, 1886 and 1926 as regression cases.
+3. Confirm every bar on both dev halves, plain with true and node inputs, and report the realism operating point.
+4. Review the code (task review, then a scoped whole-branch review), then run the held-out check once on 2000–2199. After that, change only docs.
+5. Docs as in Task 4 Step 5, with the bar at 10 and the Known limits from the ledger.
