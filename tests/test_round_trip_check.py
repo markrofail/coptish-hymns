@@ -1,0 +1,283 @@
+import json
+import subprocess
+import sys
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from hymnstring.contracts import HymnString, RoundTripInput, RoundTripReport
+from hymnstring.contracts.audio import PulseUnit, StepSize
+from hymnstring.contracts.judgement import PhraseString
+from hymnstring.harness import ContractError
+from hymnstring.nodes.pulse_unit.evaluate import synthetic_text, test_hymn as make_hymn
+from hymnstring.nodes.round_trip_check import RESOLUTION, run
+from hymnstring.nodes.round_trip_check.compare import motif_pairs, phrase_stats, pulse_mismatch
+from hymnstring.nodes.round_trip_check.redraw import draw
+from hymnstring.notation import FlatNote, Motif, Move, SameLevel, parse_hymn, walk_chains, write_line
+from hymnstring.notation.flatten import chain_offsets
+from hymnstring.synth import random_hymn, random_settings, synthesise
+
+
+def given_for(string, settings, /, **replace_parts):
+    """The check's input from the synthesiser's own true values, any part of which can be replaced."""
+    truth = synthesise(string, settings).truth
+    parts = dict(string=string, text=synthetic_text(string, settings), pitch_track=truth.pitch_track,
+                 pulse_unit=truth.pulse_unit, step_size=truth.step_size, syllable_times=truth.syllable_times)
+    return RoundTripInput(**(parts | replace_parts))
+
+
+def the_input(seed, **replace_parts):
+    string, settings = make_hymn(seed)
+    return given_for(string, settings, **replace_parts)
+
+
+def to_string(hymn) -> HymnString | None:
+    """The canonical, valid string of the hymn, or None when it is not valid."""
+    try:
+        phrases = []
+        for phrase in hymn.phrases:
+            head, notation = write_line(phrase).split(": ", 1)
+            phrases.append(PhraseString(phrase_id=phrase.phrase_id, direction=phrase.direction, notation=notation))
+        return HymnString(format_version=1, phrases=tuple(phrases))
+    except ValueError:
+        return None
+
+
+def note_levels(hymn):
+    """(chain, length, level in the hymn frame) of each note in sung order."""
+    walked = list(walk_chains(hymn))
+    offsets = chain_offsets(walked)
+    return [(w.chain, e.length, e.level + offsets[w.chain]) for w in walked for e in w.flat.events
+            if isinstance(e, FlatNote)]
+
+
+def shifted_half_notes(true, bad):
+    """Half notes of line that sit at a different level in `bad` than in `true`, once each chain's own offset (the
+    most common difference, by length) is taken out; None when the two have different notes."""
+    a, b = note_levels(true), note_levels(bad)
+    if [(c, n) for c, n, _ in a] != [(c, n) for c, n, _ in b]:
+        return None
+    total = 0.0
+    for chain in {c for c, _, _ in a}:
+        diffs = {}
+        for (c, n, x), (_, _, y) in zip(a, b):
+            if c == chain:
+                diffs[y - x] = diffs.get(y - x, 0.0) + n
+        total += sum(diffs.values()) - max(diffs.values())
+    return total
+
+
+def with_move_changed(hymn, p, i, delta):
+    phrase = hymn.phrases[p]
+    move = phrase.items[i]
+    new = move.change + delta
+    items = phrase.items[:i] + (Move(move.abrupt, new),) + phrase.items[i + 1:]
+    if new == 0:
+        return None
+    return replace(hymn, phrases=hymn.phrases[:p] + (replace(phrase, items=items),) + hymn.phrases[p + 1:])
+
+
+def first_step_fault(min_half_notes=12):
+    """(seed, faulty string, phrase of the fault): one top-level move off by a level, shifting a good length of line."""
+    for seed in range(0, 60, 3):
+        string, settings = make_hymn(seed)
+        hymn = parse_hymn(string.text)
+        for p, phrase in enumerate(hymn.phrases):
+            for i, item in enumerate(phrase.items):
+                if isinstance(item, Move):
+                    bad = with_move_changed(hymn, p, i, 1)
+                    shifted = bad and shifted_half_notes(hymn, bad)
+                    if shifted and shifted >= min_half_notes and (faulty := to_string(bad)):
+                        return seed, faulty, p
+    raise AssertionError("no such fault")
+
+
+def failing(report):
+    return {c.phrase_id for c in report.phrases if not c.passed}
+
+
+def test_correct_string_passes():
+    for seed in (0, 1, 2, 3):
+        string, settings = make_hymn(seed)
+        given = given_for(string, settings)
+
+        report = run(given)
+
+        assert failing(report) == set(), (seed, [c.errors for c in report.phrases if c.errors])
+        assert [c.phrase_id for c in report.phrases] == [p.phrase_id for p in string.phrases]
+        assert len(report.steps) == len(given.step_size.sections)
+        assert RESOLUTION in report.notes
+        assert not any(n.startswith("pulse unit suspect") for n in report.notes)
+        assert all(s.estimated_cents is not None and s.drift_cents is not None for s in report.steps)
+        assert any(c.pitch_error_cents is not None for c in report.phrases)
+        assert all(c.pitch_error_cents is None or c.pitch_error_cents < 0.4 * 250 for c in report.phrases)
+
+
+def test_wrong_step_fault_fails():
+    seed, faulty, p = first_step_fault()
+    string, settings = make_hymn(seed)
+
+    report = run(given_for(string, settings, string=faulty))
+
+    walked = list(walk_chains(parse_hymn(faulty.text)))
+    chain = {faulty.phrases[w.index].phrase_id for w in walked if w.chain == walked[p].chain and w.index >= p}
+    failed = [c for c in report.phrases if not c.passed and c.phrase_id in chain]
+    assert failed
+    assert any(e.startswith("pitch: ") for c in failed for e in c.errors)
+    assert all(e.startswith(("pitch: ", "join: ", "motif: ")) for c in report.phrases for e in c.errors)
+
+
+def test_join_fault_fails():
+    for seed in range(0, 60, 3):
+        string, settings = make_hymn(seed)
+        hymn = parse_hymn(string.text)
+        walked = list(walk_chains(hymn))
+        for p in range(1, len(hymn.phrases)):
+            join = hymn.phrases[p].join
+            if walked[p].chain != walked[p - 1].chain or not isinstance(join, SameLevel):
+                continue
+            bad = replace(hymn, phrases=hymn.phrases[:p] + (replace(hymn.phrases[p], join=Move(False, 2)),)
+                          + hymn.phrases[p + 1:])
+            if (faulty := to_string(bad)) and (shifted := shifted_half_notes(hymn, bad)) is not None:
+                report = run(given_for(string, settings, string=faulty))
+                assert any(e.startswith("join: ") for c in report.phrases for e in c.errors)
+                return
+    raise AssertionError("no join fault could be made")
+
+
+def test_motif_fault_fails():
+    for seed in range(0, 60, 3):
+        string, settings = make_hymn(seed)
+        hymn = parse_hymn(string.text)
+        truth = synthesise(string, settings).truth
+        pairs = [m for m in motif_pairs(draw(hymn, truth.pitch_track, truth.syllable_times, truth.pulse_unit,
+                                            truth.step_size)) if m.same_section]
+        for pair in pairs:
+            later = pair.phrases[1]
+            phrase = hymn.phrases[later]
+            for i, item in enumerate(phrase.items):
+                if isinstance(item, Motif) and item.label == pair.label:
+                    items = phrase.items[:i] + (replace(item, shift=item.shift + 1),) + phrase.items[i + 1:]
+                    bad = replace(hymn, phrases=hymn.phrases[:later] + (replace(phrase, items=items),)
+                                  + hymn.phrases[later + 1:])
+                    if faulty := to_string(bad):
+                        report = run(given_for(string, settings, string=faulty))
+                        for index in pair.phrases:
+                            assert any(e.startswith("motif: ") and str(pair.label) in e
+                                       for e in report.phrases[index].errors), report.phrases[index]
+                        return
+    raise AssertionError("no motif fault could be made")
+
+
+def test_wrong_pulse_is_a_note_not_a_failure():
+    given = the_input(0)
+    doubled = PulseUnit(source=given.pulse_unit.source, sections=tuple(
+        s.model_copy(update={"half_note_s": s.half_note_s * 2}) for s in given.pulse_unit.sections))
+
+    report = run(given.model_copy(update={"pulse_unit": doubled}))
+
+    assert failing(report) == set()
+    assert any(n.startswith("pulse unit suspect") for n in report.notes)
+    assert RESOLUTION in report.notes
+
+
+def test_wrong_step_is_a_caveat():
+    given = the_input(0)
+    wrong = StepSize(sections=tuple(s.model_copy(update={"step_cents": s.step_cents * 1.25})
+                                    for s in given.step_size.sections))
+
+    report = run(given.model_copy(update={"step_size": wrong}))
+
+    assert all(abs(s.drift_cents) > 0.15 * s.estimated_cents for s in report.steps)
+    assert all(any(c.startswith("step suspect") for c in check.caveats) for check in report.phrases)
+
+
+def silenced(given, phrase):
+    """The input with the track empty (unvoiced) during the phrase's notes."""
+    hymn = parse_hymn(given.string.text)
+    rd = draw(hymn, given.pitch_track, given.syllable_times, given.pulse_unit, given.step_size)
+    spans = [n for n in rd.note_spans if n.phrase == phrase]
+    hop = given.pitch_track.hop_s
+    f0 = [None if spans[0].start_s - hop <= j * hop <= spans[-1].end_s + hop else v
+          for j, v in enumerate(given.pitch_track.f0_hz)]
+    return given.model_copy(update={"pitch_track": given.pitch_track.model_copy(update={"f0_hz": tuple(f0)})})
+
+
+def test_silent_phrase_passes_with_caveat():
+    given = silenced(the_input(0), 2)
+
+    report = run(given)
+
+    check = report.phrases[2]
+    assert check.passed and check.pitch_error_cents is None
+    assert any(c.startswith("pitch not checked: no pitch") for c in check.caveats)
+    assert failing(report) == set()
+
+
+def test_short_track_raises():
+    given = the_input(0)
+    track = given.pitch_track
+    half = len(track.f0_hz) // 2
+    short = track.model_copy(update={"f0_hz": track.f0_hz[:half], "confidence": track.confidence[:half],
+                                     "vibrato": ()})
+
+    with pytest.raises(ContractError, match="shorter"):
+        run(given.model_copy(update={"pitch_track": short}))
+
+
+def test_one_phrase_hymn():
+    string, settings = random_hymn(4, phrases=1).string, random_settings(4, 1)
+    given = given_for(string, settings)
+
+    report = run(given)
+    stats = phrase_stats(draw(parse_hymn(string.text), given.pitch_track, given.syllable_times, given.pulse_unit,
+                              given.step_size))
+
+    assert len(report.phrases) == 1 and report.phrases[0].passed
+    assert stats[0].join_steps is None
+    assert not any(e.startswith("join: ") for e in report.phrases[0].errors)
+
+
+def test_syllable_times_disagreeing_with_the_text_is_a_contract_error():
+    given = the_input(0)
+    times = given.syllable_times
+    fewer = times.model_copy(update={"syllables": times.syllables[:-1]})
+
+    with pytest.raises(ContractError, match=r"\d+ syllables"):
+        run(given.model_copy(update={"syllable_times": fewer}))
+
+
+def test_no_step_section_has_a_step_gives_a_caveat():
+    given = the_input(0)
+    none = StepSize(sections=tuple(s.model_copy(update={"step_cents": None, "confidence": 0.0})
+                                   for s in given.step_size.sections))
+
+    report = run(given.model_copy(update={"step_size": none}))
+
+    assert failing(report) == set()
+    assert all(any(c.startswith("pitch not checked: no step") for c in check.caveats) for check in report.phrases)
+    assert all(s.estimated_cents is None for s in report.steps)
+
+
+def test_pulse_mismatch_is_about_zero_for_the_true_pulse():
+    string, settings = make_hymn(1)
+    truth = synthesise(string, settings).truth
+    hymn = parse_hymn(string.text)
+
+    assert pulse_mismatch(hymn, truth.syllable_times, truth.pulse_unit) < 0.15
+    doubled = PulseUnit(source=truth.pulse_unit.source, sections=tuple(
+        s.model_copy(update={"half_note_s": s.half_note_s * 2}) for s in truth.pulse_unit.sections))
+    assert pulse_mismatch(hymn, truth.syllable_times, doubled) == pytest.approx(np.log(2), abs=0.15)
+
+
+def test_cli_json_round_trip(tmp_path):
+    source, target = tmp_path / "in.json", tmp_path / "out.json"
+    source.write_text(the_input(0).model_dump_json(), encoding="utf-8")
+
+    done = subprocess.run([sys.executable, "-m", "hymnstring.nodes.round_trip_check", "--in", str(source),
+                           "--out", str(target)], capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stderr
+    report = RoundTripReport.model_validate(json.loads(target.read_text(encoding="utf-8")))
+    assert len(report.phrases) == 6 and RESOLUTION in report.notes

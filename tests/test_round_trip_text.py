@@ -108,6 +108,9 @@ def input_with(string, text):
     payload = json.loads((EXAMPLES / "round_trip_input.json").read_text(encoding="utf-8"))
     payload["string"] = json.loads(string.model_dump_json())
     payload["text"] = json.loads(text.model_dump_json())
+    track = payload["pitch_track"]  # long enough to reach the last syllable: the track is checked before the text
+    frames = int(12 / track["hop_s"])
+    payload["pitch_track"] = {**track, "f0_hz": [None] * frames, "confidence": [0.0] * frames, "vibrato": []}
     return RoundTripInput.model_validate(payload)
 
 

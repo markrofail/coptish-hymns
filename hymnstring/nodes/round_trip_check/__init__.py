@@ -1,33 +1,143 @@
 """Round-trip check: compares the string with the recording and the text.
 
-So far it does the text check only: the string's written syllables against the text's, exactly. When they differ
-the phrases with a difference fail and the pitch is not checked; when they match every phrase passes with a
-caveat that the pitch redraw is not built yet.
+Order: the track must reach the last syllable; then the text check (the string's written syllables against the
+text's, exactly), and when they differ the phrases with a difference fail and the pitch is not checked. Otherwise
+the string is redrawn on the syllable times with the step and pulse unit looked up by time, fitted to the pitch
+track (one offset per chain in a step section, one drift for the hymn) and compared phrase by phrase:
+
+- `pitch:` a phrase fails when a stretch of its voiced frames is too long off the line, or its median error is too big;
+- `join:` ... or its error jumps from the previous phrase of its chain;
+- `motif:` ... or a motif sung in it disagrees with its other uses in the same step section.
+
+What the check cannot say about a phrase is a caveat on it (a step section that drifts when refitted, a step taken from
+the next section, nothing voiced, no step); what applies to the whole report (a suspect pulse unit, the resolution,
+motifs that differ across step sections) is a note. All thresholds are in steps and half notes: see `config`.
+
+Known limits:
+- It finds changes of RESOLUTION_HALF_NOTES half notes of line or more. Smaller changes, and changes that leave the
+  pitch line the same (a missing re-sung note, two like syllables swapped), are not verified.
+- The offsets and drift absorb a whole chain shifted by a constant, which only the motif check can see.
+- A wrong step or pulse unit is reported as a caveat or a note, not as a string fault: the redraw follows the syllable
+  times and fits each chain's offset, so a wrong pulse leaves the pitch check passing.
+- The thresholds were set on synthetic hymns; real singing (vibrato, slides, a tracker that misses notes) is not
+  measured yet.
 """
+
+import numpy as np
 
 from hymnstring.contracts import RoundTripInput, RoundTripReport
 from hymnstring.contracts.judgement import PhraseCheck, StepCheck
-from hymnstring.harness import Node
+from hymnstring.harness import ContractError, Node
+from hymnstring.nodes.round_trip_check import config
+from hymnstring.nodes.round_trip_check.compare import motif_pairs, phrase_stats, pulse_mismatch
+from hymnstring.nodes.round_trip_check.redraw import Redraw, draw
+from hymnstring.nodes.round_trip_check.steps import refit
 from hymnstring.nodes.round_trip_check.text import text_errors
 from hymnstring.notation import parse_hymn
 
-NOT_BUILT = "pitch not checked: the redraw is not built yet"
 MISMATCH = "pitch not checked: the string's syllables don't match the text"
+RESOLUTION = (f"Checks changes of {config.RESOLUTION_HALF_NOTES} half notes of line or more; smaller changes, and "
+              "changes that leave the pitch line the same (such as a missing re-sung note), are not verified.")
+
+
+def _span(rd: Redraw, phrase: int) -> str:
+    times = [(n.start_s, n.end_s) for n in rd.note_spans if n.phrase == phrase]
+    return f"{min(a for a, _ in times):.1f}-{max(b for _, b in times):.1f} s" if times else "no notes"
+
+
+def _section_of(rd: Redraw, phrase: int, steps: tuple[StepCheck, ...]) -> int | None:
+    """The input step section holding the middle of the phrase's notes."""
+    times = [(n.start_s + n.end_s) / 2 for n in rd.note_spans if n.phrase == phrase]
+    if not times or not steps:
+        return None
+    mid = float(np.mean(times))
+    return int(np.clip(np.searchsorted([s.start_s for s in steps], mid, side="right") - 1, 0, len(steps) - 1))
+
+
+def _text_failure(data: RoundTripInput, errors: dict[int, list[str]]) -> RoundTripReport:
+    phrases = tuple(
+        PhraseCheck(phrase_id=phrase.phrase_id, passed=index not in errors, pitch_error_cents=None,
+                    errors=tuple(errors.get(index, ())), caveats=() if index in errors else (MISMATCH,))
+        for index, phrase in enumerate(data.string.phrases)
+    )
+    steps = tuple(StepCheck(start_s=s.start_s, end_s=s.end_s, estimated_cents=s.step_cents, drift_cents=None)
+                  for s in data.step_size.sections)
+    return RoundTripReport(steps=steps, phrases=phrases, notes=(MISMATCH,))
 
 
 def run(data: RoundTripInput) -> RoundTripReport:
-    errors = text_errors(parse_hymn(data.string.text), data.text)
-    caveat = MISMATCH if errors else NOT_BUILT
-    phrases = tuple(
-        PhraseCheck(phrase_id=phrase.phrase_id, passed=index not in errors, pitch_error_cents=None,
-                    errors=tuple(errors.get(index, ())), caveats=() if index in errors else (caveat,))
-        for index, phrase in enumerate(data.string.phrases)
-    )
-    steps = tuple(
-        StepCheck(start_s=s.start_s, end_s=s.end_s, estimated_cents=s.step_cents, drift_cents=None)
-        for s in data.step_size.sections
-    ) if errors else ()
-    return RoundTripReport(steps=steps, phrases=phrases, notes=(MISMATCH,) if errors else ())
+    hymn = parse_hymn(data.string.text)
+    track, times = data.pitch_track, data.syllable_times.syllables
+    if times and len(track.f0_hz) * track.hop_s < times[-1].end_s - config.TRACK_SLACK_S:
+        raise ContractError(f"round_trip_check: the pitch track ({len(track.f0_hz) * track.hop_s:.1f} s) is shorter "
+                            f"than the syllable times (last ends at {times[-1].end_s:.1f} s)")
+    errors = text_errors(hymn, data.text)
+    if errors:
+        return _text_failure(data, errors)
+    try:
+        rd = draw(hymn, track, data.syllable_times, data.pulse_unit, data.step_size)
+    except ValueError as error:  # the text matches the string, so the times are what disagree
+        raise ContractError(f"round_trip_check: the syllable times disagree with the text: the text and the string "
+                            f"have {len(data.text.syllables)} syllables, the times {len(times)} ({error})") from error
+    steps = refit(rd, data.step_size)
+    stats = phrase_stats(rd)
+    found: dict[int, list[str]] = {}
+    for index, s in enumerate(stats):
+        where = _span(rd, index)
+        if s.run_half_notes is not None and s.run_half_notes > config.RUN_HALF_NOTES:
+            found.setdefault(index, []).append(
+                f"pitch: {s.run_half_notes:.2f} half notes in a row more than {config.RUN_BAD_STEPS:g} steps off "
+                f"(bar {config.RUN_HALF_NOTES:g}), at {where}")
+        if s.med_steps is not None and s.med_steps > config.MED_STEPS:
+            found.setdefault(index, []).append(
+                f"pitch: median error {s.med_steps:.2f} steps (bar {config.MED_STEPS:g}), at {where}")
+        if s.join_steps is not None and s.join_steps > config.JOIN_STEPS:
+            found.setdefault(index, []).append(
+                f"join: the pitch jumps {s.join_steps:.2f} steps from the previous phrase of its chain "
+                f"(bar {config.JOIN_STEPS:g}), at {where}")
+    notes = []
+    for pair in motif_pairs(rd):
+        a, b = pair.phrases
+        if abs(pair.d_steps) <= config.MOTIF_STEPS:
+            continue
+        if pair.same_section:
+            for mine, other in ((a, b), (b, a)):
+                found.setdefault(mine, []).append(
+                    f"motif: motif {pair.label} sits {abs(pair.d_steps):.2f} steps from its use in "
+                    f"{data.string.phrases[other].phrase_id} (bar {config.MOTIF_STEPS:g}), at {_span(rd, mine)}")
+        else:
+            notes.append(f"motif {pair.label} differs by {abs(pair.d_steps):.2f} steps between "
+                         f"{data.string.phrases[a].phrase_id} and {data.string.phrases[b].phrase_id}, which are in "
+                         "different step sections: not counted as a fault")
+    mismatch = pulse_mismatch(hymn, data.syllable_times, data.pulse_unit)
+    if mismatch > config.PULSE_SUSPECT:
+        notes.insert(0, f"pulse unit suspect: the phrase lengths differ from the written lengths by a factor of "
+                        f"{np.exp(mismatch):.2f} (median); the pitch check does not depend on it")
+    notes.append(RESOLUTION)
+    phrases = []
+    for index, phrase in enumerate(data.string.phrases):
+        caveats = []
+        has_notes = any(n.phrase == index for n in rd.note_spans)
+        if not has_notes:
+            caveats.append("pitch not checked: the phrase has no notes")
+        elif rd.step_of_phrase[index] is None:
+            caveats.append("pitch not checked: no step estimate for this phrase")
+        elif stats[index].med_steps is None:
+            caveats.append("pitch not checked: no pitch to compare in this phrase (unvoiced or too short)")
+        if rd.snapped[index]:
+            caveats.append("step taken from the neighbouring step section, which fits this phrase better")
+        section = _section_of(rd, index, steps)
+        if section is not None:
+            check = steps[section]
+            if check.drift_cents is not None and abs(check.drift_cents) > config.DRIFT_SUSPECT * check.estimated_cents:
+                caveats.append(f"step suspect: refitting section {check.start_s:.1f}-{check.end_s:.1f} s moves its "
+                               f"step from {check.estimated_cents:.0f} to "
+                               f"{check.estimated_cents + check.drift_cents:.0f} cents "
+                               f"({check.drift_cents / check.estimated_cents:+.0%})")
+        phrases.append(PhraseCheck(phrase_id=phrase.phrase_id, passed=index not in found,
+                                   pitch_error_cents=stats[index].med_cents, errors=tuple(found.get(index, ())),
+                                   caveats=tuple(caveats)))
+    return RoundTripReport(steps=steps, phrases=tuple(phrases), notes=tuple(notes))
 
 
 NODE = Node("round_trip_check", RoundTripInput, RoundTripReport, run)
