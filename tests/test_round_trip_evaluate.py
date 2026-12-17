@@ -146,6 +146,8 @@ def test_with_node_inputs_a_sanity_bar_skips_hymns_whose_given_input_is_already_
                                     "(>= 99%); over all hymns 5/10")
     assert labels["pulse x0.5"] == ("pulse x0.5 flagged in 8/8 hymns whose given pulse is not already flagged "
                                     "(>= 99%); over all hymns 8/10")
+    assert "given input already flagged: step 5/10, pulse 2/10" in report_lines(node)
+    assert not any(line.startswith("given input already flagged") for line in report_lines(Summary("true", False, hymns, s.faults)))
     # a miss in a hymn whose given input is clean still fails the bar
     miss = Summary("node", False, hymns[:9] + (HymnRow(9, (), None, False, dict(FLAGGED, **{"pulse x2": False})),), s.faults)
     assert not all(ok for label, ok in bars(miss) if label.startswith("pulse x2"))

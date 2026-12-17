@@ -212,7 +212,8 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
     """The Done-when bars of PLAN.md Phase 3 item 1, each with whether it holds. Empty for realism, which reports an
     operating point and is not judged. With node inputs the three fault-catch bars are judged over the hymns whose
     correct string passes with those inputs, since a phrase that already fails (a node error) can hide a fault; the
-    share over all hymns is printed beside it. The correct-hymn bar then asks that every failing hymn pass with true
+    share over all hymns is printed beside it. Likewise each wrong-input bar is judged over the hymns whose given,
+    unscaled step (or pulse) the check does not already flag. The correct-hymn bar then asks that every failing hymn pass with true
     inputs."""
     if summary.realism:
         return []
@@ -351,6 +352,9 @@ def report_lines(summary: Summary) -> list[str]:
     text = [f for f in faults if f.kind in TEXT_KINDS]
     lines.append(f"text faults caught: {sum(f.caught for f in text)}/{len(text)}")
     lines += masking_lines(summary)
+    if summary.inputs == "node":
+        lines.append(f"given input already flagged: step {sum(h.step_given_flagged for h in hymns)}/{len(hymns)}, "
+                     f"pulse {sum(h.pulse_given_flagged for h in hymns)}/{len(hymns)}")
     lines.append("wrong inputs flagged: " + ", ".join(
         f"{label} {sum(h.flagged.get(label, False) for h in hymns)}/{len(hymns)}" for label, _, _ in SANITY))
     held = bars(summary)
