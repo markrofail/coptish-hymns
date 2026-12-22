@@ -28,7 +28,7 @@ from hymnstring.notation.model import (
     Vowel,
 )
 from hymnstring.notation.parser import NotationError, parse_hymn, parse_line
-from hymnstring.notation.renderer import hymn_unit, render_hymn, render_phrase
+from hymnstring.notation.renderer import hymn_unit, render_hymn, render_phrase, syllable_count
 from hymnstring.notation.validator import Problem, validate, validate_phrase
 from hymnstring.notation.writer import write_hymn, write_line
 
@@ -62,6 +62,7 @@ __all__ = [
     "parse_line",
     "render_hymn",
     "render_phrase",
+    "syllable_count",
     "validate",
     "validate_phrase",
     "walk_chains",
