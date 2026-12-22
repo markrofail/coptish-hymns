@@ -16,12 +16,11 @@ def _verse(rng, unit, n=80, wobble=0.10):
 
 
 def _run(d, candidates):
-    """Cut as the node does: the duration table at SIG_CUT, and the same with a flat length prior."""
+    """Cut as the node does, on the duration table at SIG_CUT."""
     d = np.asarray(d)
     assert (d > 0).all()
     starts = np.concatenate([[0.0], np.cumsum(d)[:-1]])
-    return starts, cut(starts, table(d, config.SIG_CUT), candidates(starts) if callable(candidates) else candidates,
-                       flat=table(d, config.SIG_CUT, flat=True))
+    return starts, cut(starts, table(d, config.SIG_CUT), candidates(starts) if callable(candidates) else candidates)
 
 
 def test_two_verses_different_pace():
@@ -114,7 +113,8 @@ def _case(name):
 
 @pytest.mark.parametrize("name", ["TRIPLET_RUN", "HALVES_RUN"])
 def test_no_inner_cut_at_a_run_of_fast_notes(name):
-    """A run of 2/3 or 1/2 notes sits on the same comb as the rest: a change of length mix, not of pace."""
+    """A run of 2/3 or 1/2 notes sits on the same comb as the rest: a change of length mix, not of pace. Only the
+    length prior favours a cut there, over a piece of 22 to 25 notes."""
     assert _run(_case(name), [])[1] == []
 
 
@@ -123,8 +123,15 @@ def test_no_inner_cut_from_a_few_spurious_short_notes(name):
     assert _run(_case(name), [])[1] == []
 
 
-def test_without_the_flat_table_inner_cuts_are_not_guarded():
-    d = _case("TRIPLET_RUN")
-    starts = np.concatenate([[0.0], np.cumsum(d)[:-1]])
-
-    assert len(cut(starts, table(d, config.SIG_CUT), [])) == 1
+def test_an_inner_cut_leaves_inner_min_notes_on_each_side(monkeypatch):
+    """A real change of pace 26 notes in: with INNER_MIN_NOTES (30) the cut can't come before note 30; with only
+    MIN_NOTES a side, as before the pulse fix, it falls within 3 notes of the change."""
+    for seed in range(5):
+        rng = np.random.default_rng(15 + seed)
+        d = np.concatenate([_verse(rng, 0.25, 26, 0.05), _verse(rng, 0.45, 80, 0.05)])
+        got = _run(d, [])[1]
+        assert all(config.INNER_MIN_NOTES <= k <= len(d) - config.INNER_MIN_NOTES for k in got), (seed, got)
+        with monkeypatch.context() as m:
+            m.setattr(config, "INNER_MIN_NOTES", config.MIN_NOTES)
+            old = _run(d, [])[1]
+        assert len(old) == 1 and abs(old[0] - 26) <= 3, (seed, old)

@@ -104,7 +104,7 @@ def run(given: PulseInput) -> PulseUnit:
     long_pause = config.LONG_PAUSE_HALVES * whole.half_note_s
     candidates = _verse_starts(given) + [
         b.end_s for b in given.note_starts.breaths if b.end_s - b.start_s >= long_pause]
-    firsts = cut(starts, rows_cut, candidates, flat=table(d, config.SIG_CUT, flat=True))
+    firsts = cut(starts, rows_cut, candidates)
     edges = [0, *firsts, len(d)]
     bounds = [0.0]
     for k in firsts:

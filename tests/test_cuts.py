@@ -112,6 +112,8 @@ def _random_table(seed: int):
 @pytest.mark.parametrize("max_inner", [1, 2])
 def test_pulse_sections_unchanged_by_the_move(monkeypatch, max_inner):
     monkeypatch.setattr(config, "MAX_INNER_CUTS", max_inner)
+    # the copy predates INNER_MIN_NOTES (the pulse fix), when inner cuts needed only MIN_NOTES a side
+    monkeypatch.setattr(config, "INNER_MIN_NOTES", config.MIN_NOTES)
     cut_any = 0
     for seed in range(20):
         starts, rows, candidates = _random_table(seed)

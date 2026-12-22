@@ -127,3 +127,49 @@ def test_one_tempo_gives_one_section_at_the_true_unit(name):
     got = run(PulseInput.model_validate(from_durations([x * unit for x in getattr(cases, name)])))
 
     assert [s.half_note_s / unit for s in got.sections] == [pytest.approx(1.0, abs=0.10)]
+
+
+def _splits(ratio, n=40, wobble=0.10, unit=0.25, seeds=range(20)):
+    """Of seeded verses, n notes at `unit` then n at unit x ratio, with no verse start and no long pause, the seeds
+    that do not give two sections with both units within 10%."""
+    import numpy as np
+
+    from tests import pulse_unit_cases as cases
+
+    missed = []
+    for seed in seeds:
+        rng = np.random.default_rng(seed)
+        d = cases.verse(rng, unit, n, wobble) + cases.verse(rng, unit * ratio, n, wobble)
+        got = run(PulseInput.model_validate(from_durations(d)))
+        units = [s.half_note_s for s in got.sections]
+        if not (len(units) == 2 and abs(units[0] / unit - 1) <= 0.10 and abs(units[1] / (unit * ratio) - 1) <= 0.10):
+            missed.append(seed)
+    return missed
+
+
+def test_an_inner_change_of_x2_still_splits():
+    """40 notes a side, 10% wobble. Before the pulse fix 1 of these 40 verses missed (x2, seed 10: its cut gains
+    only 0.07 per note); the tail floor costs one more (x2, seed 4: 0.24 per note against INNER_GAIN_PER_NOTE)."""
+    assert len(_splits(2.0)) + len(_splits(0.5)) <= 2, (_splits(2.0), _splits(0.5))
+
+
+def test_an_inner_change_of_x1_5_still_splits():
+    assert _splits(1.5) == [] and _splits(1 / 1.5) == []
+
+
+@pytest.mark.parametrize("name", [
+    "HELD_OUT_5053",
+    "HELD_OUT_5083",
+    pytest.param("HELD_OUT_5062", marks=pytest.mark.xfail(strict=True, reason=(
+        "known limit: three spurious splits in a row (onset errors) still make an inner cut with 30 notes before it; "
+        "the tail floor bounds each split's pull but not a cluster's"))),
+])
+def test_held_out_shapes_give_one_section(name):
+    """The three held-out hymns (5000-5099) that kept an extra section in the first round. 5053 and 5083 have
+    fewer than 2 x INNER_MIN_NOTES durations, so no inner cut is possible; that is no new held-out evidence."""
+    from tests import pulse_unit_cases as cases
+
+    unit = cases.UNITS[name]
+    got = run(PulseInput.model_validate(from_durations([x * unit for x in getattr(cases, name)])))
+
+    assert [s.half_note_s / unit for s in got.sections] == [pytest.approx(1.0, abs=0.10)]

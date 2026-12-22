@@ -58,3 +58,38 @@ MOSTLY_FAST = (0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 1.00, 1.00, 1.00,
 
 UNITS = {"LONG_REST": 0.294, "MERGED_NOTE": 0.183, "SHORT_SPLITS": 0.498, "SHORT_SPLITS_LATE": 0.472,
          "SHORT_SPLITS_EARLY": 0.353, "TRIPLET_RUN": 0.227, "HALVES_RUN": 0.319, "MOSTLY_FAST": 0.284}
+
+# The held-out check on interpreter hymns (5000-5099, run once) left an extra section in these three, all inner
+# cuts; onset notes. Recorded after that run as known shapes, not tuned on.
+# 5053: a run of 1/2 notes in the first 22 durations, cut off at x0.52 (also on the true notes); 54 durations
+HELD_OUT_5053 = (1.06, 0.50, 0.57, 0.54, 0.53, 0.49, 0.39, 1.14, 1.88, 1.09, 1.06, 1.05, 0.93, 1.04, 0.49, 1.17,
+                 0.46, 0.50, 0.48, 0.85, 0.67, 1.11, 1.04, 0.98, 0.88, 0.21, 2.13, 3.46, 0.62, 3.68, 1.02, 0.65,
+                 1.16, 0.31, 0.32, 0.27, 2.12, 1.80, 1.93, 0.31, 0.33, 0.26, 2.09, 0.81, 2.68, 0.58, 3.65, 0.16,
+                 1.07, 0.55, 0.42, 0.54, 0.44, 1.00)
+# 5062: three spurious splits of 1/6 half note in a row (a 1/2 note cut in three) in the first 30, cut off at x0.68
+HELD_OUT_5062 = (2.00, 0.50, 0.51, 0.49, 0.47, 1.26, 0.34, 0.34, 0.34, 0.17, 0.17, 0.17, 0.23, 3.01, 3.01, 0.31,
+                 0.33, 0.32, 3.05, 0.30, 0.32, 0.32, 3.05, 0.30, 0.34, 0.33, 2.00, 0.66, 0.67, 0.65, 1.99, 1.05,
+                 1.99, 2.97, 2.03, 2.01, 2.00, 2.02, 0.64, 0.68, 0.67, 2.00, 1.00, 2.00, 0.98, 1.02, 1.00, 1.00,
+                 1.00, 1.02, 1.98, 0.50, 0.51, 0.49, 0.50, 3.00, 3.00, 2.00, 3.05, 5.98, 0.96, 1.01, 1.00, 4.00,
+                 0.50, 0.51, 0.49, 0.49, 4.50, 0.51, 0.99, 4.03, 0.64, 0.66, 0.67, 2.00, 1.17, 1.81, 1.01)
+# 5083: 44 durations cut 22 and 22, the first piece at x0.72 (fast notes and onset errors)
+HELD_OUT_5083 = (2.24, 0.48, 0.52, 0.55, 0.46, 0.40, 0.48, 3.75, 0.50, 0.33, 0.45, 2.00, 0.68, 0.69, 0.65, 0.76,
+                 0.76, 0.76, 0.69, 0.58, 0.72, 1.13, 0.21, 0.24, 0.23, 0.22, 0.45, 0.43, 0.46, 0.45, 1.14, 2.16,
+                 0.63, 0.31, 1.93, 0.51, 0.54, 0.93, 0.79, 0.41, 1.75, 1.00, 0.68, 0.75)
+
+UNITS.update({"HELD_OUT_5053": 0.307, "HELD_OUT_5062": 0.468, "HELD_OUT_5083": 0.291})
+
+# Whole beats of lengths, weighted so that a verse has about the synthetic hymns' share of each length (1/4 8%,
+# 1/3 3%, 1/2 15%, 2/3 8%, 1 28%, 2 22%, 3 7%, 4 9% of notes, on the interpreter's dev hymns 4000-4049).
+BEATS = (((0.25,) * 4, 0.02), ((1 / 3,) * 3, 0.01), ((0.5,) * 2, 0.075), ((2 / 3,) * 3, 0.027), ((1.0,), 0.28),
+         ((2.0,), 0.22), ((3.0,), 0.07), ((4.0,), 0.09))
+
+
+def verse(rng, unit: float, n: int, wobble: float) -> list[float]:
+    """n note durations at this unit, drawn as whole beats from BEATS, each stretched by up to +-wobble."""
+    weights = [w for _, w in BEATS]
+    total = sum(weights)
+    lengths: list[float] = []
+    while len(lengths) < n:
+        lengths.extend(BEATS[rng.choice(len(BEATS), p=[w / total for w in weights])][0])
+    return [x * unit * rng.uniform(1 - wobble, 1 + wobble) for x in lengths[:n]]

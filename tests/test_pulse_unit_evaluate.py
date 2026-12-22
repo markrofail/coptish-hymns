@@ -171,5 +171,5 @@ def test_cli_one_section_hymns(capsys):
     out = capsys.readouterr().out
     assert out.startswith("seeds 4000 to 4001 (2 hymns, 2 sections)")
     assert "one-section bar no hymn with more sections than true: 0 of 2: PASS" in out
-    assert out.rstrip().endswith(("one-section bars: PASS", "one-section bars: FAIL"))
-    assert code == (0 if out.rstrip().endswith("PASS") else 1)
+    assert out.rstrip().endswith("one-section bars: PASS")
+    assert code == 0
