@@ -297,7 +297,7 @@ def _library_pattern(rng, partial: bool = False) -> _Pat:
     elif roll < 0.7:
         body = _body(rng, rng.randint(9, 10), 3)
         pat = _Pat("library", "near", body, [_exact(body), _edited(rng, body)], [0, 0])
-    elif partial:  # a rising or falling motif the library marks only in part (D7 drops the rest)
+    elif partial:  # a rising or falling motif the library marks only in part (D7 as first written dropped the rest)
         k = rng.choice((4, 4, 5))
         pat = _shifted_pattern(rng, "library", k, False, False, cover=rng.randint(2, k - 1))
     else:
@@ -404,8 +404,14 @@ def _write(phrases: list[list[_Seg]], pauses: list[bool], library: bool) -> Hymn
     return HymnString(format_version=1, phrases=tuple(out))
 
 
-def _settings(rng, seed: int, phrases: int, sections: int) -> SynthSettings:
-    firsts = [0] if sections == 1 else [0, rng.randint(4, phrases - 4)]
+def _settings(rng, seed: int, phrases: int, split: int | None) -> SynthSettings:
+    """The synthesiser's settings. A second section starts on `split`, the phrase `_assign` kept every pattern on
+    one side of (D13)."""
+    if split is not None:
+        # the boundary this once drew on its own, which broke D13: still drawn and dropped, so every later draw,
+        # and so every hymn, stays as it was and only the section boundary moves
+        rng.randint(4, phrases - 4)
+    firsts = [0] if split is None else [0, split]
     return SynthSettings(
         seed=seed,
         sections=tuple(
@@ -485,7 +491,7 @@ def _assign(rng, pats, dists, count: int, split: int | None) -> bool:
 
 def _lean(seed: int) -> bool:
     """One seed in eight (decided by the seed, not the attempt, so redraws can't thin it out) plants the library
-    pattern that marks only some of a rising or falling run's copies (D7 drops the rest)."""
+    pattern that marks only some of a rising or falling run's copies (D7 as first written dropped the rest)."""
     return random.Random(f"pattern-miner:{seed}:lean").random() < LEAN_SHARE
 
 
@@ -498,7 +504,7 @@ def _draw(seed: int, rng: random.Random) -> MinerCase | None:
     split = rng.randint(4, count - 4) if sections == 2 else None
     if not _assign(rng, pats, dists, count, split):
         return None
-    settings = _settings(rng, seed, count, sections)
+    settings = _settings(rng, seed, count, split)
     hosts = {p.hosts[i] if not p.adjacent else p.hosts[0]: (n, i) for n, p in enumerate(pats) for i in range(len(p.hosts))}
     dist_at = {d.host: d for d in dists}
     stale = next((d for d in dists if d.what == "library"), None)

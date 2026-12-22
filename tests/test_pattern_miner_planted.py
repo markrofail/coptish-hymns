@@ -23,10 +23,13 @@ from hymnstring.nodes.pattern_miner.planted import (
     miner_input,
     planted_case,
 )
+from hymnstring.notation import parse_hymn
+from hymnstring.synth import build_score
 from tests.miner_helpers import written
 
 SEEDS = range(3000, 3040)
-FINGERPRINT = "df8e530d8012956091a5129dcafffa35046728bce11d9713bcb040993f6768d4"
+# re-pinned 2026-12-22 (controller ruling, Fix A): section boundaries moved to keep D13; hymns otherwise unchanged
+FINGERPRINT = "8c05330b57b3600c51d2bdb0beb08b10f154fdc4a44fa46968594174a8108a96"
 GEN_RATE, CONFIG_RATE, GEN_SHARE, CONFIG_SHARE = 100 / 220, 0.0, 0.5, 0.0
 
 
@@ -88,6 +91,29 @@ def test_check_holds(seed):
     for d in c.distractors:
         for a, b in (d.source, d.copy):
             assert 0 <= a < b <= len(c.levels)
+
+
+def _off_section(c) -> list[str]:
+    """D13: the planted patterns with notes in more than one of the synthesiser's own sections (its timed sections,
+    from the score it sings), each with the sections it touches."""
+    score = build_score(parse_hymn(c.string.text), c.settings)
+
+    def section(t):
+        return next(k for k, s in enumerate(score.sections) if s.start <= t < s.end)
+
+    out = []
+    for p in c.planted:
+        held = sorted({section(score.notes[i].start) for a, b in p.occurrences for i in range(a, b)})
+        if len(held) > 1:
+            out.append(f"{p.seed} {p.kind} {p.occurrences} in sections {held}")
+    return out
+
+
+@pytest.mark.parametrize("first", range(3000, 3150, 30), ids=lambda s: f"{s}-{s + 29}")
+def test_every_planted_pattern_stays_in_one_synthesised_section(first):
+    """D13 over every choose seed: all occurrences of a planted pattern sit in one section of the sung hymn."""
+    off = {seed: bad for seed in range(first, first + 30) if (bad := _off_section(case(seed)))}
+    assert off == {}
 
 
 def test_check_catches_a_chance_repeat():
