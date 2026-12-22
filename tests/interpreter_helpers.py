@@ -39,3 +39,15 @@ def given(lines: list[str], *, half_note_s=0.3, step_cents=150.0, slope_s=0.08) 
         syllable_times=truth.syllable_times, patterns=Patterns(patterns=()),
         library=None, last_try=None, last_report=None,
     )
+
+
+class FakeWriter:
+    """A writer that answers from a script: the next answer for the request's phrase id. Keeps every request."""
+
+    def __init__(self, answers: dict[str, list[str]]):
+        self.answers = {phrase_id: list(texts) for phrase_id, texts in answers.items()}
+        self.requests = []
+
+    def write(self, request) -> str:
+        self.requests.append(request)
+        return self.answers[request.evidence.phrase_id].pop(0)
