@@ -8,8 +8,8 @@ from hymnstring.slice_a.check import SyllableCheck, check_syllables
 
 STRING = "p1 ltr: <-ϩ>ⲁ:2 ⲃⲉ:2\np2 ltr: ⲧ<+ⲉ>ⲛ:2"
 TEXTS = ["ϩⲁ", "ⲃⲉ", "ⲧⲛ"]
-SILENT = {0: "ϩ"}
-ADDED = {2: "ⲉ"}
+SILENT = {0: (0, "ϩ")}  # syllable -> (position, letter)
+ADDED = {2: (1, "ⲉ")}
 
 
 def prepared(texts=TEXTS, split=(2, 1)):
@@ -25,8 +25,9 @@ def prepared(texts=TEXTS, split=(2, 1)):
     )
 
 
-def flag(letter):
-    return [{"position": 0, "letter": letter}]
+def flag(pair):
+    position, letter = pair
+    return [{"position": position, "letter": letter}]
 
 
 def sounds(count=3, silent=SILENT, added=ADDED):
@@ -79,7 +80,9 @@ def test_a_vowel_label_is_not_a_syllable():
     assert result.syllables_checked == 3
 
 
-def test_nfd_page_text_equals_nfc_syllable():
+def test_page_text_split_into_decomposed_chunks_still_equals_the_nfc_syllable():
+    # Coptic letters have no precomposed form and parse_hymn rejects non-NFC lyrics, so this
+    # only covers the check's own NFC comparison of ⲛ + combining jinkim; it is not an NFD-input test.
     jinkim = "ⲛ̀"
     nfd = unicodedata.normalize("NFD", "ⲃⲉⲛ̀")
     string = f"p1 ltr: ⲁ:2 {nfd}:2"
@@ -87,6 +90,39 @@ def test_nfd_page_text_equals_nfc_syllable():
     assert jinkim  # the mark is a combining one
     result = check_syllables(page(string), text, sounds(2, {}, {}))
     assert result.ok, result.problems
+
+
+def test_an_added_letter_at_the_wrong_position_fails_naming_the_syllable():
+    for string in ("p1 ltr: <-ϩ>ⲁ:2 ⲃⲉ:2\np2 ltr: ⲧⲛ<+ⲉ>:2", "p1 ltr: <-ϩ>ⲁ:2 ⲃⲉ:2\np2 ltr: <+ⲉ>ⲧⲛ:2"):
+        result = check_syllables(page(string), prepared(), sounds())
+        assert not result.ok
+        assert any("syllable 2" in p for p in result.problems)
+
+
+def test_added_letter_right_after_first_letter_passes_and_others_fail():
+    texts = ["ⲡⲉ"]
+    snd = sounds(1, {}, {0: (1, "ⲛ")})
+    assert check_syllables(page("p1 ltr: ⲡ<+ⲛ>ⲉ:2"), prepared(texts, (1,)), snd).ok
+    for string in ("p1 ltr: ⲡⲉ<+ⲛ>:2", "p1 ltr: <+ⲛ>ⲡⲉ:2"):
+        result = check_syllables(page(string), prepared(texts, (1,)), snd)
+        assert not result.ok and any("syllable 0" in p for p in result.problems)
+
+
+def test_a_silent_letter_position_is_told_apart_for_a_repeated_letter():
+    texts = ["ⲁⲁ"]
+    first = sounds(1, {0: (0, "ⲁ")}, {})
+    assert check_syllables(page("p1 ltr: <-ⲁ>ⲁ:2"), prepared(texts, (1,)), first).ok
+    assert not check_syllables(page("p1 ltr: ⲁ<-ⲁ>:2"), prepared(texts, (1,)), first).ok
+    second = sounds(1, {0: (1, "ⲁ")}, {})
+    assert check_syllables(page("p1 ltr: ⲁ<-ⲁ>:2"), prepared(texts, (1,)), second).ok
+    assert not check_syllables(page("p1 ltr: <-ⲁ>ⲁ:2"), prepared(texts, (1,)), second).ok
+
+
+def test_a_syllable_with_no_sounds_entry_is_a_problem():
+    snd = sounds(2, SILENT, {})  # sounds stop short of syllable 2; the contract forbids gaps
+    result = check_syllables(page(), prepared(), snd)
+    assert not result.ok
+    assert any("sounds has no entry for syllable 2" in p for p in result.problems)
 
 
 def test_an_rtl_phrase_passes_and_x_decreases():

@@ -46,6 +46,22 @@ class _Lyrics(HTMLParser):
             self._lyric.append((data, self._mark))
 
 
+def _flags_on_page(parts: list[tuple[str, str]]) -> dict[str, list[tuple[int, str]]]:
+    """Gray letters as (index in the written syllable, letter); red letters as (insertion point, letter)."""
+    found: dict[str, list[tuple[int, str]]] = {"silent": [], "added": []}
+    written = 0  # characters of the written syllable passed so far, combining marks included
+    for text, mark in parts:
+        text = _nfc(text)
+        if mark == "added":
+            found["added"].extend((written, ch) for ch in text)
+        elif mark == "silent":
+            found["silent"].extend((written + k, ch) for k, ch in enumerate(text))
+            written += len(text)
+        else:
+            written += len(text)
+    return {mark: sorted(items) for mark, items in found.items()}
+
+
 @dataclass(frozen=True)
 class SyllableCheck:
     ok: bool
@@ -91,11 +107,17 @@ def check_syllables(html: str, prepared: PreparedText, sounds: Sounds) -> Syllab
         if written != _nfc(syllable.text):
             problems.append(f"syllable {i}: page has {written!r}, prepared text has {_nfc(syllable.text)!r}")
         sound = next((s for s in sounds.syllables if s.syllable_index == i), None)
-        for mark, flags in (("silent", sound.silent if sound else ()), ("added", sound.added if sound else ())):
-            on_page = _nfc("".join(t for t, m in parts if m == mark))
-            expected = _nfc("".join(f.letter for f in flags))
-            if on_page != expected:
-                problems.append(f"syllable {i}: {mark} letters on the page are {on_page!r}, sounds say {expected!r}")
+        if sound is None:
+            problems.append(f"syllable {i}: sounds has no entry for syllable {i}")
+            continue
+        on_page = _flags_on_page(parts)
+        for mark, flags in (("silent", sound.silent), ("added", sound.added)):
+            expected = sorted((f.position, _nfc(f.letter)) for f in flags)
+            if on_page[mark] != expected:
+                problems.append(
+                    f"syllable {i}: {mark} letters on the page are {on_page[mark]!r}, sounds say {expected!r} "
+                    "(position, letter)"
+                )
     for i in range(len(prepared.syllables), len(lyrics)):
         problems.append(f"syllable {i}: the page has an extra lyric {_nfc(''.join(t for t, _ in lyrics[i]))!r}")
 

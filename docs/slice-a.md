@@ -8,7 +8,7 @@ Slice A chains text prep, pronunciation and the renderer on one hymn, then check
 python -m hymnstring.slice_a --hymn-text <hymn_text.json> --string <string.json> --out <folder>
 ```
 
-It writes every stage's file and `page.html` and `check.json` into the folder. Exit 0: the check passed. Exit 1: it found problems (printed). Exit 2: a contract, file or replay-miss error. `--llm-store` picks the recordings folder; the default is `<work>/llm`.
+It writes every stage's file and `page.html` and `check.json` into the folder. Exit 0: the check passed. Exit 1: it found problems (printed). Exit 2: a contract, file or replay-miss error. `--llm-store` picks the recordings folder; default `HYMNSTRING_LLM_STORE`, else `<work>/llm`. Warning: the command passes the caller's `HYMNSTRING_LLM` through, so a shell with `record` exported will spend the owner's Pro quota.
 
 ## The work folder
 
