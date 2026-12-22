@@ -1,6 +1,7 @@
 """The chain command: text prep, pronunciation and the renderer, then the syllable check."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -9,9 +10,12 @@ from pathlib import Path
 import pytest
 from pronounce_helpers import record
 
-from hymnstring.contracts import HymnText
+from hymnstring.contracts import HymnString, HymnText, PreparedText, Sounds
 from hymnstring.harness import ContractError
+from hymnstring.notation import parse_hymn, validate
+from hymnstring.notation.model import Bead, Fast, Motif, Note, Repeat, Syllable
 from hymnstring.slice_a import run as run_module
+from hymnstring.slice_a.check import check_syllables
 from hymnstring.slice_a.run import main, run_slice, work_dir
 from hymnstring.text import prepare
 
@@ -212,16 +216,28 @@ def test_the_fixture_hymn_renders_with_correct_syllables_end_to_end(tmp_path):
     assert report["syllables_checked"] == len(prepared.syllables) == 12
 
 
-def test_the_fixture_string_parses_validates_and_has_one_lyric_per_syllable():
-    from hymnstring.contracts import HymnString
-    from hymnstring.notation import parse_hymn, validate
+def _syllable_lyrics(items):
+    """Syllable lyrics (not vowel labels) in reading order, looking inside fast groups, repeats and motifs."""
+    found = []
+    for item in items:
+        if isinstance(item, Note) and isinstance(item.lyric, Syllable):
+            found.append(item.lyric)
+        elif isinstance(item, Fast):
+            found += _syllable_lyrics(tuple(b for b in item.items if isinstance(b, Bead)))
+        elif isinstance(item, Bead) and isinstance(item.lyric, Syllable):
+            found.append(item.lyric)
+        elif isinstance(item, (Repeat, Motif)):
+            found += _syllable_lyrics(item.items)
+    return found
 
+
+def test_the_fixture_string_parses_validates_and_has_one_lyric_per_syllable():
     hymn_string = HymnString.model_validate_json(FIXTURE_STRING.read_text(encoding="utf-8"))
     parsed = parse_hymn("\n".join(f"{ph.phrase_id} {ph.direction}: {ph.notation}" for ph in hymn_string.phrases))
 
     assert validate(parsed) == []
-    lyrics = sum(len(re.findall(r"[^\s:]+:\d", phrase.notation)) for phrase in hymn_string.phrases)
-    assert lyrics == len(fixture_prepared().syllables)
+    lyrics = sum(len(_syllable_lyrics(phrase.items)) for phrase in parsed.phrases)
+    assert lyrics == len(fixture_prepared().syllables) == 12
 
 
 def _node(module, payload, env=None):
@@ -236,19 +252,32 @@ def _lyrics(html):
 
 
 def test_the_chain_runs_as_separate_node_processes_too(tmp_path):
-    import os
-
     record(tmp_path / "llm", FIXTURE_ANSWER, fixture_prepared())
-    main(["--hymn-text", str(FIXTURE_HYMN), "--string", str(FIXTURE_STRING),
-          "--out", str(tmp_path / "out"), "--llm-store", str(tmp_path / "llm")])
-    composed = (tmp_path / "out" / "page.html").read_text(encoding="utf-8")
+    out = tmp_path / "out"
+    code = main(["--hymn-text", str(FIXTURE_HYMN), "--string", str(FIXTURE_STRING),
+                 "--out", str(out), "--llm-store", str(tmp_path / "llm")])
+    assert code == 0
+    composed = (out / "page.html").read_text(encoding="utf-8")
 
     env = {**os.environ, "HYMNSTRING_LLM_STORE": str(tmp_path / "llm")}
     prepared = _node("hymnstring.nodes.text_prep", json.loads(FIXTURE_HYMN.read_text(encoding="utf-8")))
-    _node("hymnstring.nodes.pronunciation", prepared, env)
+    assert len(prepared["syllables"]) == 12
+    assert prepared == json.loads((out / "prepared.json").read_text(encoding="utf-8"))
+
+    sounds = _node("hymnstring.nodes.pronunciation", prepared, env)  # fed text prep's output
+    assert len(sounds["syllables"]) == 12
+    assert [(f["letter"], f["position"]) for f in sounds["syllables"][7]["added"]] == [("ⲛ", 1)]
+    assert [(f["letter"], f["position"]) for f in sounds["syllables"][11]["silent"]] == [("ⲣ", 2)]
+    assert sounds == json.loads((out / "sounds.json").read_text(encoding="utf-8"))
+
     page_path = tmp_path / "separate.html"
     _node("hymnstring.nodes.render", {"string": json.loads(FIXTURE_STRING.read_text(encoding="utf-8")),
                                       "out_path": str(page_path), "report": None, "recording": None, "syllable_times": None})
     separate = page_path.read_text(encoding="utf-8")
 
+    # The render node never sees the text, so the last link is the check: the separate nodes' own
+    # prepared text and sounds against the separate page, as run_slice does it.
+    check = check_syllables(separate, PreparedText.model_validate(prepared), Sounds.model_validate(sounds))
+    assert check.ok, check.problems
+    assert check.syllables_checked == 12
     assert _lyrics(separate) and _lyrics(separate) == _lyrics(composed)
