@@ -1,11 +1,20 @@
 """Sung hymns for the pattern miner's tests: a written string, its true audio values, and the text it is sung to."""
 
+from functools import lru_cache
+
 from hymnstring.contracts import HymnString, LibraryEntry, MinerInput, SynthSettings
 from hymnstring.contracts.judgement import PhraseString
 from hymnstring.contracts.synth import SynthSection
+from hymnstring.nodes.pattern_miner.planted import planted_case
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text
 from hymnstring.notation import FlatNote, parse_hymn, walk_chains
 from hymnstring.synth import true_values
+
+
+@lru_cache(maxsize=None)
+def dev_case(seed: int):
+    """`planted_case(seed)`, drawn once per test session and shared by the test modules (cases are fixed by seed)."""
+    return planted_case(seed)
 
 
 def hymn_string(phrases: list[str]) -> HymnString:

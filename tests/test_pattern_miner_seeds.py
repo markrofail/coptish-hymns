@@ -7,10 +7,10 @@ from hymnstring.contracts.audio import SyllableTime
 from hymnstring.nodes.pattern_miner import config, run
 from hymnstring.nodes.pattern_miner.notes import MeasuredNote, measure, measured_features, yardsticks
 from hymnstring.nodes.pattern_miner.patterns import Draft, classify, merge
-from hymnstring.nodes.pattern_miner.planted import miner_input, planted_case
+from hymnstring.nodes.pattern_miner.planted import miner_input
 from hymnstring.nodes.pattern_miner.seeds import library_drafts, line_ranges, motif_spans, text_drafts
 from hymnstring.nodes.pattern_miner.similar import Match
-from tests.miner_helpers import hymn_string, sung
+from tests.miner_helpers import dev_case, hymn_string, sung
 
 S = "ⲁ:2 ^ 1 ^ 1 v 2 v2 1 ^ 4"
 F1 = "ⲃ:1 ^2 1 v 2 v 1 ^ 2 v 4"
@@ -266,7 +266,7 @@ def test_merge_keeps_d7_without_levels_to_check():
 
 def test_merge_recovers_the_copies_a_lean_library_leaves_out():
     """Seed 3017 (dev set): the library marks the first 2 of 4 rising copies; the audio hears all 4."""
-    case = planted_case(3017)
+    case = dev_case(3017)
     [planted] = [p for p in case.planted if p.seed == "library"]
     assert (planted.kind, len(planted.occurrences), planted.marked) == ("rising", 4, 2)
     [p] = [p for p in run(miner_input(case)[0]).patterns if p.seed == "library"]

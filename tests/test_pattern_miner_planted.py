@@ -3,7 +3,6 @@
 import hashlib
 import re
 from dataclasses import replace
-from functools import lru_cache
 
 import pytest
 
@@ -25,7 +24,7 @@ from hymnstring.nodes.pattern_miner.planted import (
 )
 from hymnstring.notation import parse_hymn
 from hymnstring.synth import build_score
-from tests.miner_helpers import written
+from tests.miner_helpers import dev_case, written
 
 SEEDS = range(3000, 3040)
 # re-pinned 2026-12-22 (controller ruling, Fix A): section boundaries moved to keep D13; hymns otherwise unchanged
@@ -33,9 +32,7 @@ FINGERPRINT = "8c05330b57b3600c51d2bdb0beb08b10f154fdc4a44fa46968594174a8108a96"
 GEN_RATE, CONFIG_RATE, GEN_SHARE, CONFIG_SHARE = 100 / 220, 0.0, 0.5, 0.0
 
 
-@lru_cache(maxsize=None)
-def case(seed):
-    return planted_case(seed)
+case = dev_case  # drawn once per session, shared with the evaluation tests
 
 
 def test_same_seed_same_case():
@@ -109,10 +106,10 @@ def _off_section(c) -> list[str]:
     return out
 
 
-@pytest.mark.parametrize("first", range(3000, 3150, 30), ids=lambda s: f"{s}-{s + 29}")
+@pytest.mark.parametrize("first", range(3000, 3150, 15), ids=lambda s: f"{s}-{s + 14}")
 def test_every_planted_pattern_stays_in_one_synthesised_section(first):
     """D13 over every choose seed: all occurrences of a planted pattern sit in one section of the sung hymn."""
-    off = {seed: bad for seed in range(first, first + 30) if (bad := _off_section(case(seed)))}
+    off = {seed: bad for seed in range(first, first + 15) if (bad := _off_section(case(seed)))}
     assert off == {}
 
 
@@ -206,8 +203,9 @@ def test_background_chance_rate_over_the_dev_seeds():
     rates = background_chance(range(3000, 3150))
     assert rates["gen"].per_100_notes == pytest.approx(0.20606, abs=1e-4)
     assert rates["gen"].share_with_one == pytest.approx(0.21333, abs=1e-4)
-    assert rates["config"].per_100_notes == pytest.approx(0.10303, abs=1e-4)
-    assert rates["config"].share_with_one == pytest.approx(0.10667, abs=1e-4)
+    # at the tuned config (Task 7: LENGTH_TOL 0.41, PITCH_TOL 0.4); 0.10303 and 0.10667 at the starting 0.45
+    assert rates["config"].per_100_notes == pytest.approx(0.06061, abs=1e-4)
+    assert rates["config"].share_with_one == pytest.approx(0.06667, abs=1e-4)
 
 
 def test_distractor_closeness():

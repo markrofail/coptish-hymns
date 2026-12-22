@@ -18,7 +18,8 @@ from hymnstring.nodes.pattern_miner.evaluate import (
     spans_match,
     verdict,
 )
-from hymnstring.nodes.pattern_miner.planted import PlantedPattern, planted_case
+from hymnstring.nodes.pattern_miner.planted import PlantedPattern
+from tests.miner_helpers import dev_case
 
 
 def rep(kind, *spans, pid="p"):
@@ -115,9 +116,10 @@ def test_cli_realism_has_no_bar(capsys):
 FEWER_SEED = 3016  # the first dev seed (of 3016, 3017, 3021, 3030, 3032, 3035 in 3000-3039) with such a library
 
 
-def test_cli_prints_the_library_marks_fewer_subset(capsys):
+def test_cli_prints_the_library_marks_fewer_subset(capsys, monkeypatch):
+    monkeypatch.setattr(evaluate, "planted_case", dev_case)
     seed = FEWER_SEED
-    assert fewer_marked(planted_case(seed)), f"dev seed {seed} holds no library pattern marking fewer than k copies"
+    assert fewer_marked(dev_case(seed)), f"dev seed {seed} holds no library pattern marking fewer than k copies"
     main(["--first-seed", str(seed), "--count", "1"])
     out = capsys.readouterr().out
     assert re.search(r"library marks fewer copies \(k>=4 rising/falling\), n=\d+: found \d+/\d+", out)
@@ -231,3 +233,18 @@ def test_cli_held_out_success_path_is_stubbed(monkeypatch, capsys):
 def test_cli_more_guards(argv, text, capsys):
     assert main(argv) == 2
     assert text in capsys.readouterr().err
+
+
+def test_choose_seeds_pass(monkeypatch):
+    """The in-suite check of the tuned settings (Task 7): seeds 3000-3019, plain, pooled, pass both bars. At tuning
+    they gave found 54/54 and real 54/54 (see config.py for the whole choose half)."""
+    monkeypatch.setattr(evaluate, "planted_case", dev_case)  # the session's cases, drawn once
+    n_found = n_planted = n_real = n_reported = 0
+    for seed in range(3000, 3020):
+        h = hear(seed)
+        j = judge([(p.kind, s) for p, s in zip(h.case.planted, h.planted_spans)], h.reported)
+        n_found, n_planted = n_found + sum(j.found), n_planted + len(j.found)
+        n_real, n_reported = n_real + sum(j.real), n_reported + len(j.real)
+    found, real = n_found / n_planted, n_real / n_reported
+    assert found >= 0.95 and real >= 0.95, f"found {n_found}/{n_planted}, real {n_real}/{n_reported}"
+    assert verdict(found, real)
