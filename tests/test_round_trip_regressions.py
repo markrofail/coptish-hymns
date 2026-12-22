@@ -99,6 +99,10 @@ def test_a_phrase_that_fails_at_its_own_step_can_still_take_a_neighbours():
     unsnapped = draw(hymn, given.pitch_track, given.syllable_times, given.pulse_unit, moved, may_snap=())
     assert fails(phrase_stats(unsnapped)[5]), "the test needs p6 to fail at the step it was given"
 
+    assert not any(draw(hymn, given.pitch_track, given.syllable_times, given.pulse_unit, moved).snapped), \
+        "draw()'s default lets no phrase snap, as run's first pass"
+    assert any(draw(hymn, given.pitch_track, given.syllable_times, given.pulse_unit, moved, may_snap={5}).snapped)
+
     report = run(moved_input)
 
     assert SNAPPED in report.phrases[5].caveats

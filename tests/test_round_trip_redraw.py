@@ -46,10 +46,10 @@ def voiced_abs(rd, phrases=None):
     return np.abs(rd.residual[m])
 
 
-def draw_truth(hymn, truth, **replace):
+def draw_truth(hymn, truth, may_snap=(), **replace):
     parts = dict(track=truth.pitch_track, syllable_times=truth.syllable_times, pulse=truth.pulse_unit,
                  step=truth.step_size) | replace
-    return draw(hymn, parts["track"], parts["syllable_times"], parts["pulse"], parts["step"])
+    return draw(hymn, parts["track"], parts["syllable_times"], parts["pulse"], parts["step"], may_snap)
 
 
 def with_steps(truth, bounds_and_steps):
@@ -152,7 +152,8 @@ def test_snap_to_neighbour_section():
     ends = [n.end_s for n in rd.note_spans if n.phrase == p]
     late = with_steps(truth, [(0.0, max(ends) + 0.001, 100.0), (max(ends) + 0.001, truth.step_size.sections[-1].end_s,
                                                                 180.0)])
-    rd2 = draw_truth(hymn, truth, step=late)
+    assert not draw_truth(hymn, truth, step=late).snapped[p]  # draw() snaps nothing unless told which phrases may
+    rd2 = draw_truth(hymn, truth, may_snap=None, step=late)  # this test is of the snap itself: any phrase may
     assert rd2.snapped[p]
     assert rd2.step_of_phrase[p] == pytest.approx(180.0)
     assert np.median(voiced_abs(rd2, [p])) < 10

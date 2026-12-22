@@ -355,9 +355,9 @@ def _fit(measured, predicted, t, unit, phrase, swing) -> tuple[dict[int, float],
 
 
 def draw(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes, pulse: PulseUnit, step: StepSize,
-         may_snap: Collection[int] | None = None) -> Redraw:
+         may_snap: Collection[int] = ()) -> Redraw:
     """Lays the string out on the syllable times, predicts its pitch with the step and pulse unit looked up by time,
-    and fits it to the track. Only the phrases in `may_snap` (None: every phrase) may take a neighbouring step
+    and fits it to the track. Only the phrases in `may_snap` (default none, as the check's first pass; None: every phrase) may take a neighbouring step
     section's step. Raises ValueError when the string and the times count different syllables."""
     ev = _events_of(hymn)
     by_pulse = _ByTime(pulse.sections, [s.half_note_s for s in pulse.sections])
