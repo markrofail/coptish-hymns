@@ -22,7 +22,13 @@ Known limits.
   written offsets within its syllable, scaled onto the aligned syllable window (a syllable fraction, not a
   measured time). A string with a different syllable count than the text gives nothing.
 - A drift of more than `RISE_MIN` yardsticks between copies reads as a level change.
-- D12: the gate runs on the true inputs, with no errors from the onset node."""
+- D12: the gate runs on the true inputs, with no errors from the onset node.
+- D11: the planted test set accepts a hymn only when this node's own matcher, at the looser test-set tolerances,
+  sees exactly the planted links. Because of that filtering, the 95% bars test the miner's resilience to noise
+  and to look-alikes beyond the test set's tolerances, not chance repeats in real music. Measured on plain
+  110-note background walks (seeds 3000-3149, 1 edit, 5 and 8 notes), the matcher finds 0.21 chance matches per
+  100 notes at the test set's tolerances (21% of hymns hold one) and 0.10 at the miner's own (11%). The rate
+  grows with the square of the length: about 50 per 1500 notes at the test set's tolerances."""
 
 from hymnstring.contracts import MinerInput, Patterns
 from hymnstring.harness import ContractError, Node

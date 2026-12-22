@@ -6,12 +6,14 @@ not to the miner's config: the miner must never look for a match the test set di
 
 import math
 import random
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
 from hymnstring.contracts import HymnString, LibraryEntry, MinerInput, PreparedText, SynthSettings
 from hymnstring.contracts.judgement import PhraseString
 from hymnstring.contracts.synth import SynthSection
+from hymnstring.nodes.pattern_miner import config
 from hymnstring.nodes.pattern_miner.notes import written_features
 from hymnstring.nodes.pattern_miner.similar import compare_ranges, find_matches, occurrences
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text
@@ -144,7 +146,7 @@ class _Occ:
     nosyl: set[int]  # sung notes that start no syllable, as the second half of a split
 
 
-@dataclass
+@dataclass(eq=False)  # two patterns drawn alike are still two
 class _Pat:
     seed: str
     kind: str
@@ -470,7 +472,7 @@ def _assign(rng, pats, dists, count: int, split: int | None) -> bool:
         pool = sorted(free)
         if d.what == "text":
             pool = [p for p in pool if p >= 1]
-        elif d.what != "text":
+        else:
             pool = [p for p in pool if p > pats[d.source].hosts[0]]
         if not pool:
             return False
@@ -516,8 +518,9 @@ def _draw(seed: int, rng: random.Random) -> MinerCase | None:
             notes.append(_N(cur, _draw_length(rng), rng.random() < 0.15, rng.random() < 0.5))
         return _Seg(notes)
 
-    def occurrence(pat: _Pat, i: int) -> _Seg:
+    def occurrence(n: int, i: int) -> _Seg:
         nonlocal cur
+        pat = pats[n]
         occ, start = pat.occs[i], pat.start + pat.shifts[i]
         notes = []
         for t, (rel, length, vib) in enumerate(occ.notes):
@@ -527,7 +530,7 @@ def _draw(seed: int, rng: random.Random) -> MinerCase | None:
                 begins = rng.random() < 0.5 and t not in occ.nosyl
             notes.append(_N(start + rel, length, vib, begins))
         cur = notes[-1].level
-        seg = _Seg(notes, pat=pats.index(pat), occ=i)
+        seg = _Seg(notes, pat=n, occ=i)
         if pat.seed == "library" and i < pat.cover:
             seg.tag = "#1" + (f"{pat.shifts[i]:+d}" if pat.shifts[i] else "")
             if occ.notes != pat.body:  # an edited use is known to the library by its source's shape
@@ -550,14 +553,14 @@ def _draw(seed: int, rng: random.Random) -> MinerCase | None:
             n, i = job
             pat = pats[n]
             if pat.seed == "text":
-                segs.append(occurrence(pat, i))
+                segs.append(occurrence(n, i))
             elif pat.adjacent:
                 segs.append(background(min(pre, 2)))
-                segs += [occurrence(pat, c) for c in range(len(pat.occs))]
+                segs += [occurrence(n, c) for c in range(len(pat.occs))]
                 segs.append(background(rng.randint(0, 2)))
             else:
                 segs.append(background(pre))
-                segs.append(occurrence(pat, i))
+                segs.append(occurrence(n, i))
                 segs.append(background(rng.randint(0, 3)))
         elif dist is not None and dist.what == "text":
             earlier = [q for q in range(p) if q not in hosts and q not in dist_at]
@@ -717,3 +720,86 @@ def miner_input(case: MinerCase, realism: bool = False) -> tuple[MinerInput, tup
         library=case.library,
     )
     return given, tuple((float(n.start), float(n.end)) for n in sung.notes)
+
+
+# ---- what the filtering hides
+
+
+@dataclass(frozen=True)
+class ChanceRate:
+    """Chance matches in background-only hymns (no plants), found with 1 edit at 5 and 8 notes."""
+
+    notes: int
+    matches: int
+    hymns: int
+    hymns_with_one: int
+
+    @property
+    def per_100_notes(self) -> float:
+        return 100 * self.matches / self.notes
+
+    @property
+    def share_with_one(self) -> float:
+        return self.hymns_with_one / self.hymns
+
+
+BACKGROUND_NOTES = 110  # about the length of a planted hymn
+
+
+def background_chance(seeds: Iterable[int], notes: int = BACKGROUND_NOTES) -> dict[str, ChanceRate]:
+    """How many matches the matcher finds in plain background walks, one per seed, at the test set's tolerances
+    ("gen") and at the miner's ("config"). The planted set keeps only hymns with none of these, so this is the
+    rate it filters out."""
+    tolerances = {"gen": (GEN_PITCH_TOL, GEN_LENGTH_TOL), "config": (config.PITCH_TOL, config.LENGTH_TOL)}
+    found = {name: [0, 0, 0, 0] for name in tolerances}  # notes, matches, hymns, hymns with one
+    for seed in seeds:
+        rng = random.Random(f"pattern-miner:{seed}:background")
+        levels = _walk(rng, notes, LOW, HIGH)
+        lengths = [_draw_length(rng) for _ in levels]
+        f = written_features(levels, lengths)
+        for name, tol in tolerances.items():
+            n = len(find_matches(f, *tol, GEN_MIN_NOTES, GEN_MIN_NEAR, GEN_AUDIO_EDITS))
+            row = found[name]
+            row[0] += notes
+            row[1] += n
+            row[2] += 1
+            row[3] += n > 0
+    return {name: ChanceRate(*row) for name, row in found.items()}
+
+
+@dataclass(frozen=True)
+class Closeness:
+    """How far a distractor is from matching its source: the smallest factor by which the tolerances (pitch and
+    length together) must widen before the seeded comparison accepts the pair. Over 1 means the look-alike is
+    outside the tolerance; near 1 means it only just is; `inf` means no factor up to MAX_WIDEN works."""
+
+    what: str
+    gen: float  # widening of the test set's own tolerances
+    config: float  # widening of the miner's
+
+
+MAX_WIDEN = 4.0
+WIDEN_STEP = 0.05
+
+
+def _widening(f, d: Distractor, pitch: float, length: float) -> float:
+    k = WIDEN_STEP
+    while k <= MAX_WIDEN + 1e-9:
+        if compare_ranges(f, d.source, d.copy, pitch * k, length * k, GEN_MIN_NOTES, GEN_SEEDED_EDITS + 1):
+            return round(k, 2)
+        k += WIDEN_STEP
+    return float("inf")
+
+
+def distractor_closeness(case: MinerCase) -> list[Closeness]:
+    """For each distractor, the widening of the GEN and of the config tolerances at which its best alignment with
+    its source (up to GEN_SEEDED_EDITS + 1 edits) is first accepted. 1.0 would be a match at the tolerance itself."""
+    f = written_features(case.levels, case.lengths)
+    return [
+        Closeness(
+            d.what,
+            _widening(f, d, GEN_PITCH_TOL, GEN_LENGTH_TOL),
+            _widening(f, d, config.PITCH_TOL, config.LENGTH_TOL),
+        )
+        for d in case.distractors
+    ]
