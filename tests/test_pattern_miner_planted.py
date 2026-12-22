@@ -1,0 +1,157 @@
+"""The planted test set: hymns with known repeats and look-alikes, checked free of chance repeats."""
+
+import hashlib
+import re
+from dataclasses import replace
+from functools import lru_cache
+
+import pytest
+
+from hymnstring.contracts import HymnString
+from hymnstring.nodes.pattern_miner import config
+from hymnstring.nodes.pattern_miner.planted import (
+    GEN_AUDIO_EDITS,
+    GEN_LENGTH_TOL,
+    GEN_MIN_NEAR,
+    GEN_MIN_NOTES,
+    GEN_PITCH_TOL,
+    GEN_SEEDED_EDITS,
+    check,
+    miner_input,
+    planted_case,
+)
+from tests.miner_helpers import written
+
+SEEDS = range(3000, 3040)
+FINGERPRINT = "c491247eed1cea114d1a8f3a848a391012b353d58642cc6f48554e6062cb56af"
+
+
+@lru_cache(maxsize=None)
+def case(seed):
+    return planted_case(seed)
+
+
+def test_same_seed_same_case():
+    assert planted_case(3000) == planted_case(3000)
+
+
+def test_low_seeds_are_refused():
+    with pytest.raises(ValueError, match="seeds below 3000 belong to other milestones"):
+        planted_case(2199)
+
+
+@pytest.mark.parametrize("seed", range(3000, 3005))
+def test_cases_are_valid_and_singable(seed):
+    c = case(seed)
+    HymnString.model_validate(c.string.model_dump())
+    HymnString.model_validate(c.library.strings[-1].model_dump()) if c.library else None
+    levels, lengths = written(c.string)
+    assert [b - a for a, b in zip(levels, levels[1:])] == [b - a for a, b in zip(c.levels, c.levels[1:])]
+    assert lengths == [float(x) for x in c.lengths]
+    covered = [i for line in c.text.lines for i in range(line.first_syllable, line.last_syllable + 1)]
+    assert covered == list(range(len(c.text.syllables)))
+    if c.library:
+        starts = len(re.findall(r"[^\s\[\]]+:", c.library.strings[-1].text))
+        assert starts >= len(c.text.syllables)  # vowel labels aside, every syllable is written
+    for realism in (False, True):
+        given, times = miner_input(c, realism)
+        assert len(times) == len(c.levels) == len(given.note_starts.notes)
+        assert all(a < b for a, b in times)
+        assert given.library == c.library
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_check_holds(seed):
+    c = case(seed)
+    assert check(c) == []
+    assert len(c.levels) == len(c.lengths)
+    for p in c.planted:
+        assert len(p.occurrences) >= 2
+        sizes = [b - a for a, b in p.occurrences]
+        assert all(s >= GEN_MIN_NOTES for s in sizes)
+        ends = [x for r in p.occurrences for x in r]
+        assert ends == sorted(ends) and 0 <= ends[0] and ends[-1] <= len(c.levels)
+        if p.kind == "near":
+            assert max(sizes) >= GEN_MIN_NEAR
+        elif p.seed != "text":
+            assert len(set(sizes)) == 1 and 6 <= sizes[0] <= 9
+        if p.kind in ("rising", "falling"):
+            first = [c.levels[a] for a, _ in p.occurrences]
+            step = 1 if p.kind == "rising" else -1
+            assert all(step * (y - x) > 0 for x, y in zip(first, first[1:]))
+        elif p.kind in ("exact", "near"):
+            assert len({c.levels[a] for a, _ in p.occurrences}) == 1
+    for d in c.distractors:
+        for a, b in (d.source, d.copy):
+            assert 0 <= a < b <= len(c.levels)
+
+
+def test_check_catches_a_chance_repeat():
+    for seed in SEEDS:
+        c = case(seed)
+        used = [False] * len(c.levels)
+        for p in c.planted:
+            for a, b in p.occurrences:
+                used[a:b] = [True] * (b - a)
+        for d in c.distractors:
+            for a, b in (d.source, d.copy):
+                used[a:b] = [True] * (b - a)
+        free = [i for i in range(len(used) - 6) if not any(used[max(i - 1, 0) : i + 7])]
+        if len(free) < 2:
+            continue
+        a = free[0]
+        b = next((i for i in free if i >= a + 14), None)
+        if b is None:
+            continue
+        levels, lengths = list(c.levels), list(c.lengths)
+        for j in range(6):
+            levels[b + j] = levels[a + j] - levels[a] + levels[b]
+            lengths[b + j] = lengths[a + j]
+        bad = check(replace(c, levels=tuple(levels), lengths=tuple(lengths)))
+        assert any("unexplained" in problem for problem in bad)
+        return
+    pytest.fail("no case has two free background stretches")
+
+
+def test_the_mix():
+    cases = [case(s) for s in SEEDS]
+    patterns = [p for c in cases for p in c.planted]
+    for seed in ("text", "library", "audio"):
+        assert sum(p.seed == seed for p in patterns) >= 5, seed
+    for kind in ("exact", "near", "rising", "falling"):
+        assert sum(p.kind == kind for p in patterns) >= 5, kind
+    whats = [d.what for c in cases for d in c.distractors]
+    for what in ("contour", "rhythm", "prefix", "text", "library"):
+        assert whats.count(what) >= 3, what
+    assert sum(len(c.settings.sections) == 2 for c in cases) >= 10
+    assert all(2 <= len(c.planted) <= 5 and 1 <= len(c.distractors) <= 5 for c in cases)
+
+
+def test_a_library_that_marks_fewer_than_all_the_rising_copies():
+    partial = 0
+    for c in (case(s) for s in SEEDS):
+        for p in c.planted:
+            if p.seed == "library" and p.kind in ("rising", "falling") and len(p.occurrences) >= 4:
+                marked = len(re.findall(r"#1[+-]?\d*\[", c.library.strings[-1].text))
+                assert 2 <= marked < len(p.occurrences)
+                partial += 1
+    assert partial >= 2
+
+
+def test_miner_stays_inside_the_test_set():
+    assert config.MIN_NOTES == GEN_MIN_NOTES
+    assert config.MIN_NEAR == GEN_MIN_NEAR
+    assert config.AUDIO_EDITS == GEN_AUDIO_EDITS
+    assert config.SEEDED_EDITS == GEN_SEEDED_EDITS
+    assert config.PITCH_TOL <= GEN_PITCH_TOL
+    assert config.LENGTH_TOL <= GEN_LENGTH_TOL
+
+
+def test_fingerprint():
+    """The test set must not change after Task 5: a new digest needs the controller's approval."""
+    digest = hashlib.sha256()
+    for seed in range(3000, 3005):
+        c = case(seed)
+        digest.update(repr([p.model_dump_json() for p in c.string.phrases]).encode())
+        digest.update(repr(c.planted).encode())
+    assert digest.hexdigest() == FINGERPRINT
