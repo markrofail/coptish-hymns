@@ -34,7 +34,8 @@ def apply_fix(
 ) -> tuple[HymnString, ReviewRecord]:
     """The hymn string with one phrase replaced, and the record of the change.
 
-    Hazzat signs and stray spaces are accepted; what is stored is the writer's canonical ASCII."""
+    Hazzat signs and stray spaces are accepted; what is stored is the writer's canonical ASCII.
+    A fix that copies an earlier motif is saved written out in full, as the writer prints it."""
     current = next((p for p in string.phrases if p.phrase_id == phrase_id), None)
     if current is None:
         raise FixRefused(f"there is no phrase {phrase_id!r} in this hymn")

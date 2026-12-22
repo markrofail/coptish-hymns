@@ -1,6 +1,7 @@
 """The review page from the command line.
 
     python -m hymnstring.review --in render_input.json --text prepared_text.json --library DIR [--port N]
+    python -m hymnstring.review demo [--out DIR]     a synthetic session to try the page on
 
 Writes the page to the input's out_path (a local file for read-only playback), then serves it and
 the recording on 127.0.0.1 and prints one line, the page's address. Ctrl-C stops it.
@@ -17,9 +18,11 @@ from pydantic import BaseModel, ValidationError
 from hymnstring.contracts import RenderInput
 from hymnstring.contracts.text import PreparedText
 from hymnstring.harness import ContractError
-from hymnstring.library import default_root
+from hymnstring.library import LibraryError, default_root, skeleton
+from hymnstring.library.store import _folder_name
 from hymnstring.nodes.render import run as render
 from hymnstring.review.server import Session, make_server
+from hymnstring.text import TextError
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -56,16 +59,35 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _check_text_for_library(path: Path, text: PreparedText) -> None:
+    """Refuses now what the library would refuse on the first save: a fingerprint that names no folder,
+    or a text that today's text prep won't read. Both checks are the library's own."""
+    try:
+        _folder_name(text.fingerprint)
+    except LibraryError as error:
+        raise CommandError(f"{path}: {_one_line(error)}") from error
+    try:
+        skeleton(text)
+    except TextError as error:
+        raise CommandError(f"{path}: text prep refuses it: {_one_line(error)}") from error
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["demo"]:
+        from hymnstring.review.demo import main as demo_main
+
+        return demo_main(argv[1:])
     args = _parser().parse_args(argv)
     try:
         given = _load(args.input, RenderInput)
         text = _load(args.text, PreparedText)
+        _check_text_for_library(args.text, text)
         if not 0 <= args.port <= 65535:
             raise CommandError(f"--port {args.port}: not a port")
         try:
             render(given)
-        except ContractError as error:
+        except (ContractError, OSError) as error:
             raise CommandError(_one_line(error)) from error
         session = Session(
             string=given.string,

@@ -93,3 +93,27 @@ def test_a_bad_file_exits_2_with_one_line(tmp_path):
         out, err = proc.communicate(timeout=20)
         assert proc.returncode == 2 and out == ""
         assert len(err.strip().splitlines()) == 1, err
+
+
+def test_a_fingerprint_the_library_would_refuse_exits_2_before_serving(tmp_path):
+    in_path, text_path = files(tmp_path)
+    bad = fixture_text()  # its fingerprint is "demo-fingerprint", which names no library folder
+    (tmp_path / "bad.json").write_text(bad.model_dump_json(), "utf-8")
+    proc = run_cli("--in", in_path, "--text", tmp_path / "bad.json", "--library", tmp_path / "lib")
+    out, err = proc.communicate(timeout=20)
+    assert proc.returncode == 2 and out == ""
+    assert len(err.strip().splitlines()) == 1 and "fingerprint" in err and "Traceback" not in err
+    assert not (tmp_path / "lib").exists()
+
+
+def test_an_unwritable_out_path_exits_2_with_one_line(tmp_path):
+    in_path, text_path = files(tmp_path)
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file, not a folder", "utf-8")
+    data = json.loads(in_path.read_text("utf-8"))
+    data["out_path"] = str(blocker / "page.html")
+    in_path.write_text(json.dumps(data), "utf-8")
+    proc = run_cli("--in", in_path, "--text", text_path, "--library", tmp_path / "lib")
+    out, err = proc.communicate(timeout=20)
+    assert proc.returncode == 2 and out == ""
+    assert len(err.strip().splitlines()) == 1 and "Traceback" not in err

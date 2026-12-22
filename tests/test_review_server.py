@@ -232,15 +232,24 @@ def test_a_cancelled_range_request_prints_no_traceback(tmp_path, capsys):
 
     big = tmp_path / "big.wav"
     big.write_bytes(b"\x00" * (8 << 20))
-    with running(session_for(tmp_path, Recording(path=str(big)))) as (_, port):
+    with running(session_for(tmp_path, Recording(path=str(big)))) as (server, port):
         for _ in range(3):
             sock = socket.create_connection(("127.0.0.1", port), timeout=5)
             sock.sendall(f"GET /audio HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
             sock.recv(10)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")
             sock.close()
-        time.sleep(0.5)
-        assert raw_get(port, "/")[0] == 200
+        # The server must still answer. Poll, so a loaded CPU only makes this wait longer, never pass unchecked.
+        deadline = time.monotonic() + 20
+        status = None
+        while time.monotonic() < deadline:
+            status = raw_get(port, "/")[0]
+            if status == 200:
+                break
+            time.sleep(0.05)
+        assert status == 200
+    # running() has now shut the server down and joined its thread, so every handler thread is finished.
+    server.server_close()
     assert "Traceback" not in capsys.readouterr().err
 
 
@@ -425,3 +434,21 @@ def test_concurrent_posts_both_land(tmp_path):
     corrections = Library(tmp_path / "lib").lookup(session.text).corrections
     assert {c.phrase_id for c in corrections} == {"p1", "p2"}
     assert [p.notation for p in session.string.phrases] == ["2 ^ 4", "3 ^ 5"]
+
+
+def test_a_fix_in_hazzat_signs_or_with_stray_spaces_is_saved_canonical(tmp_path):
+    for variant in ("signs", "spaces"):
+        session = session_for(tmp_path / variant)
+        ascii_after = ascii_fix_of(session.string)
+        if variant == "signs":
+            sent = ascii_after.replace("#1[", "①[").replace(" ^ ", " ↑ ").replace(" v ", " ↓ ")
+        else:
+            sent = "  " + ascii_after.replace(" ", "   ") + "  "
+        assert sent != ascii_after
+        with running(session) as (_, port):
+            status, answer = post_fix(port, fix_payload(session, after=sent))
+        assert status == 200, answer
+        assert answer["notation"] == ascii_after
+        stored = Library(tmp_path / variant / "lib").lookup(session.text).corrections[-1]
+        assert stored.after == ascii_after
+        assert session.string.phrases[0].notation == ascii_after
