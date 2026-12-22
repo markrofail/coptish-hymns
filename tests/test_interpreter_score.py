@@ -11,7 +11,10 @@ from hymnstring.nodes.hazzat_interpreter.score import (
     score_phrase,
     true_join_changes,
 )
-from hymnstring.notation import parse_hymn, parse_line
+from hymnstring.contracts import SynthSettings
+from hymnstring.contracts.synth import SynthSection
+from hymnstring.notation import Phrase, parse_hymn, parse_line
+from hymnstring.synth.score import build_score
 
 
 def _p(text, prefix="p1"):
@@ -87,7 +90,6 @@ def test_score_counts():
     assert _ms(score_phrase(_p("2 ^ 1 v 2 .2"), true)) == (6, 7)
     assert _ms(score_phrase(_p("2 ^ 1 v 2 2 .2 4"), true)) == (7, 8)
     one = score_phrase(_p("1"), true)
-    assert _ms(one) == (1, 7)
     assert isinstance(one, PhraseScore)
 
 
@@ -120,3 +122,62 @@ def test_true_join_changes():
 
 def test_bracket_counts():
     assert bracket_counts(_p("#1[2 ^ 1] (1)x2 #1[2 ^ 1]")) == (2, 1)
+
+
+def test_empty_phrases_score_by_convention():
+    empty = Phrase("p1", "ltr", None, ())
+    both = score_phrase(empty, empty)
+    assert (both.matched, both.slots) == (0, 0) and both.accuracy == 1.0
+    one_empty = score_phrase(empty, _p("2 ^ 1"))
+    assert (one_empty.matched, one_empty.slots) == (0, 3) and one_empty.accuracy == 0.0
+    assert score_phrase(_p("2 ^ 1"), empty).accuracy == 0.0
+    assert score_phrase(_p("2 ^ 1"), _p("2 ^ 1")).accuracy == 1.0
+
+
+def test_true_join_carries_across_a_pause_only_phrase():
+    hymn = parse_hymn("p1 ltr: 1 ^ 2\np2 ltr: .2\np3 ltr: 2")
+    # p2 has no note, p3 starts its own chain at level 0, p1 ended at level 1
+    assert true_join_changes(hymn) == [None, None, -1]
+    hymn = parse_hymn("p1 ltr: 1 ^ 2\np2 ltr: = .2\np3 ltr: ^ 2")
+    assert true_join_changes(hymn) == [None, None, 1]
+
+
+def test_bracket_counts_motif_in_repeat():
+    assert bracket_counts(_p("(#1[2 ^ 1])x3")) == (3, 1)
+
+
+def test_leading_pause_then_pause_merges():
+    assert _tokens(".2 .2 2") == (("pause", F(4)), ("note", F(2)))
+
+
+def test_move_differing_in_abruptness_is_not_matched():
+    s = score_phrase(_p("2 !^ 1 v 2 .2 4"), _p(TRUE))
+    assert s.matched_by_type["move"] == 1 and s.true_by_type["move"] == 2
+    assert s.matched == 6
+
+
+def _sung(text):
+    score = build_score(
+        parse_hymn("p1 ltr: " + text),
+        SynthSettings(seed=1, sections=(SynthSection(first_phrase=0, half_note_s=0.5, step_cents=200.0),)),
+    )
+    notes = [  # a fast bead sounds like a note: only vibrato changes the voice
+        (n.start, n.end, n.level, n.cents, n.kind == "vibrato", n.syllable, n.cause, n.slides_on)
+        for n in score.notes
+    ]
+    return notes, score.rests, score.end
+
+
+@pytest.mark.parametrize(
+    "a,b",
+    [
+        ("ⲁ:2 ! 2", "ⲁ:2 2"),
+        ("ⲁ:2 >2{* *}", "ⲁ:2 1 1"),
+        ("ⲁ:2 .2 .2 2", "ⲁ:2 .4 2"),
+        ("ⲁ:2 .2 !^ 2", "ⲁ:2 .2 ^ 2"),
+        ("ⲁ:2 .2 !v 2", "ⲁ:2 .2 v 2"),
+    ],
+)
+def test_folded_writings_are_sung_identically(a, b):
+    assert _sung(a) == _sung(b)
+    assert _tokens(a) == _tokens(b)

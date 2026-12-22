@@ -63,6 +63,12 @@ class PhraseScore:
     true_by_type: dict[str, int]
     matched_by_type: dict[str, int]
 
+    @property
+    def accuracy(self) -> float:
+        """matched / slots. Two empty phrases count as 1/1 (accuracy 1.0); an empty phrase against
+        a non-empty one is 0 over the longer length."""
+        return self.matched / self.slots if self.slots else 1.0
+
 
 def score_phrase(written: Phrase, true: Phrase) -> PhraseScore:
     w, t = phrase_tokens(written), phrase_tokens(true)
@@ -87,7 +93,7 @@ def join_change(phrase: Phrase) -> int | None:
 
 def true_join_changes(hymn: Hymn) -> list[int | None]:
     """For each phrase, the hymn level of its first note minus that of the previous phrase's last
-    note. None for phrase 0 (and where either phrase has no note)."""
+    note, carried across pause-only phrases. None for phrase 0 and for a phrase with no note."""
     walked = list(walk_chains(hymn))
     offsets = chain_offsets(walked)
 
@@ -96,13 +102,16 @@ def true_join_changes(hymn: Hymn) -> list[int | None]:
         return offsets[w.chain] + (notes[0] if first else notes[-1]).level if notes else None
 
     changes: list[int | None] = [None]
+    last: int | None = None  # the last note level seen, carried across pause-only phrases
     for prev, cur in zip(walked, walked[1:]):
-        a, b = level(prev, False), level(cur, True)
-        changes.append(None if a is None or b is None else b - a)
+        last = level(prev, False) if level(prev, False) is not None else last
+        b = level(cur, True)
+        changes.append(None if last is None or b is None else b - last)
     return changes
 
 
 def bracket_counts(phrase: Phrase) -> tuple[int, int]:
-    """The number of motif uses and repeats in the phrase."""
+    """The number of motif uses and repeats in the phrase. A motif inside a repeat counts once per copy,
+    so `(#1[2 ^ 1])x3` gives (3, 1)."""
     flat = flatten(phrase.items)
     return len(flat.motifs), len(flat.repeats)
