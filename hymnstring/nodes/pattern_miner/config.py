@@ -7,6 +7,7 @@ real 232/244 = 0.951. Every setting kept its starting value: each is flat on pla
 ends, and the one plain gain on offer (LENGTH_TOL 0.41) cost realism, so it was rejected (controller ruling). Each
 comment gives plain found and real, then realism found and real, with that one setting moved and the rest as here.
 Confirmed once on 3150-3299 (at LENGTH_TOL 0.41): see "Known limits" in __init__.py.
+Held-out 3300-3499, once, at these values: found 0.996, real 0.992.
 """
 
 # the middle share of a note whose voiced frames give its fallback pitch; 0.4 gives plain 0.997/0.997, realism

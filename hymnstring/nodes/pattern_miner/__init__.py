@@ -17,7 +17,7 @@ Known limits.
 - D2: an edit is one mismatched pair, one split or one merge. A longer variation is reported as two shorter patterns.
 - A split such as a 4 sung as 3 + 1, one note sung as two whose longer part sits within `LENGTH_TOL` of the
   original, can't be joined: the longer part pairs with the original, and joins start only from the last pair of a
-  run. Seed 3077 is the example. `LENGTH_TOL` 0.41, under log2(4/3), would join it, but costs realism (`config.py`).
+  run. Seed 3077 is the example. `LENGTH_TOL` 0.41, under log2(4/3), would join it, but costs realism (`config.py`; tried and rejected).
 - D13: levels have no fixed pitch across a step change, so the kind of a pattern whose copies lie in different
   tempo-and-step sections is only approximate. The planted set keeps each pattern inside one section (tested), so
   the figures below don't measure this.
@@ -53,6 +53,16 @@ Known limits.
     test of these settings.
   - the same with `realistic`, at 0.41 (no bar): found 189/379 = 0.499, real 193/215 = 0.898; kind right 152 of
     189; distractors reported 1; library marking fewer 13/20.
+  - held-out seeds 3300-3499, run once at the final settings (`LENGTH_TOL` 0.45), plain, the gate: PASS. Found
+    493/495 = 0.996 (audio 340/340, library 99/101, text 54/54; exact 161/161, falling 65/65, near 201/201, rising
+    66/68), real 493/497 = 0.992, distractors reported 0, library marking fewer copies of a rising or falling run
+    of 4+ notes 33/35.
+  - the same with `realistic` (no bar): found 287/495 = 0.580, real 294/319 = 0.922; library marking fewer 26/35.
+  - the two held-out misses are rising library patterns in hymns 3449 and 3481. Each also gave a false library
+    report and a false audio report. They are not diagnosed; that needs new runs.
+  - chance matches on the held-out background walks: 0.173 per 100 notes at the test set's tolerances (15.5% of
+    hymns hold one) and 0.041 per 100 notes at the miner's own (4.5% of hymns hold one). The D11 filtering
+    means the bars test noise and look-alike resilience, not chance repeats in real music.
   - Realism found is lowest for near repeats (about 0.5) and audio-only ones. Looser tolerances raise it: on the
     choose half, `LENGTH_TOL` 0.585 gives realism found 0.691 and real 0.961, against plain 0.997 and 0.997."""
 

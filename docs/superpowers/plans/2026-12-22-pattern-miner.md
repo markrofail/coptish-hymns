@@ -568,3 +568,16 @@
    2. The same with `--realism`, as a figure only.
    3. Record both outputs in "Known limits", as a docs-only commit. After this, only docs change.
 3. Report against the Done-when with the held-out numbers. Name decisions D1–D14 for the owner to check, and note that no contract, dependency or licence changed.
+
+---
+
+## Results
+
+- **Dev, choose seeds 3000–3149** (Task 7, after Fix A): plain, at the final `LENGTH_TOL` 0.45, found and real both 0.997 (378/379). With `LENGTH_TOL` 0.41 they were 379/379. Realism (no bar) at 0.45: found 0.599, real 0.951.
+- **Dev, confirm seeds 3150–3299**, run once at 0.41 (since rejected): plain found 378/379 = 0.997, real 378/378 = 1.000; realism found 0.499, real 0.898.
+- **Held-out seeds 3300–3499**, once, at `829cc80`, plain (the gate): PASS. Found 493/495 = 0.996, real 493/497 = 0.992, distractors reported 0. By source: audio 340/340, library 99/101, text 54/54. By kind: exact 161/161, falling 65/65, near 201/201, rising 66/68. Library marking fewer copies of a k≥4 rising or falling run: 33/35. Misses: rising library patterns in hymns 3449 and 3481 (not diagnosed). Realism (no bar): found 0.580, real 0.922, D7 subset 26/35. Background chance: 0.173 per 100 notes (15.5% of hymns) at the test set's tolerances, 0.041 (4.5%) at the miner's.
+- **D7 amendment's effect:** on the Fix A set, found 366 to 378 of 379, and the ruling-1 subset 7/19 to 19/19. (Before Fix A: 352 to 363, subset 5/19 to 16/19, real unchanged 0.958.)
+- **Fix A:** the test set's `_settings` drew its own section boundary while `_assign` kept patterns on a different split, so 47/379 planted patterns crossed a synthesised section. Fix A passes the split to `_settings` and keeps the old RNG draw. Hymns are unchanged (150/150); only boundaries and verse indexes moved. A D13 test covers seeds 3000–3149, the fingerprint was re-pinned, and dev figures from before the fix are void.
+- **`LENGTH_TOL`:** 0.45 is kept. 0.41 was tried because it joins seed 3077's 4 sung as 3 + 1 (plain 1.000), but it cut realism (found 0.599 to 0.551, real 0.951 to 0.930). Controller ruling: back to 0.45; 0.41 recorded as tried and rejected.
+- **Caveat:** the confirm half (3150–3299) informed the return to 0.45, since its one miss (3219) lies inside 0.45. Held-out 3300–3499 is therefore the one clean test of the final settings.
+
