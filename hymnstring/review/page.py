@@ -40,7 +40,9 @@ def build_page(
     report: RoundTripReport | None,
     recording: Recording | None,
     syllable_times: SyllableTimes | None,
+    over_http: bool = False,
 ) -> str:
+    """With over_http the page takes its audio from /audio and the file path is left out."""
     hymn = parse_hymn(string.text)
     timeline = build_timeline(hymn, syllable_times)
     checks = {check.phrase_id: check for check in report.phrases} if report else {}
@@ -53,7 +55,7 @@ def build_page(
         }
         for p in string.phrases
     }
-    audio_url = Path(recording.path).resolve().as_uri() if recording else None
+    audio_url = Path(recording.path).resolve().as_uri() if recording and not over_http else None
     session = {"timeline": timeline.to_json(), "audio_file_url": audio_url, "phrases": phrases}
 
     def decorate(match: re.Match) -> str:
