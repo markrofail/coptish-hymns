@@ -10,3 +10,4 @@ SAME_STEPS = 0.5
 LEAP_STEPS = 1.5
 ABRUPT_MS = 25  # baseline only; tuned in Task 7
 FAST_HALF_NOTES = 0.75  # baseline only; tuned in Task 7
+VIBRATO_GLIDE_MS = 10  # baseline only: extra glide a vibrato note's wobble adds to an abrupt move after it
