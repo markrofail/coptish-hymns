@@ -248,3 +248,16 @@ def test_choose_seeds_pass(monkeypatch):
     found, real = n_found / n_planted, n_real / n_reported
     assert found >= 0.95 and real >= 0.95, f"found {n_found}/{n_planted}, real {n_real}/{n_reported}"
     assert verdict(found, real)
+
+
+def test_background_line_counts_notes_per_walk():
+    rate = SimpleNamespace(notes=16500, hymns=150, per_100_notes=0.21, share_with_one=0.21)
+    line = evaluate.background_line("gen", rate)
+    assert "150 plain walks of 110 notes" in line
+    assert "(the planted set redraws any hymn holding one, D11)" in line
+
+
+def test_closeness_labels_for_prefix_and_contour():
+    assert "inside the 3-edit comparison" in evaluate.closeness_label("prefix")
+    assert "inside the 3-edit comparison" in evaluate.closeness_label("contour")
+    assert evaluate.closeness_label("rhythm") == ""

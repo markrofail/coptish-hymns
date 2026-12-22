@@ -143,6 +143,24 @@ def _guard(first: int, count: int, held_out: bool) -> str | None:
     return None
 
 
+def background_line(name, rate) -> str:
+    """The D11 line: the chance-match rate on plain walks. `rate.notes` counts every walk, so it is divided out."""
+    return (
+        f"background chance ({name} tolerances, {rate.hymns} plain walks of {rate.notes // rate.hymns} notes) "
+        f"(the planted set redraws any hymn holding one, D11): "
+        f"{rate.per_100_notes:.3f} matches per 100 notes, {rate.share_with_one:.1%} of hymns hold one"
+    )
+
+
+def closeness_label(what: str) -> str:
+    """Prefix and contour closeness both have a gen minimum of 0.05, inside the 3-edit comparison."""
+    if what == "prefix":
+        return " (inside the 3-edit comparison; kept out by the 5/8-note minimums)"
+    if what == "contour":
+        return " (inside the 3-edit comparison: a redrawn contour can by chance differ in few enough places; kept out by the 5/8-note minimums)"
+    return ""
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="evaluate", description=__doc__.splitlines()[0])
     ap.add_argument("--first-seed", type=int, required=True)
@@ -211,16 +229,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"false (hymn seed:pattern_id): {' '.join(false) or 'none'}")
     # what the filtered design (D11) hides
     for name, rate in background_chance(seeds).items():
-        print(
-            f"background chance ({name} tolerances, {len(seeds)} plain walks of {rate.notes} notes): "
-            f"{rate.per_100_notes:.3f} matches per 100 notes, {rate.share_with_one:.1%} of hymns hold one"
-        )
+        print(background_line(name, rate))
     for what, items in sorted(closeness.items(), key=lambda kv: (kv[0] == "prefix", kv[0])):
         gens = [c.gen for c in items]
         cfgs = [c.config for c in items]
-        label = (
-            " (inside the 3-edit comparison; kept out by the 5/8-note minimums)" if what == "prefix" else ""
-        )
+        label = closeness_label(what)
         print(
             f"distractor closeness {what}{label}: n={len(items)}, widening to match "
             f"gen min {min(gens):.2f} median {statistics.median(gens):.2f}, "

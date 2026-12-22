@@ -26,7 +26,10 @@ GEN_MIN_NOTES = 5
 GEN_MIN_NEAR = 8
 GEN_AUDIO_EDITS = 1
 GEN_SEEDED_EDITS = 2
-MAX_ATTEMPTS = 200  # hymns drawn for one seed before giving up
+# Hymns drawn for one seed before giving up. Attempt n's RNG is keyed by seed and n, so raising this changes no
+# hymn already drawn. Dev figures (attempts to a clean hymn): lean seeds mean 48.9, max 187 (seed 3215); non-lean
+# seeds mean 10.6, max 71. At 200 a lean seed gave up about 1.6% of the time.
+MAX_ATTEMPTS = 2000
 
 LOW, HIGH = -5, 5  # every note's hymn level stays between these
 FIRST_SEED = 3000

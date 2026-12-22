@@ -161,6 +161,7 @@ def test_a_library_that_marks_fewer_than_all_the_rising_copies():
             if p.seed == "library" and p.kind in ("rising", "falling") and len(p.occurrences) >= 4:
                 marked = len(re.findall(r"#1[+-]?\d*\[", c.library.strings[-1].text))
                 assert 2 <= marked < len(p.occurrences)
+                assert marked == p.marked
                 partial += 1
     assert partial >= 2
 

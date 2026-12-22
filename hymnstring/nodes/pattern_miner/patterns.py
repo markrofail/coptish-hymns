@@ -184,15 +184,20 @@ def audio_drafts(matches: list[Match], notes: Sequence[MeasuredNote], yard: Mapp
 
 
 def to_patterns(drafts: list[Draft], notes: Sequence[MeasuredNote]) -> Patterns:
-    """The contract's patterns, in time order of their first occurrence; audio drafts are named audio-1, audio-2, ..."""
+    """The contract's patterns, in time order of their first occurrence; audio drafts are named audio-1, audio-2, ...;
+    the second and later drafts of one seed name get .2, .3, ..."""
     out = []
     audio = 0
+    used: dict[str, int] = {}
     for d in sorted(drafts, key=lambda d: d.occurrences[0]):
         if d.seed == "audio":
             audio += 1
             ident = f"audio-{audio}"
         else:
             ident = d.name
+        used[ident] = used.get(ident, 0) + 1
+        if used[ident] > 1:  # a split cluster gives several groups one name: text-0, text-0.2, text-0.3
+            ident = f"{ident}.{used[ident]}"
         spans = tuple(TimeSpan(start_s=notes[a].start_s, end_s=notes[b - 1].end_s) for a, b in d.occurrences)
         out.append(Pattern(pattern_id=ident, kind=d.kind, seed=d.seed, score=d.score, occurrences=spans))
     return Patterns(patterns=tuple(out))

@@ -326,3 +326,16 @@ def test_audio_drafts_join_overlapping_occurrences_into_one_node():
     ]
     [d] = audio_drafts(ms, notes, {0: 100.0})
     assert d.occurrences == ((0, 5), (10, 15)) and d.kind == "exact"
+
+
+def test_a_split_cluster_gives_unique_ids():
+    """Lines 0, 2, 4, 6 share a refrain, with 4 and 6 sung a level up: two groups, two ids (the first keeps its name)."""
+    s = "ⲁ:2 ^ 1 ^ 1 v 2 v2 1 ^ 4"
+    f1 = "ⲃ:1 ^2 1 v 2 v 1 ^ 2 v 4"
+    f2 = "ⲅ:3 v 1 v 1 ^ 2 ^2 1 v 1 v2 2"
+    f3 = "ⲇ:1 ^ 4 v 1 ^2 2 v 3 ^ 1 v 2"
+    phrases = [s, "= " + f1, "= " + s.replace("ⲁ", "ⲉ"), "= " + f3, "= " + s.replace("ⲁ", "ⲏ"), "= " + f2, "^2 " + s.replace("ⲁ", "ⲟ")]
+    out = run(sung(phrases, repeats={2: 0, 4: 0, 6: 0}))
+    ids = [p.pattern_id for p in out.patterns]
+    assert len(ids) == len(set(ids))
+    assert "text-0" in ids and "text-0.2" in ids

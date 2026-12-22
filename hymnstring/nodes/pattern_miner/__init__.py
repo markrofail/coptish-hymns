@@ -24,6 +24,11 @@ Known limits.
 - D5: a mixed cluster (some copies a level up, some not) keeps only its largest same-level group; the other
   copies are dropped. A link with no pitched pair is left out of the kind decision, and so is the copy it alone
   would connect.
+- The kind is decided before `_distinct` drops overlapping members. A member that overlaps another can turn a
+  rising cluster into a mixed one and lose it. This affects recall only and is not seen on plain dev.
+- Library comparison is against the first use only, so a stale or short first use drops the label.
+- Cantor fixes saved by the review page go to `LibraryEntry.corrections`, which D6 ignores, so the miner never sees
+  reviewed fixes. For the owner to decide later.
 - D6, library: only the last string is used, `corrections` are ignored, and a motif use is placed in time by its
   written offsets within its syllable, scaled onto the aligned syllable window (a syllable fraction, not a
   measured time). A string with a different syllable count than the text gives nothing.

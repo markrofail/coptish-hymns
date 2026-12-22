@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from hymnstring.nodes.pattern_miner import config
 from hymnstring.nodes.pattern_miner.notes import Features
 
 # (da, db) from the last pair of one run to the first pair of the next: one mismatched pair, a merge, a split
@@ -75,6 +76,10 @@ def _paths(runs: _Runs, max_edits: int):
 
     for r in range(len(runs.i)):
         yield from walk([r])
+
+
+# `_long_paths`' bound (a chain spans at least min_notes notes) relies on near matches being no shorter than exact ones.
+assert config.MIN_NEAR >= config.MIN_NOTES
 
 
 def _long_paths(runs: _Runs, length_ok: np.ndarray, min_notes: int, max_edits: int):
