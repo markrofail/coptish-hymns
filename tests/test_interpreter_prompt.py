@@ -227,7 +227,8 @@ def test_abrupt_is_judged_against_the_hymns_slope_glide():
 
 
 def test_prompt_carries_the_r2_sentences():
-    assert "A run of candidates under 0.75 is one group, whatever syllables its beads carry" in SYSTEM
+    assert ("A run of candidates under 0.75 is one fast group whatever syllables its beads carry; "
+            "still start a new group where the bead length changes") in SYSTEM
     assert ("End a note where its contour turns `·` or its syllable ends before a gap, "
             "even if the next candidate starts later") in SYSTEM
     assert "contour inside" in SYSTEM and "voiced to" in SYSTEM and "nothing sung until" in SYSTEM

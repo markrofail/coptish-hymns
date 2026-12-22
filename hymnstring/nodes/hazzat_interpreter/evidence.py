@@ -282,6 +282,7 @@ def add_expect(cands: Sequence[Candidate], half_note_s: float, slope_glide: int 
 
 LEVEL_STEPS = 0.5  # contour samples this far apart inside one candidate are two levels
 GLIDE_EDGE_SAMPLES = 4  # from this many samples, a lone edge sample inside a candidate is a glide
+VOICED_TAIL_HN = 0.5  # an unvoiced tail shorter than this is not worth a line
 GAP_HN = 0.5  # a syllable that ends more than this before the next one starts leaves an unsung gap
 
 
@@ -336,7 +337,7 @@ def add_annotations(cands: Sequence[Candidate], syllables: Sequence[SyllableView
             tail = 0
             while tail < len(samples) and samples[len(samples) - 1 - tail][1] is None:
                 tail += 1
-            if voiced and tail:
+            if voiced and tail * config.SAMPLE_HALF_NOTES >= VOICED_TAIL_HN - 1e-9:
                 voiced_to = samples[len(samples) - tail][0] - config.SAMPLE_HALF_NOTES / 2
         out.append(replace(c, levels_inside=levels, splits_hn=splits or (), voiced_to_hn=voiced_to,
                            gap=gaps.get(c.number)))

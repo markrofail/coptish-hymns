@@ -446,3 +446,11 @@ def test_a_lone_edge_sample_in_a_long_candidate_is_a_glide_not_a_level():
         assert c.levels_inside is None
     (short,) = add_annotations(_row((0.0, 0.5)), (_view(0, 0.0, 0.5, [5.0, 6.0]),))
     assert short.levels_inside == (5.0, 6.0)
+
+
+def test_voiced_to_needs_an_unvoiced_tail_of_half_a_half_note():
+    from hymnstring.nodes.hazzat_interpreter.evidence import add_annotations
+    one = add_annotations(_row((0.0, 2.0)), (_view(0, 0.0, 2.0, [2.0] * 7 + [None]),))[0]
+    two = add_annotations(_row((0.0, 2.0)), (_view(0, 0.0, 2.0, [2.0] * 6 + [None] * 2),))[0]
+    assert one.voiced_to_hn is None
+    assert two.voiced_to_hn == pytest.approx(1.5)
