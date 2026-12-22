@@ -33,7 +33,8 @@ def phrase(**kw) -> PhraseRow:
 
 
 def hymn(rows, status="done") -> HymnRow:
-    return HymnRow(seed=1, status=status, message="", phrases=tuple(rows), pulse_ratio=1.0, step_ratio=1.0)
+    return HymnRow(seed=1, status=status, message="", phrases=tuple(rows), pulse_ratio=1.0, step_ratio=1.0,
+                    pulse_sections=1)
 
 
 def summary(rows, status="done", inputs="node", writer="claude") -> Summary:
@@ -83,7 +84,7 @@ def test_reference_runs_are_labelled():
 def test_report_lines_name_the_figures():
     text = "\n".join(report_lines(summary([phrase(), phrase(tries=3, passed=False)])))
     for words in ("every output parses", "first-try parse", "tokens correct", "pass within 3 tries", "phrases passing",
-                  "join", "motif", "node pulse within 10%", "calls"):
+                  "join", "motif", "node pulse: one section within 10%", "calls"):
         assert words in text
 
 
@@ -230,3 +231,33 @@ def test_cli_runs_the_baseline(monkeypatch, tmp_path, capsys):
     tokens = re.search(r"tokens correct: \d+/\d+ = ([\d.]+)", out)
     assert float(tokens.group(1)) >= 0.80  # a loose floor: the baseline scores 169/169 on these seeds with the test's true inputs
     assert len(dump.read_text().splitlines()) == 2 * hymns.PHRASES
+
+
+def two_section_heard(seed):
+    """The true values, but the pulse split in two: each section's unit is the true one, so the time-weighted
+    median is exactly right while the node found an extra section."""
+    from hymnstring.contracts.audio import PulseSection, PulseUnit
+    real = true_heard(seed)
+    one = real.pulse.sections[0]
+    mid = (one.start_s + one.end_s) / 2
+    split = PulseUnit(source=real.pulse.source, sections=(
+        PulseSection(start_s=one.start_s, end_s=mid, half_note_s=one.half_note_s, confidence=1.0),
+        PulseSection(start_s=mid, end_s=one.end_s, half_note_s=one.half_note_s * 1.05, confidence=1.0)))
+    return real.__class__(real.track, real.notes, split, real.step, real.patterns_node, real.patterns_true)
+
+
+def test_a_split_pulse_is_not_right_even_when_its_median_is(monkeypatch, tmp_path):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: two_section_heard(seed))
+    row = evaluate_seed(SEED, "node", BaselineWriter(), 1, tmp_path)
+    assert abs(row.pulse_ratio - 1) <= 0.10  # the old verdict would have called it right
+    assert row.pulse_sections == 2
+    text = "\n".join(report_lines(Summary("node", "baseline", (row,), 0)))
+    assert "node pulse: one section within 10% 0/1 = 0.000; extra sections 1" in text
+
+
+def test_one_right_section_counts(monkeypatch, tmp_path):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    row = evaluate_seed(SEED, "node", BaselineWriter(), 1, tmp_path)
+    assert row.pulse_sections == 1
+    text = "\n".join(report_lines(Summary("node", "baseline", (row,), 0)))
+    assert "node pulse: one section within 10% 1/1 = 1.000; extra sections 0" in text

@@ -99,6 +99,7 @@ class HymnRow:
     phrases: tuple[PhraseRow, ...]
     pulse_ratio: float | None
     step_ratio: float | None
+    pulse_sections: int | None = None  # sections the pulse node found (node inputs only)
 
 
 @dataclass(frozen=True)
@@ -165,13 +166,14 @@ def evaluate_seed(seed: int, inputs: str, writer: Writer, max_tries: int, cache:
                            "caveats": list(t.caveats)} for t in res.tries],
                 "matched": score.matched, "slots": score.slots,
             })
-        pulse = step = None
+        pulse = step = sections = None
         if inputs == "node":
+            sections = len(case.data.pulse_unit.sections)
             pulse = _ratio(pulse_score(case.truth.pulse_unit, case.data.pulse_unit))
             step = _ratio(step_score(case.truth.step_size, case.data.step_size))
         if dump is not None:
             dump.extend(lines)
-        return HymnRow(seed, "done", "", tuple(rows), pulse, step)
+        return HymnRow(seed, "done", "", tuple(rows), pulse, step, sections)
     except CallCapReached as error:
         return HymnRow(seed, "capped", str(error), (), None, None)
     except ReplayMiss as error:
@@ -327,10 +329,12 @@ def report_lines(summary: Summary) -> list[str]:
         def within(values):
             return sum(v is not None and abs(v - 1) <= TOLERANCE for v in values)
 
-        lines.append(f"node pulse within 10%: {_share(within([h.pulse_ratio for h in done]), len(done))}; "
+        right = sum(h.pulse_sections == 1 and within([h.pulse_ratio]) for h in done)
+        extra = sum((h.pulse_sections or 0) > 1 for h in done)
+        lines.append(f"node pulse: one section within 10% {_share(right, len(done))}; extra sections {extra}; "
                      f"node step within 10%: {_share(within([h.step_ratio for h in done]), len(done))}")
     else:
-        lines.append("node pulse within 10%: n/a (true inputs)")
+        lines.append("node pulse: one section within 10%: n/a (true inputs)")
     lines.append(f"live calls made: {summary.calls}")
     results = bars(summary)
     for label, ok in results:

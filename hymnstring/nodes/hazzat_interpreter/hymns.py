@@ -52,7 +52,7 @@ PHRASES = 4
 DEV = range(4000, 4050)
 HELD_OUT = range(4100, 4150)
 DEFAULT_CACHE = work_dir() / "interp-eval-cache"
-CACHE_VERSION = 1  # bump by hand when the audio chain (a node, or `_sing_and_hear`) changes what it finds
+CACHE_VERSION = 2  # bump by hand when the audio chain (a node, or `_sing_and_hear`) changes what it finds
 
 
 def interpreter_hymn(seed: int) -> tuple[HymnString, SynthSettings]:

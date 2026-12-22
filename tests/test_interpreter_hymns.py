@@ -150,3 +150,17 @@ def test_synthetic_sounds_names_a_syllable_count_mismatch():
     short = text.model_copy(update={"syllables": text.syllables + (text.syllables[-1],)})
     with pytest.raises(ValueError, match="syllables"):
         synthetic_sounds(string, short)
+
+
+def test_a_version_1_entry_is_ignored(monkeypatch, tmp_path):
+    calls = _stub(monkeypatch)
+    monkeypatch.setattr(hymns, "CACHE_VERSION", 1)
+    heard(4000, tmp_path)
+    assert calls == [4000]
+    monkeypatch.setattr(hymns, "CACHE_VERSION", 2)
+    heard(4000, tmp_path)
+    assert calls == [4000, 4000]  # the version-1 file is not read
+
+
+def test_cache_version_is_at_least_2():
+    assert hymns.CACHE_VERSION >= 2  # version 1 entries hold the pulse node's old outputs
