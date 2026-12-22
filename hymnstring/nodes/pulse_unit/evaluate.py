@@ -6,8 +6,9 @@ on the pulse/step redesign with Task 4's settings, and 1600 to 1799 on its re-tu
 With `--hymns interpreter` the hymns are the interpreter's (four phrases, one tempo; `interpreter_hymn`), and a
 hymn with more sections than true fails the bar on its own. On the pulse's own hymns that count is printed per
 hymn too, beside the summed count the realism bar uses, since a merge in one hymn can hide an extra cut in
-another. Seeds 5000 to 5099 were the pulse fix's held-out check on interpreter hymns (run once, 2026-12-22);
-4000 to 4049 are the interpreter's dev hymns, and 4100 to 4149 its held-out hymns, never to be used here."""
+another. The pulse fix (2026-12-22) spent two ranges, each run once: 5000 to 5099 on interpreter hymns (its
+first round) and 6000 to 6199 with --realism (its final code). 4000 to 4049 are the interpreter's dev hymns,
+and 4100 to 4149 its held-out hymns, never to be used here."""
 
 import argparse
 import random

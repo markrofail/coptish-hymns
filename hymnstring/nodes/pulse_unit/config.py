@@ -13,10 +13,10 @@ one setting moved (for PRIOR, several weights at once) and the rest as here. One
 of a section or two are noise.
 
 Those figures, and the ones in the comments above TAIL_FLOOR, are from before the pulse fix (2026-12-22). With
-TAIL_FLOOR and INNER_FLAT_GAIN_PER_NOTE as below: A 388/399 = 0.972 within 10% (within 20% 0.982, octave 0.005,
-363 sections found; hymns with more sections than true 7 of 200, was 19), one verse 0.880, true notes 0.992; B
-315/399 = 0.789 (within 20% 0.925, octave 0.013, 348 found; hymns with extra sections 12 of 200, was 27), true
-notes 0.885. The step node then scores 0.995 on A (seed 121 misses twice) and 0.782 on B. The Conclusion stays
+TAIL_FLOOR and INNER_MIN_NOTES as below: A 387/399 = 0.970 within 10% (within 20% 0.980, octave 0.008, 365
+sections found; hymns with more sections than true 10 of 200, was 19), one verse 0.880, true notes 0.992; B
+315/399 = 0.789 (within 20% 0.925, octave 0.013, 344 found; hymns with extra sections 11 of 200, was 27), true
+notes 0.890. The step node then scores 0.995 on A (seed 121 misses twice) and 0.787 on B. The Conclusion stays
 one section (0.160 s), split-half 0.887 (was 0.801).
 """
 
