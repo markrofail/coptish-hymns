@@ -323,3 +323,18 @@ def names_in(source):
 def test_the_plan_and_the_worked_out_answers_do_not_use_the_code_they_check():
     assert names_in(inspect.getsource(generator)) & LEANS_ON == set()
     assert names_in(inspect.getsource(worked_out) + inspect.getsource(section_of)) & LEANS_ON == set()
+
+
+def test_syllable_per_phrase_starts_every_phrase_on_a_syllable():
+    from hymnstring.notation import FlatNote, Syllable, walk_chains
+
+    for seed in range(4000, 4050):
+        hymn = random_hymn(seed, phrases=4, syllable_per_phrase=True)
+        for chained in walk_chains(parse_hymn(hymn.string.text)):
+            first = next(e for e in chained.flat.events if isinstance(e, FlatNote))
+            assert isinstance(first.lyric, Syllable), (seed, chained.index)
+
+
+def test_syllable_per_phrase_off_changes_nothing():
+    for seed in range(50):
+        assert random_hymn(seed, phrases=6) == random_hymn(seed, phrases=6, syllable_per_phrase=False)
