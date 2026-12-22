@@ -21,18 +21,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from hymnstring.contracts import HymnString
 from hymnstring.llm import LLMError, Recorder, ReplayMiss
 from hymnstring.nodes.hazzat_interpreter import config, hymns, loop
 from hymnstring.nodes.hazzat_interpreter.loop import BaselineWriter, ClaudeWriter, Writer, interpret
 from hymnstring.nodes.hazzat_interpreter.score import (
     bracket_counts,
     join_change,
+    phrase_tokens,
     score_phrase,
     true_join_changes,
 )
 from hymnstring.nodes.pulse_unit.evaluate import score as pulse_score
 from hymnstring.nodes.step_size.evaluate import score as step_score
-from hymnstring.contracts import HymnString
 from hymnstring.notation import parse_hymn
 
 TOKEN_BAR = 0.90
@@ -87,6 +88,21 @@ def _true_passes(string: HymnString, data, k: int) -> bool:
     return loop._round_trip(prefix, k, data).phrases[k].passed
 
 
+def _crash_rows(seed: int) -> tuple[PhraseRow, ...]:
+    """A crashed hymn's phrases as failures: not parsed, not passed, no token matched over the true string's
+    tokens. Empty when even the true string can't be built."""
+    try:
+        string, _ = hymns.interpreter_hymn(seed)
+        true = parse_hymn(string.text)
+        return tuple(
+            PhraseRow(seed=seed, phrase_id=p.phrase_id, tries=0, first_parsed=False, parsed=False, passed=False,
+                      true_passes=True, matched=0, slots=len(phrase_tokens(t)), true_by_type={}, matched_by_type={},
+                      join_written=False, join_right=None, motifs=(0, 0), repeats=(0, 0))
+            for p, t in zip(string.phrases, true.phrases))
+    except Exception:  # noqa: BLE001
+        return ()
+
+
 def evaluate_seed(seed: int, inputs: str, writer: Writer, max_tries: int, cache: Path,
                   dump: list | None = None) -> HymnRow:
     """One hymn: interpreted, then scored against its true string. Never raises: a failure is a row with a status."""
@@ -128,11 +144,11 @@ def evaluate_seed(seed: int, inputs: str, writer: Writer, max_tries: int, cache:
     except ReplayMiss as error:
         return HymnRow(seed, "unrecorded", str(error), (), None, None)
     except LLMError as error:
-        status = "limit" if "limit" in str(error).lower() else "crash"
-        return HymnRow(seed, status, f"{type(error).__name__}: {error}" if status == "crash" else str(error),
-                       (), None, None)
+        if "limit" in str(error).lower():
+            return HymnRow(seed, "limit", str(error), (), None, None)
+        return HymnRow(seed, "crash", f"{type(error).__name__}: {error}", _crash_rows(seed), None, None)
     except Exception as error:  # noqa: BLE001 - one hymn must never end a run
-        return HymnRow(seed, "crash", f"{type(error).__name__}: {error}", (), None, None)
+        return HymnRow(seed, "crash", f"{type(error).__name__}: {error}", _crash_rows(seed), None, None)
 
 
 def _prepare_one(seed: int, cache: str) -> int:
@@ -178,7 +194,8 @@ def _phrases(summary: Summary) -> list[PhraseRow]:
 
 def bars(summary: Summary) -> list[tuple[str, bool]]:
     note = " (reference, not the gate)" if summary.writer == "baseline" or summary.inputs == "true" else ""
-    unfinished = sum(h.status != "done" for h in summary.hymns)
+    # a crash is judged as failed phrases; a hymn that is not finished (limit, unrecorded, capped) is not judged
+    unfinished = sum(h.status not in ("done", "crash") for h in summary.hymns)
     names = ("every output parses", "tokens correct", "phrases passing within 3 tries")
     if unfinished:
         return [(f"{n}: not judged: {unfinished} hymns unfinished{note}", False) for n in names]
@@ -210,7 +227,7 @@ def report_lines(summary: Summary) -> list[str]:
             lines.append(f"seed {h.seed}: done, passed {sum(p.passed for p in ps)}/{len(ps)}, "
                          f"tries {[p.tries for p in ps]}, tokens {sum(p.matched for p in ps)}/{sum(p.slots for p in ps)}")
         else:
-            lines.append(f"seed {h.seed}: {h.status}: {h.message}")
+            lines.append(f"seed {h.seed}: {h.status.upper() if h.status == 'crash' else h.status}: {h.message}")
     rows = _phrases(summary)
     n = len(rows)
     hist = {1: 0, 2: 0, 3: 0}

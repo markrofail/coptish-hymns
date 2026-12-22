@@ -82,3 +82,53 @@ def test_baseline_without_candidates_or_syllables_is_one_plain_note():
     out = baseline_phrase(replace(ev, candidates=(), syllables=()))
     assert out == "1"
     _phrase_ok(out)
+
+
+def _fast(number, start, length, **kw):
+    from hymnstring.nodes.hazzat_interpreter.evidence import Candidate
+    base = dict(number=number, kind="note", start_hn=start, length_hn=length, syllable=None, lyric=None, steps=0.0,
+                move_steps=None, glide_ms=None, vibrato_steps=None, cause="onset", confidence=1.0)
+    return Candidate(**{**base, **kw})
+
+
+def _evidence(candidates, index=0, count=1, syllable_end=4.0):
+    from hymnstring.nodes.hazzat_interpreter.evidence import SyllableView
+    (ev,) = hymn_evidence(given(["ⲁ:2"]))
+    view = SyllableView(0, "ⲁ", "ⲁ", "a", 0.0, syllable_end, ())
+    return replace(ev, index=index, phrase_count=count, syllables=(view,), candidates=tuple(candidates))
+
+
+def test_the_last_note_of_the_hymn_is_clipped_at_its_syllable():
+    note = _fast(1, 0.0, 9.0, syllable=0, lyric="ⲁ")  # runs on to the recording's end
+    assert baseline_phrase(_evidence([note], index=3, count=4)) == "ⲁ:4"
+    assert baseline_phrase(_evidence([note], index=2, count=4)) == "ⲁ:9"  # not the last phrase: left alone
+
+
+def test_a_note_inside_its_syllable_is_not_clipped():
+    note = _fast(1, 0.0, 3.0, syllable=0, lyric="ⲁ")
+    assert baseline_phrase(_evidence([note], index=3, count=4)) == "ⲁ:3"
+
+
+def _run(lengths):
+    start, out = 0.0, [_fast(1, 0.0, lengths[0], syllable=0, lyric="ⲁ")]
+    for n, length in enumerate(lengths[1:], 2):
+        start += lengths[n - 2]
+        out.append(_fast(n, start, length))
+    return out
+
+
+def test_a_fast_run_splits_where_the_bead_length_changes(monkeypatch):
+    from hymnstring.nodes.hazzat_interpreter import config
+    monkeypatch.setattr(config, "SPLIT_BEAD_TOL", 0.15)
+    out = baseline_phrase(_evidence(_run([0.5, 0.5, 0.25, 0.25]), syllable_end=9.0))
+    assert out.count(">") == 2, out
+    assert out.startswith(">1{ⲁ:* *}")
+
+
+def test_a_fast_run_with_near_equal_beads_stays_one_group(monkeypatch):
+    from hymnstring.nodes.hazzat_interpreter import config
+    monkeypatch.setattr(config, "SPLIT_BEAD_TOL", 0.15)
+    out = baseline_phrase(_evidence(_run([0.5, 0.45, 0.55, 0.5]), syllable_end=9.0))
+    assert out.count(">") == 1, out
+    monkeypatch.setattr(config, "SPLIT_BEAD_TOL", None)
+    assert baseline_phrase(_evidence(_run([0.5, 0.5, 0.25, 0.25]), syllable_end=9.0)).count(">") == 1

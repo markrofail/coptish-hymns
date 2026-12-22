@@ -15,6 +15,7 @@ ABRUPT_MS = 15
 FAST_HALF_NOTES = 0.75
 # baseline only. Clipping the hymn's last note at its syllable: .8288/.7926 -> .8346/.7979
 CLIP_LAST_NOTE = True
-# baseline only: split a fast run where the bead length changes by more than this (half notes).
+# baseline only, DEV-TUNED on seeds 4000-4049 (the sweep is not monotonic and 0.15 beat 0.25 on node inputs by
+# about 3 slots, so treat it as a rough setting): split a fast run where the bead length changes by more than this (half notes).
 # None: .8346/.7979; 0.05: .7624/.7363; 0.1: .8251/.7903; 0.15: .8448/.8090; 0.25: .8448/.8055
 SPLIT_BEAD_TOL = 0.15

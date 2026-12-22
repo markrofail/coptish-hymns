@@ -135,6 +135,10 @@ def test_any_other_error_is_a_crash_that_names_it(monkeypatch, tmp_path):
     monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
     row = evaluate_seed(SEED, "true", Raising(RuntimeError("the baseline phrase p2 is invalid: x")), 3, tmp_path)
     assert row.status == "crash" and "baseline phrase p2" in row.message and "RuntimeError" in row.message
+    # its phrases are kept as failures, scored over the true string's tokens
+    assert len(row.phrases) == hymns.PHRASES
+    assert all(not p.parsed and not p.passed and p.true_passes and p.matched == 0 and p.slots > 0
+               for p in row.phrases)
 
     def broken(seed, cache):
         raise OSError("disk")
@@ -143,7 +147,7 @@ def test_any_other_error_is_a_crash_that_names_it(monkeypatch, tmp_path):
     assert evaluate_seed(SEED, "true", BaselineWriter(), 1, tmp_path).status == "crash"
 
 
-def test_a_crash_counts_against_the_bars_and_does_not_stop_the_run(monkeypatch, tmp_path):
+def test_a_crash_lowers_the_bars_and_does_not_stop_the_run(monkeypatch, tmp_path):
     def sometimes(seed, cache):
         if seed == SEED:
             raise OSError("disk")
@@ -152,7 +156,23 @@ def test_a_crash_counts_against_the_bars_and_does_not_stop_the_run(monkeypatch, 
     monkeypatch.setattr(hymns, "heard", sometimes)
     summ = ev.evaluate([SEED, SEED + 1], "true", "baseline", 1, tmp_path, None)
     assert [h.status for h in summ.hymns] == ["crash", "done"]
-    assert not any(ok for _, ok in bars(summ))
+    result = bars(summ)
+    assert not any("not judged" in label for label, _ in result)
+    assert result[0][0].startswith(f"every output parses: {hymns.PHRASES}/{2 * hymns.PHRASES}")
+    assert not result[0][1]
+    assert any("CRASH" in line and "disk" in line for line in report_lines(summ))
+
+
+def test_one_crashed_hymn_among_good_ones_is_counted_by_its_phrases():
+    good = [phrase() for _ in range(96)]
+    crashed = HymnRow(seed=2, status="crash", message="OSError: disk", pulse_ratio=None, step_ratio=None,
+                      phrases=tuple(phrase(parsed=False, passed=False, matched=0, first_parsed=False)
+                                    for _ in range(4)))
+    summ = Summary("node", "claude", (hymn(good), crashed), 0)
+    parses, tokens, passing = bars(summ)
+    assert "96/100" in parses[0] and not parses[1]
+    assert "960/1000" in tokens[0]  # the crashed hymn's 40 slots are in the denominator
+    assert "96/100" in passing[0]
 
 
 def test_dump_holds_every_try(monkeypatch, tmp_path):
@@ -204,6 +224,9 @@ def test_cli_runs_the_baseline(monkeypatch, tmp_path, capsys):
     dump = tmp_path / "dump.jsonl"
     code = main(["--first-seed", "4000", "--count", "2", "--interpreter", "baseline", "--inputs", "true",
                  "--cache-dir", str(tmp_path), "--dump", str(dump), "--workers", "2"])
+    out = capsys.readouterr().out
     assert code in (0, 1)
-    assert "every output parses" in capsys.readouterr().out
+    assert "every output parses" in out
+    tokens = re.search(r"tokens correct: \d+/\d+ = ([\d.]+)", out)
+    assert float(tokens.group(1)) >= 0.75  # a loose floor for the stiffened baseline on true inputs
     assert len(dump.read_text().splitlines()) == 2 * hymns.PHRASES
