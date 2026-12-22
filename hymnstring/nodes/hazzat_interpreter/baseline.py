@@ -30,13 +30,13 @@ def baseline_phrase(ev: PhraseEvidence) -> str:
     cands = list(ev.candidates)
     while cands and cands[0].kind == "pause":
         cands.pop(0)
+    if not cands:  # no note to write from: a plain note per syllable keeps the phrase valid and the text right
+        return " ".join(f"{s.lyric}:1" for s in ev.syllables) or "1"
     parts: list[str] = []
     after_note = False  # the event before is a note
-    after_vibrato = False  # that note has a vibrato, whose wobble adds to the measured glide
 
     def move_of(c: Candidate) -> str:
-        limit = config.ABRUPT_MS + (config.VIBRATO_GLIDE_MS if after_vibrato else 0)
-        abrupt = c.glide_ms is not None and c.glide_ms < limit and after_note
+        abrupt = c.glide_ms is not None and c.glide_ms < config.ABRUPT_MS and after_note
         return _move(level_change(c.move_steps or 0.0), abrupt)
 
     i = 0
@@ -44,7 +44,7 @@ def baseline_phrase(ev: PhraseEvidence) -> str:
         c = cands[i]
         if c.kind == "pause":
             parts.append(f".{_length(c.length_hn)}")
-            after_note = after_vibrato = False
+            after_note = False
             i += 1
             continue
         j = i
@@ -52,24 +52,21 @@ def baseline_phrase(ev: PhraseEvidence) -> str:
             j += 1
         if j - i >= 2:
             run = cands[i:j]
-            if parts or move_of(run[0]):
-                move = move_of(run[0]) if i > 0 else ""
-                if move:
-                    parts.append(move)
+            if i > 0 and move_of(run[0]):
+                parts.append(move_of(run[0]))
             beads = []
             for k, r in enumerate(run):
                 if k:
                     beads.append(move_of(r))
                 beads.append(f"{r.lyric}:*" if r.lyric else "*")
             parts.append(f">{_length(sum(r.length_hn for r in run))}{{" + " ".join(b for b in beads if b) + "}")
-            after_note, after_vibrato = True, run[-1].vibrato_steps is not None
+            after_note = True
             i = j
             continue
-        move = move_of(c) if i > 0 else ""
-        if move:
-            parts.append(move)
+        if i > 0 and move_of(c):
+            parts.append(move_of(c))
         body = ("~" if c.vibrato_steps is not None else "") + str(_length(c.length_hn))
         parts.append(f"{c.lyric}:{body}" if c.lyric else body)
-        after_note, after_vibrato = True, c.vibrato_steps is not None
+        after_note = True
         i += 1
     return " ".join(parts)

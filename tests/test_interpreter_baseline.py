@@ -1,17 +1,16 @@
+from dataclasses import replace
+
 import pytest
 
-from hymnstring.contracts import HymnString
-from hymnstring.contracts.judgement import PhraseString
+from hymnstring.contracts import HymnString, InterpreterInput
+from hymnstring.contracts.judgement import Patterns, PhraseString
 from hymnstring.nodes.hazzat_interpreter.baseline import baseline_phrase, level_change
 from hymnstring.nodes.hazzat_interpreter.evidence import hymn_evidence
-from hymnstring.nodes.hazzat_interpreter.score import phrase_tokens, score_phrase
+from hymnstring.nodes.hazzat_interpreter.hymns import interpreter_hymn, synthetic_sounds
+from hymnstring.nodes.hazzat_interpreter.score import score_phrase
 from hymnstring.nodes.round_trip_check.text import text_errors
 from hymnstring.notation import parse_hymn, parse_line, validate
-from hymnstring.nodes.hazzat_interpreter.hymns import interpreter_hymn
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text
-from hymnstring.nodes.hazzat_interpreter.hymns import synthetic_sounds
-from hymnstring.contracts import InterpreterInput
-from hymnstring.contracts.judgement import Patterns
 from hymnstring.synth import true_values
 from tests.interpreter_helpers import given, true_heard
 
@@ -62,3 +61,24 @@ def test_baseline_is_always_valid(seed):
     hymn = parse_hymn("\n".join(f"{p.phrase_id} ltr: {p.notation}" for p in phrases))
     assert validate(hymn) == []
     assert text_errors(hymn, text) == {}
+
+
+def _phrase_ok(notation):
+    hymn = parse_hymn(f"p1 ltr: {notation}")
+    assert validate(hymn) == []
+
+
+def test_baseline_without_note_candidates_writes_a_note_per_syllable():
+    (ev,) = hymn_evidence(given(["ⲁ:2 ^ ⲉ:2 v 1 .2 ⲟ:4"]))
+    lyrics = [s.lyric for s in ev.syllables]
+    for cands in ((), tuple(c for c in ev.candidates if c.kind == "pause")):
+        out = baseline_phrase(replace(ev, candidates=cands))
+        assert out == " ".join(f"{lyric}:1" for lyric in lyrics)
+        _phrase_ok(out)
+
+
+def test_baseline_without_candidates_or_syllables_is_one_plain_note():
+    (ev,) = hymn_evidence(given(["ⲁ:2"]))
+    out = baseline_phrase(replace(ev, candidates=(), syllables=()))
+    assert out == "1"
+    _phrase_ok(out)

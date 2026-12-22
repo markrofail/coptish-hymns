@@ -173,14 +173,29 @@ def _glide_ms(data: InterpreterInput, a: _Raw, b: _Raw, step_cents: float) -> in
     if a.cents is None or b.cents is None or abs(b.cents - a.cents) / step_cents < config.SAME_STEPS:
         return None
     p25, p75 = sorted((a.cents + 0.25 * (b.cents - a.cents), a.cents + 0.75 * (b.cents - a.cents)))
-    count = 0
-    for _, c in _frames(data, a.start_s, b.start_s + config.GLIDE_LOOKAHEAD_S):
-        if c is None or not p25 < c < p75:
-            continue
-        if any(r.vibrato_cents is not None and abs(c - r.cents) <= r.vibrato_cents / 2 for r in (a, b)):
-            continue
-        count += 1
-    return round(count * data.pitch_track.hop_s * 1000)
+    frames = _frames(data, a.start_s, b.start_s + config.GLIDE_LOOKAHEAD_S)
+
+    def in_band(c: float | None, r: _Raw) -> bool:
+        return c is not None and r.vibrato_cents is not None and abs(c - r.cents) <= r.vibrato_cents / 2 + 0.1 * step_cents
+
+    # a vibrato note's swing reaches into the middle of the move, so count only the time after the pitch has left
+    # a's vibrato band for good and before it first enters b's
+    left = max((k for k, (_, c) in enumerate(frames) if in_band(c, a)), default=-1)
+    entered = next((k for k, (_, c) in enumerate(frames) if k > left and in_band(c, b)), len(frames))
+    hop_ms = data.pitch_track.hop_s * 1000
+    if a.vibrato_cents is None and b.vibrato_cents is None:
+        return round(sum(1 for _, c in frames if c is not None and p25 < c < p75) * hop_ms)
+    # the bands hide part of the middle half, so scale the time between them to the whole middle half
+    reach = abs(b.cents - a.cents)
+    margin = 0.1 * step_cents
+    edge_a, edge_b = (r.cents + sign * (r.vibrato_cents / 2 + margin if r.vibrato_cents is not None else 0)
+                      for r, sign in ((a, 1 if b.cents > a.cents else -1), (b, -1 if b.cents > a.cents else 1)))
+    hidden = abs(edge_a - a.cents) + abs(edge_b - b.cents)
+    if reach <= hidden:
+        return 0
+    lo, hi = sorted((edge_a, edge_b))
+    between = sum(1 for _, c in frames[left + 1:entered] if c is not None and lo < c < hi)
+    return round(between * hop_ms * 0.5 / ((reach - hidden) / reach)) if between else 0
 
 
 def _raw_candidates(data: InterpreterInput, window: PhraseWindow) -> list[_Raw]:

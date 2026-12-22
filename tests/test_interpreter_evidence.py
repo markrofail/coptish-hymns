@@ -200,3 +200,14 @@ def test_pause_never_overlaps_the_next_note():
     (ev,) = hymn_evidence(data)
     for a, b in zip(ev.candidates, ev.candidates[1:]):
         assert a.start_hn + a.length_hn <= b.start_hn + 1e-6
+
+
+def test_glide_after_a_vibrato_note_tells_abrupt_from_slope():
+    from hymnstring.nodes.hazzat_interpreter import config
+
+    (abrupt,) = hymn_evidence(given(["ⲁ:2 ^2 ~2 !v 2"]))
+    (slope,) = hymn_evidence(given(["ⲁ:2 ^2 ~2 v 2"], slope_s=0.12))
+    assert abrupt.candidates[2].glide_ms < config.ABRUPT_MS
+    assert slope.candidates[2].glide_ms >= 40
+    (into,) = hymn_evidence(given(["ⲁ:2 ^2 2 !v ~2"]))
+    assert into.candidates[2].glide_ms < config.ABRUPT_MS
