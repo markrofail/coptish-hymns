@@ -322,44 +322,9 @@ def _row(*specs):
     return tuple(_cand(i, at=at, length=length) for i, (at, length) in enumerate(specs, 1))
 
 
-def test_contour_inside_names_the_levels_and_the_split_point():
-    from hymnstring.nodes.hazzat_interpreter.evidence import add_annotations
-    # one candidate of 0.5 at 26.7 holding 5.0 then 6.0: samples at 26.825 and 26.95 (a 0.125 offset)
-    (c,) = add_annotations(_row((26.7, 0.5)), (_view(0, 26.65, 0.5, [5.0, 6.0]),))
-    assert c.levels_inside == (5.0, 6.0)
-    assert c.splits_hn == (pytest.approx(26.9, abs=0.05),)
-    text = _text_with(c)
-    assert "contour inside 5.0 | 6.0 (two levels: split at 26.9)" in text
 
 
-def test_contour_inside_threshold_is_half_a_step():
-    from hymnstring.nodes.hazzat_interpreter.evidence import add_annotations
-    at_half = add_annotations(_row((0.0, 1.0)), (_view(0, 0.0, 1.0, [2.0, 2.0, 2.5, 2.5]),))[0]
-    below = add_annotations(_row((0.0, 1.0)), (_view(0, 0.0, 1.0, [2.0, 2.0, 2.4, 2.4]),))[0]
-    assert at_half.levels_inside == (2.0, 2.5)
-    assert below.levels_inside is None
-    assert "contour inside" not in _text_with(below)
 
-
-def test_contour_inside_counts_only_the_candidates_own_samples():
-    from hymnstring.nodes.hazzat_interpreter.evidence import add_annotations
-    out = add_annotations(_row((0.0, 1.0), (1.0, 1.0)), (_view(0, 0.0, 2.0, [1.0] * 4 + [3.0] * 4),))
-    assert [c.levels_inside for c in out] == [None, None]
-
-
-def test_contour_inside_with_three_levels_lists_every_split():
-    from hymnstring.nodes.hazzat_interpreter.evidence import add_annotations
-    (c,) = add_annotations(_row((0.0, 1.5)), (_view(0, 0.0, 1.5, [6.2] * 2 + [8.2] * 2 + [9.0] * 2),))
-    assert c.levels_inside == (6.2, 8.2, 9.0)
-    assert "(3 levels: split at 0.5, 1.0)" in _text_with(c)
-
-
-def test_contour_inside_is_left_off_a_vibrato_candidate():
-    from dataclasses import replace
-    from hymnstring.nodes.hazzat_interpreter.evidence import add_annotations
-    row = tuple(replace(c, vibrato_steps=1.0) for c in _row((0.0, 1.0)))
-    (c,) = add_annotations(row, (_view(0, 0.0, 1.0, [1.0, 2.0, 1.0, 2.0]),))
-    assert c.levels_inside is None
 
 
 def test_voiced_to_appears_when_the_contour_turns_unvoiced_before_the_end():
@@ -416,19 +381,10 @@ def _text_with(candidate):
     return evidence_text(replace(ev, candidates=(candidate,)))
 
 
-def test_a_missed_split_shows_up_in_the_phrase_text():
-    data = given(["ⲁ:2 ^ 2"])
-    kept = tuple(n for n in data.note_starts.notes if n.start_s < 0.1)
-    data = data.model_copy(update={"note_starts": NoteStarts(notes=kept, breaths=())})
-    (ev,) = hymn_evidence(data)
-    (c,) = ev.candidates
-    assert len(c.levels_inside) >= 2
-    assert "contour inside" in evidence_text(ev)
-
 
 def test_a_clean_phrase_has_no_annotations():
     text = evidence_text(hymn_evidence(given(["ⲁ:2 ^ 2 ⲉ:2 v 2"]))[0])
-    for word in ("contour inside", "voiced to", "nothing sung"):
+    for word in ("voiced to", "nothing sung"):
         assert word not in text
 
 
@@ -439,14 +395,6 @@ def test_annotated_text_is_deterministic():
     assert evidence_text(hymn_evidence(data)[0]) == evidence_text(hymn_evidence(data)[0])
 
 
-def test_a_lone_edge_sample_in_a_long_candidate_is_a_glide_not_a_level():
-    from hymnstring.nodes.hazzat_interpreter.evidence import add_annotations
-    for contour in ([2.0] * 5 + [3.4], [3.4] + [2.0] * 5):
-        (c,) = add_annotations(_row((0.0, 1.5)), (_view(0, 0.0, 1.5, contour),))
-        assert c.levels_inside is None
-    (short,) = add_annotations(_row((0.0, 0.5)), (_view(0, 0.0, 0.5, [5.0, 6.0]),))
-    assert short.levels_inside == (5.0, 6.0)
-
 
 def test_voiced_to_needs_an_unvoiced_tail_of_half_a_half_note():
     from hymnstring.nodes.hazzat_interpreter.evidence import add_annotations
@@ -454,3 +402,13 @@ def test_voiced_to_needs_an_unvoiced_tail_of_half_a_half_note():
     two = add_annotations(_row((0.0, 2.0)), (_view(0, 0.0, 2.0, [2.0] * 6 + [None] * 2),))[0]
     assert one.voiced_to_hn is None
     assert two.voiced_to_hn == pytest.approx(1.5)
+
+
+def test_contour_inside_is_not_an_annotation():
+    from dataclasses import fields
+    from hymnstring.nodes.hazzat_interpreter.evidence import Candidate
+    assert not {"levels_inside", "splits_hn"} & {f.name for f in fields(Candidate)}
+    data = given(["ⲁ:2 ^ 2"])
+    kept = tuple(n for n in data.note_starts.notes if n.start_s < 0.1)
+    data = data.model_copy(update={"note_starts": NoteStarts(notes=kept, breaths=())})
+    assert "contour inside" not in evidence_text(hymn_evidence(data)[0])

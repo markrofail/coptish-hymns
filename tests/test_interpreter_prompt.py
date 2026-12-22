@@ -231,4 +231,8 @@ def test_prompt_carries_the_r2_sentences():
             "still start a new group where the bead length changes") in SYSTEM
     assert ("End a note where its contour turns `·` or its syllable ends before a gap, "
             "even if the next candidate starts later") in SYSTEM
-    assert "contour inside" in SYSTEM and "voiced to" in SYSTEM and "nothing sung until" in SYSTEM
+    assert "voiced to" in SYSTEM and "nothing sung until" in SYSTEM
+
+
+def test_prompt_has_no_contour_inside_line():
+    assert "contour inside" not in SYSTEM

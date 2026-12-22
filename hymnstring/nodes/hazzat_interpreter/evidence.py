@@ -48,8 +48,6 @@ class Candidate:
     cause: str
     confidence: float
     expect_ms: int | None = None  # the glide a slope would have here: min(slope glide, source length / 4)
-    levels_inside: tuple[float, ...] | None = None  # contour levels inside the candidate, when they differ by 0.5 steps
-    splits_hn: tuple[float, ...] = ()  # where the contour changes level, in half notes from the phrase start
     voiced_to_hn: float | None = None  # the contour turns unvoiced here, before the candidate ends
     gap: tuple[int, float, float] | None = None  # (syllable, its end, the next syllable's start) over a 0.5 gap
 
@@ -280,8 +278,6 @@ def add_expect(cands: Sequence[Candidate], half_note_s: float, slope_glide: int 
     return tuple(replace(c, expect_ms=expect.get(c.number)) for c in cands)
 
 
-LEVEL_STEPS = 0.5  # contour samples this far apart inside one candidate are two levels
-GLIDE_EDGE_SAMPLES = 4  # from this many samples, a lone edge sample inside a candidate is a glide
 VOICED_TAIL_HN = 0.5  # an unvoiced tail shorter than this is not worth a line
 GAP_HN = 0.5  # a syllable that ends more than this before the next one starts leaves an unsung gap
 
@@ -291,29 +287,6 @@ def _inside(cand: Candidate, syllables: Sequence[SyllableView]) -> list[tuple[fl
     end = cand.start_hn + cand.length_hn
     return [(t, v) for s in syllables for j, v in enumerate(s.contour)
             if cand.start_hn <= (t := s.start_hn + (j + 0.5) * config.SAMPLE_HALF_NOTES) < end]
-
-
-def _levels(samples: list[tuple[float, float]]) -> tuple[tuple[float, ...], tuple[float, ...]] | None:
-    """The levels and the split times when voiced samples differ by LEVEL_STEPS or more, else None.
-
-    In a candidate of GLIDE_EDGE_SAMPLES samples or more, one sample at either edge is the glide in or out of a move
-    to its neighbour, not a note, so it is left out.
-    """
-    while True:
-        if len(samples) < 2 or round(max(v for _, v in samples) - min(v for _, v in samples), 1) < LEVEL_STEPS:
-            return None
-        jumps = [round(abs(b[1] - a[1]), 1) for a, b in zip(samples, samples[1:])]
-        cuts = [k for k, j in enumerate(jumps) if j >= LEVEL_STEPS] or [jumps.index(max(jumps))]
-        if len(samples) >= GLIDE_EDGE_SAMPLES and cuts[0] == 0:
-            samples = samples[1:]
-        elif len(samples) >= GLIDE_EDGE_SAMPLES and cuts[-1] == len(samples) - 2:
-            samples = samples[:-1]
-        else:
-            break
-    bounds = [0, *(k + 1 for k in cuts), len(samples)]
-    levels = tuple(round(statistics.fmean(v for _, v in samples[a:b]), 1) for a, b in zip(bounds, bounds[1:]))
-    splits = tuple(round((samples[k][0] + samples[k + 1][0]) / 2, 4) for k in cuts)
-    return levels, splits
 
 
 def add_annotations(cands: Sequence[Candidate], syllables: Sequence[SyllableView]) -> tuple[Candidate, ...]:
@@ -328,19 +301,16 @@ def add_annotations(cands: Sequence[Candidate], syllables: Sequence[SyllableView
                 gaps[carrier.number] = (a.index, end, b.start_hn)
     out = []
     for c in cands:
-        levels = splits = voiced_to = None
+        voiced_to = None
         if c.kind == "note":
             samples = _inside(c, syllables)
             voiced = [(t, v) for t, v in samples if v is not None]
-            if c.vibrato_steps is None and (found := _levels(voiced)) is not None:
-                levels, splits = found
             tail = 0
             while tail < len(samples) and samples[len(samples) - 1 - tail][1] is None:
                 tail += 1
             if voiced and tail * config.SAMPLE_HALF_NOTES >= VOICED_TAIL_HN - 1e-9:
                 voiced_to = samples[len(samples) - tail][0] - config.SAMPLE_HALF_NOTES / 2
-        out.append(replace(c, levels_inside=levels, splits_hn=splits or (), voiced_to_hn=voiced_to,
-                           gap=gaps.get(c.number)))
+        out.append(replace(c, voiced_to_hn=voiced_to, gap=gaps.get(c.number)))
     return tuple(out)
 
 
@@ -477,10 +447,6 @@ def evidence_text(ev: PhraseEvidence) -> str:
         out.append(f"  n{c.number} {c.kind} at {_f(c.start_hn)} length {_f(c.length_hn)} steps {_f(c.steps)} "
                    f"move {_f(c.move_steps)} glide {glide} vibrato {_f(c.vibrato_steps)} cause {c.cause} "
                    f"confidence {c.confidence:.2f}" + (f" lyric {c.lyric}" if c.lyric else ""))
-        if c.levels_inside is not None:
-            words = "two levels" if len(c.levels_inside) == 2 else f"{len(c.levels_inside)} levels"
-            out.append(f"    contour inside {' | '.join(_f(v) for v in c.levels_inside)} "
-                       f"({words}: split at {', '.join(_f(t) for t in c.splits_hn)})")
         if c.voiced_to_hn is not None:
             out.append(f"    voiced to {_f(c.voiced_to_hn)}, then ·")
         if c.gap is not None:
