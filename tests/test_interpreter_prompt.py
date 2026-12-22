@@ -224,3 +224,10 @@ def test_abrupt_is_judged_against_the_hymns_slope_glide():
     for gone in ("Smooth glides are usually 20–60 ms", "a very long one (over 100 ms, often from vibrato)",
                  "near 0 ms where the phrase's other moves glide"):
         assert gone not in SYSTEM, gone
+
+
+def test_prompt_carries_the_r2_sentences():
+    assert "A run of candidates under 0.75 is one group, whatever syllables its beads carry" in SYSTEM
+    assert ("End a note where its contour turns `·` or its syllable ends before a gap, "
+            "even if the next candidate starts later") in SYSTEM
+    assert "contour inside" in SYSTEM and "voiced to" in SYSTEM and "nothing sung until" in SYSTEM

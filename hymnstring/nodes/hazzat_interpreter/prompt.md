@@ -66,6 +66,7 @@ syllable = (letters | "<+" letters ">" | "<-" letters ">")+
 - Cause `added` is a syllable start the detector missed, placed at the syllable's time: a real note, often re-sung on the same level.
 - A candidate with no pitch (`steps -`): take its level from the contour; with no contour either, write no move into it.
 - The last candidate of the hymn's last line runs on to the end of the recording: end it where its syllable ends (Syllables: at + length).
+- Under a candidate's row, a line may add facts about its own span: `contour inside 5.0 | 6.0 (two levels: split at 26.9)` (the contour inside it differs by 0.5 steps or more: levels in order, split points in half notes from the phrase start), `voiced to 1.0, then ·` (the contour turns unvoiced there, before the candidate ends), `s14 ends at 5.0; nothing sung until 9.0` (the syllable ends more than 0.5 half notes before the next one starts). No line means none of these.
 - A `vibrato` value is the width of a swing around one level.
 - Pattern lines name stretches that recur, by phrase and candidate (`p2 n3–n10`).
 - Library lines, when present, show an earlier string of this phrase and a cantor's corrections: follow a correction where the measurements agree.
@@ -77,8 +78,8 @@ Go through the candidates in order, checking each against the contour, and decid
 - **Abrupt**: write `!` when the glide is under half its expect value; otherwise a slope. A move straight after a pause, or with glide `-`, is a slope.
 - **Vibrato**: `~` for a candidate with a vibrato value, over its whole length. When the detector split one vibrato note into short candidates (the contour swings up and down around one level), write one `~` note, not three short notes.
 - **Re-sung**: two candidates on the same level are two notes, `2 2`, never `4`.
-- **Lengths**: round each to the nearest whole half note. Notes clearly shorter than a half note (under about 0.75) are fast.
-- **Fast groups**: a run of fast notes is `>L{…}`, L a whole number split evenly by its beads: 2 × 0.5 is `>1{* *}`, 3 × 0.33 is `>1{* * *}`, 4 × 0.25 is `>1{* * * *}`, 3 × 0.67 is `>2{* * *}`. Where the bead length changes, start a new group. The move before the first bead stays outside the braces.
+- **Lengths**: round each to the nearest whole half note. Notes clearly shorter than a half note (under about 0.75) are fast. End a note where its contour turns `·` or its syllable ends before a gap, even if the next candidate starts later.
+- **Fast groups**: a run of fast notes is `>L{…}`, L a whole number split evenly by its beads: 2 × 0.5 is `>1{* *}`, 3 × 0.33 is `>1{* * *}`, 4 × 0.25 is `>1{* * * *}`, 3 × 0.67 is `>2{* * *}`. A run of candidates under 0.75 is one group, whatever syllables its beads carry. Where the bead length changes, start a new group. The move before the first bead stays outside the braces.
 - **Breaths** are pauses, `.L`, never first in a phrase.
 - **Repeats**: `(…)xN` only for consecutive copies that are exactly equal, joined by slopes, with syllables on the first copy only. Otherwise write the notes out.
 - **Motifs**: tag a pattern's candidates `#n[…]` only when their shapes (moves, note kinds, lengths) are the same. A new label continues the hymn so far's numbering. A later use repeats the first use's shape exactly; for the same shape at another level within a chain, write `#n+k`. Leave the tag off when unsure: a wrong tag fails the string, a missing one costs nothing.
