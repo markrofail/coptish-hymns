@@ -142,18 +142,22 @@ def draw_and_judge(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes,
 def _placed(rd: Redraw, frames: np.ndarray, k: int) -> float | None:
     """How far the measured pitch sits from the line through a motif use's frames, in cents with its unit's offset
     left in: the median over the frames, with the use's stretch of line moved as a whole in time by the shift of at
-    most `k` frames that fits it best (the smallest median |error|; on a tie, the smaller shift). None when no shift
-    leaves MIN_FRAMES voiced frames."""
+    most `k` frames that fits it best (the smallest median |error|; on a tie, the smaller shift), among the shifts
+    that leave MIN_FRAMES voiced frames. None when the use has fewer than MIN_FRAMES voiced frames at its own place: a
+    shift only moves the comparison, and a use the tracker missed would be placed by its neighbours' frames (dev 404:
+    one voiced frame of 42, placed through the note before it, 1.80 steps off on a correct string)."""
     offset = np.array([rd.offsets.get(int(u), np.nan) for u in rd.unit[frames]])
     line = rd.predicted[frames] + offset
     best: tuple[float, float] | None = None
-    for shift in sorted(range(-k, k + 1), key=abs):
+    for shift in sorted(range(-k, k + 1), key=abs):  # 0 first
         sung = frames + shift
         inside = (sung >= 0) & (sung < len(rd.t))
         with np.errstate(invalid="ignore"):
             error = fold(rd.measured[sung[inside]] - line[inside] - rd.drift_cents_per_s * rd.t[sung[inside]])
         kept = ~np.isnan(error)
         if kept.sum() < config.MIN_FRAMES:
+            if shift == 0:
+                return None
             continue
         fit = float(np.median(np.abs(error[kept])))
         if best is None or fit < best[0]:

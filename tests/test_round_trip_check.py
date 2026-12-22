@@ -292,6 +292,27 @@ def test_a_fast_motif_sung_late_and_written_a_level_off_is_caught(shift, two_sec
         assert any(e.startswith("motif: motif 1 ") for e in report.phrases[phrase].errors), report.phrases[phrase]
 
 
+def test_a_motif_use_the_tracker_misses_is_not_placed_through_its_neighbours_frames():
+    """A use needs MIN_FRAMES voiced frames at its own place, as before the time tolerance: moved in time, an unvoiced
+    use reached the voiced note before it and was placed by that note's frames (dev 404: one voiced frame of 42,
+    placed 1.80 steps from its other uses on a correct string)."""
+    given = late_motif_input(0, False, late_half_notes=0.0)
+    hymn = parse_hymn(given.string.text)
+    rd = draw(hymn, given.pitch_track, given.syllable_times, given.pulse_unit, given.step_size)
+    copy = next(m for m in rd.motif_spans if rd.note_spans[m.first_note].phrase == 2)
+    hop = given.pitch_track.hop_s
+    j0 = int(np.ceil(rd.note_spans[copy.first_note].start_s / hop))
+    j1 = int(np.ceil(rd.note_spans[copy.end_note - 1].end_s / hop))
+    f0 = list(given.pitch_track.f0_hz)
+    f0[j0 + 1:j1] = [None] * (j1 - j0 - 1)  # the tracker hears only the copy's first frame
+    missed = given.model_copy(update={"pitch_track": given.pitch_track.model_copy(update={"f0_hz": tuple(f0)})})
+
+    rd = draw(hymn, missed.pitch_track, missed.syllable_times, missed.pulse_unit, missed.step_size)
+
+    assert motif_pairs(rd) == []
+    assert not any(e.startswith("motif: ") for c in run(missed).phrases for e in c.errors)
+
+
 def test_wrong_pulse_is_a_note_not_a_failure():
     given = the_input(0)
     doubled = PulseUnit(source=given.pulse_unit.source, sections=tuple(

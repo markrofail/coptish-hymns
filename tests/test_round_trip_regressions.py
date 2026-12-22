@@ -1,8 +1,8 @@
 """Regression cases for the round-trip check, on the step node's test hymns (`step_size.evaluate.test_settings`), as
 in the evaluation. The held-out misses of 2026-12-16 are seeds 1862, 1885, 1886 and 1926, and of 2026-12-22 seed 2078
-(spent, so usable here); 1, 4, 23, 197, 208, 209, 435, 506 and 586 are dev seeds. Every case runs on the synthesiser's own values, with the
-pitch node's track read from the evaluation's cache where the miss needs it (skipped when that cache is absent): no
-audio model runs."""
+(spent, so usable here); 1, 4, 23, 197, 208, 209, 404, 435, 506 and 586 are dev seeds. Every case runs on the
+synthesiser's own values, with the pitch node's track read from the evaluation's cache where the miss needs it (skipped
+when that cache is absent): no audio model runs."""
 
 import json
 from dataclasses import replace
@@ -235,6 +235,18 @@ def test_a_fast_motif_copy_sung_late_agrees_with_its_uses_in_the_section_before(
 
     assert max(abs(m.d_steps) for m in pairs) < config.MOTIF_STEPS / 2, [m.d_steps for m in pairs]
     assert failing(report) == set()
+
+
+def test_a_motif_use_the_tracker_misses_is_not_placed(seed=404):
+    """Dev 404 (confirm half), the pitch node's track: motif 1's one-note use in p9 has one voiced frame of 42. With
+    the time tolerance it was first placed through the note before it, 1.80 steps from its uses in p7 and p11, on a
+    correct string; it has too few frames of its own to be placed, as before."""
+    given = true_input(seed, pitch_track=node_track(seed))
+    rd = draw(parse_hymn(given.string.text), given.pitch_track, given.syllable_times, given.pulse_unit,
+              given.step_size)
+    assert not any(m.label == 1 and 8 in m.phrases for m in motif_pairs(rd))
+
+    assert failing(run(given)) == set()
 
 
 def planted_move(seed: int, phrase: int, delta: int):
