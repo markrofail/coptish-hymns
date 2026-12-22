@@ -123,3 +123,37 @@ def test_table_reads_sig_at_call_time(monkeypatch):
     monkeypatch.setattr(config, "SIG", config.SIG * 2)
     assert not np.array_equal(table(d), before)
     assert np.array_equal(table(d, sig=config.SIG / 2), before)
+
+
+def _case(name):
+    from tests import pulse_unit_cases as cases
+
+    return np.array(getattr(cases, name)) * cases.UNITS[name], cases.UNITS[name]
+
+
+@pytest.mark.parametrize("name", ["LONG_REST", "MERGED_NOTE", "SHORT_SPLITS"])
+def test_a_few_out_of_range_durations_do_not_flip_the_unit(name):
+    d, unit = _case(name)
+
+    assert estimate(d).half_note_s == pytest.approx(unit, rel=0.10)
+
+
+def test_many_long_notes_still_rule_out_half_the_unit():
+    d, unit = _case("MOSTLY_FAST")
+
+    assert estimate(d).half_note_s == pytest.approx(unit, rel=0.10)
+
+
+def test_a_duration_outside_the_comb_scores_at_least_the_floor_and_one_between_teeth_does_not():
+    from hymnstring.nodes.pulse_unit.unit import units
+
+    grid = units()
+    j = int(np.argmin(abs(grid - 0.3)))
+    u = grid[j]
+    floor = np.log(config.TAIL_FLOOR)
+    # far past the longest length, far below the shortest, and midway between lengths 1 and 2
+    t = table(np.array([10 * u, u / 20, np.sqrt(2) * u]), sig=0.03)
+
+    assert t[0, j] == pytest.approx(floor)
+    assert t[1, j] == pytest.approx(floor)
+    assert t[2, j] < floor - 10

@@ -44,16 +44,29 @@ def _merge_same_pace(c: np.ndarray, bounds: list[int], cut_gain: float) -> list[
     return bounds
 
 
-def cut(starts: np.ndarray, rows: np.ndarray, candidates: Sequence[float]) -> list[int]:
+def _paced(cf: np.ndarray, a: int, ks: list[int], b: int) -> list[int]:
+    """The inner cuts ks of [a, b) that still gain config.INNER_FLAT_GAIN_PER_NOTE per note of their piece
+    with a flat length prior (cf: prefix sums of that table)."""
+    edges = [a, *ks, b]
+    return [k for i, k, j in zip(edges[:-2], edges[1:-1], edges[2:])
+            if _gain(cf, i, k, j) / (j - i) >= config.INNER_FLAT_GAIN_PER_NOTE]
+
+
+def cut(starts: np.ndarray, rows: np.ndarray, candidates: Sequence[float],
+        flat: np.ndarray | None = None) -> list[int]:
     """Indices into starts where new sections begin, sorted, not counting 0.
 
     `rows` is the duration table at config.SIG_CUT. Candidates are merged away when they gain too
-    little per note; each surviving section may then take up to config.MAX_INNER_CUTS inner cuts."""
+    little per note; each surviving section may then take up to config.MAX_INNER_CUTS inner cuts.
+    `flat` is the same table with a flat length prior. When it is given, an inner cut is kept only if it
+    gains enough with it too: a run of fast notes fits the same comb as the notes around it, and only the
+    length prior, which finds fast notes unlikely, makes it look like a change of pace."""
     min_notes = config.MIN_NOTES
     n = len(starts)
     if n < 2 * min_notes:
         return []
     c = prefix(rows)
+    cf = None if flat is None else prefix(flat)
     snapped = np.searchsorted(starts, np.asarray(candidates, dtype=np.float64), side="left")
     bounds = [0, *sorted({int(k) for k in snapped if 0 < k < n}), n]
     bounds = _enforce_min(c, bounds, min_notes)
@@ -61,5 +74,6 @@ def cut(starts: np.ndarray, rows: np.ndarray, candidates: Sequence[float]) -> li
     out: list[int] = []
     for a, b in zip(bounds[:-1], bounds[1:]):
         out.append(a)
-        out.extend(inner_cuts(c, a, b, min_notes, config.INNER_GAIN_PER_NOTE, config.MAX_INNER_CUTS))
+        ks = inner_cuts(c, a, b, min_notes, config.INNER_GAIN_PER_NOTE, config.MAX_INNER_CUTS)
+        out.extend(ks if cf is None else _paced(cf, a, ks, b))
     return [k for k in out if k > 0]

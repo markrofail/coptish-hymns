@@ -94,3 +94,36 @@ def test_three_notes_give_one_section_with_no_confidence():
 
 def test_node_is_named():
     assert NODE.name == "pulse_unit"
+
+
+def from_durations(d):
+    """One verse of notes with these durations, a syllable per note and one line."""
+    starts = [0.0]
+    for x in d[:-1]:
+        starts.append(starts[-1] + x)
+    end = starts[-1] + d[-1]
+    n = len(d)
+    return {
+        "voice": {"path": "unused.wav", "sample_rate_hz": 16000, "duration_s": end + 1.0,
+                  "backend": "bypass", "accompaniment_path": None},
+        "text": {"fingerprint": "t", "tradition": "greco_bohairic",
+                 "lines": [{"index": 0, "verse_index": 0, "text": "x", "first_syllable": 0, "last_syllable": n - 1,
+                            "repeat_of": None}],
+                 "syllables": [{"index": i, "text": "ⲁ", "word_index": i, "is_greek": False,
+                                "implied_vowel": None} for i in range(n)]},
+        "syllable_times": {"syllables": [{"start_s": s, "end_s": s + x, "syllable_index": i, "confidence": 1.0}
+                                         for i, (s, x) in enumerate(zip(starts, d))], "catch_all": []},
+        "note_starts": {"notes": [{"start_s": s, "syllable_index": i, "cause": "syllable_start", "confidence": 1.0}
+                                  for i, s in enumerate(starts)], "breaths": []},
+    }
+
+
+@pytest.mark.parametrize("name", ["LONG_REST", "MERGED_NOTE", "SHORT_SPLITS", "SHORT_SPLITS_LATE",
+                                  "SHORT_SPLITS_EARLY", "TRIPLET_RUN", "HALVES_RUN"])
+def test_one_tempo_gives_one_section_at_the_true_unit(name):
+    from tests import pulse_unit_cases as cases
+
+    unit = cases.UNITS[name]
+    got = run(PulseInput.model_validate(from_durations([x * unit for x in getattr(cases, name)])))
+
+    assert [s.half_note_s / unit for s in got.sections] == [pytest.approx(1.0, abs=0.10)]

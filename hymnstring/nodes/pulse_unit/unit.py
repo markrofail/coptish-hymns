@@ -40,19 +40,28 @@ def units() -> np.ndarray:
     return np.geomspace(config.UNIT_MIN_S, config.UNIT_MAX_S, config.GRID)
 
 
-def table(d: np.ndarray, sig: float | None = None) -> np.ndarray:
+def table(d: np.ndarray, sig: float | None = None, flat: bool = False) -> np.ndarray:
     """Log-likelihood of each duration under each candidate unit, shape [len(d), GRID], with spread
-    `sig` in natural-log units (config.SIG, read at call time, when None)."""
+    `sig` in natural-log units (config.SIG, read at call time, when None).
+
+    A duration shorter than the shortest length or longer than the longest, at a candidate unit, never scores
+    below config.TAIL_FLOOR there: a merged note, a long rest or a spurious split then costs a bounded amount, so
+    one of them can't outweigh a whole hymn. Durations between lengths get no floor. With `flat`, every length
+    has the same prior weight, so the table says how well durations sit on the comb whatever the mix of lengths."""
     sig = config.SIG if sig is None else sig
     d = np.asarray(d, dtype=np.float64)
-    prior = np.array(config.PRIOR, dtype=np.float64)
+    lengths = np.array(config.LENGTHS, dtype=np.float64)
+    prior = np.ones(len(lengths)) if flat else np.array(config.PRIOR, dtype=np.float64)
     prior /= prior.sum()
-    log_len = np.log(np.array(config.LENGTHS, dtype=np.float64))[None, None, :]
+    shortest, longest = int(np.argmin(lengths)), int(np.argmax(lengths))
+    log_len = np.log(lengths)[None, None, :]
     log_u = np.log(units())[None, :, None]
     out = np.empty((len(d), config.GRID))
     for i in range(0, len(d), _BLOCK):
         x = np.log(d[i : i + _BLOCK])[:, None, None] - log_len - log_u
         mix = (prior * np.exp(-(x**2) / (2 * sig**2))).sum(axis=2)
+        outside = (x[:, :, shortest] < 0) | (x[:, :, longest] > 0)
+        mix = np.where(outside, np.maximum(mix, config.TAIL_FLOOR), mix)
         out[i : i + _BLOCK] = np.log(mix + 1e-300)
     return out
 

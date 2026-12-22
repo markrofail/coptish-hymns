@@ -1,6 +1,7 @@
 import time
 
 import numpy as np
+import pytest
 
 from hymnstring.nodes.pulse_unit import config
 from hymnstring.nodes.pulse_unit.sections import cut
@@ -15,10 +16,12 @@ def _verse(rng, unit, n=80, wobble=0.10):
 
 
 def _run(d, candidates):
+    """Cut as the node does: the duration table at SIG_CUT, and the same with a flat length prior."""
     d = np.asarray(d)
     assert (d > 0).all()
     starts = np.concatenate([[0.0], np.cumsum(d)[:-1]])
-    return starts, cut(starts, table(d, config.SIG_CUT), candidates(starts) if callable(candidates) else candidates)
+    return starts, cut(starts, table(d, config.SIG_CUT), candidates(starts) if callable(candidates) else candidates,
+                       flat=table(d, config.SIG_CUT, flat=True))
 
 
 def test_two_verses_different_pace():
@@ -101,3 +104,27 @@ def test_more_inner_cuts_when_allowed(monkeypatch):
     rng = np.random.default_rng(14)
     d = np.concatenate([_verse(rng, u, 60, 0.05) for u in (0.2, 0.35, 0.6)])
     assert len(_run(d, [])[1]) == 2
+
+
+def _case(name):
+    from tests import pulse_unit_cases as cases
+
+    return np.array(getattr(cases, name)) * cases.UNITS[name]
+
+
+@pytest.mark.parametrize("name", ["TRIPLET_RUN", "HALVES_RUN"])
+def test_no_inner_cut_at_a_run_of_fast_notes(name):
+    """A run of 2/3 or 1/2 notes sits on the same comb as the rest: a change of length mix, not of pace."""
+    assert _run(_case(name), [])[1] == []
+
+
+@pytest.mark.parametrize("name", ["SHORT_SPLITS_LATE", "SHORT_SPLITS_EARLY"])
+def test_no_inner_cut_from_a_few_spurious_short_notes(name):
+    assert _run(_case(name), [])[1] == []
+
+
+def test_without_the_flat_table_inner_cuts_are_not_guarded():
+    d = _case("TRIPLET_RUN")
+    starts = np.concatenate([[0.0], np.cumsum(d)[:-1]])
+
+    assert len(cut(starts, table(d, config.SIG_CUT), [])) == 1

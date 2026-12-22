@@ -48,6 +48,23 @@ CUT_GAIN_PER_NOTE = 0.13
 # (octave 0.023) and B 0.784
 INNER_GAIN_PER_NOTE = 0.30
 MAX_INNER_CUTS = 1  # inner cuts per section; 2 gives A 0.970 and B 0.787, the same
+# The pulse fix (2026-12-22) added the two settings below, chosen
+# on the interpreter's dev hymns (seeds 4000-4049: four phrases, one tempo) and checked on A, B and the Conclusion.
+# The least likelihood, in the table's units, of a duration outside the comb's range at a candidate unit (shorter
+# than the shortest length or longer than the longest); between lengths there is no floor. One merged note, long
+# rest or spurious split then costs at most about 14 nats more than a note on the comb, so it can't flip a hymn's
+# unit or make a section; many of them still rule a unit out. On the interpreter's dev hymns every value from
+# 1e-7 to 1e-6 gives 50/50 one section within 10%; 5e-8 lets five spurious splits make an extra section (4029),
+# 1.5e-8 and below lets one merged note double a hymn (4023), and from 1e-5 the Conclusion's split-half falls to
+# 0.805 (0.734 at 3e-5); 1e-4 halves a hymn of mostly fast notes (4033). With the flat gain below, 1e-6 gives
+# A 0.972 and B 0.787 (octave 0.015), 1e-7 A 0.970 and B 0.782 (octave 0.013)
+TAIL_FLOOR = 3e-7
+# an inner cut is kept only if it also gains this per note with a flat length prior (`unit.table(flat=True)`),
+# so a run of fast notes on the same comb is not taken for a change of pace (only the prior favoured it: 0.000
+# to 0.003 per note on the dev hymns with such runs, against 0.8 to 1.0 at a true change of pace in the unit
+# tests); on the interpreter's dev hymns 0.02 to 0.2 all give 50/50, and on A and B 0.02, 0.05 and 0.1 agree within
+# a section. Applying it to verse-start and long-pause cuts too gave A 0.970 and B 0.784 (octave 0.015): not kept
+INNER_FLAT_GAIN_PER_NOTE = 0.05
 MIN_FOR_CONFIDENCE = 5  # fewer durations than this give a section confidence 0
 # which signal gives a section's confidence: "split" (agreement of its two halves), "fit" (how well the comb
 # explains its durations) or "min" of the two. Chosen by AUC on B for telling sections within 10% from the rest,
