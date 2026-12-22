@@ -43,7 +43,7 @@ class _Runs:
     start: dict[tuple[int, int], int]
 
 
-def _runs(strict: np.ndarray, k_min: int, k_max: int) -> _Runs:
+def _runs(strict: np.ndarray, k_min: int, k_max: int, index: bool = True) -> _Runs:
     """Maximal stretches of strict pairs along each diagonal j - i = k, k_min <= k <= k_max."""
     ri, rj, rn = [], [], []
     for k in range(k_min, k_max + 1):
@@ -57,7 +57,7 @@ def _runs(strict: np.ndarray, k_min: int, k_max: int) -> _Runs:
         ri += (st + r0).tolist()
         rj += (st + c0).tolist()
         rn += (en - st).tolist()
-    return _Runs(ri, rj, rn, {(a, b): x for x, (a, b) in enumerate(zip(ri, rj))})
+    return _Runs(ri, rj, rn, {(a, b): x for x, (a, b) in enumerate(zip(ri, rj))} if index else {})
 
 
 def _paths(runs: _Runs, max_edits: int):
@@ -75,6 +75,57 @@ def _paths(runs: _Runs, max_edits: int):
 
     for r in range(len(runs.i)):
         yield from walk([r])
+
+
+def _long_paths(runs: _Runs, length_ok: np.ndarray, min_notes: int, max_edits: int):
+    """Like _paths, but only the chains that can pass find_matches' size test, found without building a _Chain:
+    the first pair is at least min_notes up the table, and both occurrences span at least min_notes notes."""
+    if not runs.i:
+        return
+    ri, rj = np.array(runs.i), np.array(runs.j)
+    ext = np.zeros(len(ri), dtype=bool)
+    ok = (ri >= 1) & (rj >= 1)
+    ext[ok] = length_ok[ri[ok] - 1, rj[ok] - 1]
+    ni = np.array(runs.n)
+    end_i, end_j = ri + ni - 1, rj + ni - 1
+    # successors by each kind of join, found for every run at once
+    order = np.argsort(ri * (len(length_ok) + 4) + rj)
+    keys = (ri * (len(length_ok) + 4) + rj)[order]
+    succ = []
+    for da, db in _JOINS:
+        q = (end_i + da) * (len(length_ok) + 4) + end_j + db
+        pos = np.minimum(np.searchsorted(keys, q), len(keys) - 1)
+        hit = keys[pos] == q
+        succ.append(np.where(hit, order[pos], -1))
+    # an upper bound on how far a chain from each run can reach, over at most max_edits joins
+    reach_i, reach_j = end_i.copy(), end_j.copy()
+    for _ in range(max_edits):
+        ni_, nj_ = reach_i.copy(), reach_j.copy()
+        for sc in succ:
+            has = sc >= 0
+            ni_[has] = np.maximum(ni_[has], reach_i[sc[has]])
+            nj_[has] = np.maximum(nj_[has], reach_j[sc[has]])
+        reach_i, reach_j = ni_, nj_
+    lo_i = ri - ext
+    lo_j = rj - ext
+    starts = np.flatnonzero(
+        (rj - ri >= min_notes) & (reach_i - lo_i + 1 >= min_notes) & (reach_j - lo_j + 1 >= min_notes)
+    )
+    lo_i, lo_j = lo_i.tolist(), lo_j.tolist()
+    succ = [sc.tolist() for sc in succ]
+
+    def walk(path, fi, fj):
+        r = path[-1]
+        ei, ej = runs.i[r] + runs.n[r] - 1, runs.j[r] + runs.n[r] - 1
+        if ei - fi + 1 >= min_notes and ej - fj + 1 >= min_notes:
+            yield path
+        if len(path) <= max_edits:
+            for sc in succ:
+                if sc[r] >= 0:
+                    yield from walk(path + [sc[r]], fi, fj)
+
+    for r in starts.tolist():
+        yield from walk([r], lo_i[r], lo_j[r])
 
 
 @dataclass
@@ -108,6 +159,7 @@ def _compared(runs: _Runs, c: _Chain) -> tuple[np.ndarray, np.ndarray]:
 def _evidence(d, ii, jj, pitch_tol, min_notes) -> bool:
     """Enough known intervals on both sides, and a move in each occurrence (D9, D10)."""
     di, dj = d[ii], d[jj]
+    # one unpitched note costs two intervals, so it breaks repeats shorter than MIN_NOTES+2
     known = int((~np.isnan(di) & ~np.isnan(dj)).sum())
     return (
         known >= min_notes - 1
@@ -130,9 +182,9 @@ def find_matches(
     if n < 2 * min_notes:
         return []
     strict, length_ok = agreement(f, pitch_tol, length_tol)
-    runs = _runs(strict, 1, n - 1)
+    runs = _runs(strict, 1, n - 1, index=False)
     best: dict[tuple, tuple[int, _Chain]] = {}
-    for path in _paths(runs, max_edits):
+    for path in _long_paths(runs, length_ok, min_notes, max_edits):
         c = _chain(runs, length_ok, path)
         need = min_near if c.joins else min_notes
         na, nb = c.last[0] - c.first[0] + 1, c.last[1] - c.first[1] + 1

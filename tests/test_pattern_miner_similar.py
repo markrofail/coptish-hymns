@@ -163,14 +163,72 @@ def test_recitation_is_not_a_pattern():
     assert find(f) == []
 
 
+def unpitched(f, k):
+    """Features with note k unpitched, as Task 1 gives them: the interval into it and out of it are both NaN."""
+    d = f.d.copy()
+    d[k] = np.nan
+    if k + 1 < len(d):
+        d[k + 1] = np.nan
+    return type(f)(d=d, l=f.l)
+
+
 def test_unknown_pitch_agrees_but_needs_evidence():
+    s7 = ([0, 1, 2, 1, -1, 0, 2], [2, 1, 1, 2, 1, 4, 2])
+    # one unpitched note costs two intervals: a 6-note repeat is lost, a 7-note one is kept
     f, st = seq(F1, S, F2, S, F3)
-    f.d[st[3] + 3] = np.nan
-    ms = find(f)
-    assert len(ms) == 1 and ms[0].edits == 0 and len(ms[0].pairs) == 6
-    g, _ = seq(F1, S, F2, S, F3)
-    none = type(g)(d=np.full(len(g.d), np.nan), l=g.l)
+    assert len(find(f)) == 1
+    assert find(unpitched(f, st[3] + 3)) == []
+    f, st = seq(F1, s7, F2, s7, F3)
+    ms = find(unpitched(f, st[3] + 3))
+    assert len(ms) == 1 and ms[0].edits == 0 and len(ms[0].pairs) == 7
+    # a note with no pitch at all does not break the length comparison
+    none = type(f)(d=np.full(len(f.d), np.nan), l=f.l)
     assert find(none) == []
+
+
+def reference_matches(f, max_edits):
+    """find_matches without the pruning: every chain of runs is built and tested."""
+    from hymnstring.nodes.pattern_miner import similar as sim
+
+    n = len(f.d)
+    strict, ok = sim.agreement(f, P_TOL, L_TOL)
+    runs = sim._runs(strict, 1, n - 1)
+    best = {}
+    for path in sim._paths(runs, max_edits):
+        c = sim._chain(runs, ok, path)
+        need = 8 if c.joins else 5
+        if c.last[0] - c.first[0] + 1 < need or c.last[1] - c.first[1] + 1 < need or c.first[1] - c.first[0] < 5:
+            continue
+        ii, jj = sim._compared(runs, c)
+        if not sim._evidence(f.d, ii, jj, P_TOL, 5):
+            continue
+        key = (c.first[0], c.last[0] + 1, c.first[1], c.last[1] + 1)
+        score = (len(ii), -c.joins)
+        if key not in best or score > best[key][0]:
+            best[key] = (score, c)
+    keys = sorted(best)
+    out = []
+    for k in keys:
+        if any(o != k and o[0] <= k[0] and o[1] >= k[1] and o[2] <= k[2] and o[3] >= k[3] for o in keys):
+            continue
+        c = best[k][1]
+        out.append(Match((k[0], k[1]), (k[2], k[3]), sim._pairs(runs, c), c.joins))
+    return out
+
+
+def test_pruned_matching_equals_unpruned():
+    for seed in (3000, 3001, 3002, 3003):
+        rng = np.random.default_rng(seed)
+        n = 150
+        levels = np.cumsum(rng.integers(-1, 2, n)).tolist()
+        lengths = rng.choice([1, 2, 4], n).tolist()
+        levels[90:100] = levels[10:20]  # plant a repeat
+        lengths[90:100] = lengths[10:20]
+        f = written_features(levels, lengths)
+        if seed % 2:
+            f.d[rng.random(n) < 0.3] = np.nan
+        for edits in (0, 1, 2):
+            assert find(f, edits) == reference_matches(f, edits), (seed, edits)
 
 
 def test_compare_ranges_counts_unaligned_ends_as_edits():
@@ -201,6 +259,9 @@ def test_speed():
     levels = np.cumsum(rng.integers(-1, 2, 1500)).tolist()
     lengths = rng.choice([1, 2, 4], 1500).tolist()
     f = written_features(levels, lengths)
-    t = time.time()
-    find(f)
-    assert time.time() - t < 5
+    g = written_features(levels, lengths)
+    g.d[rng.random(1500) < 0.3] = np.nan
+    for x in (f, g):
+        t = time.time()
+        find(x)
+        assert time.time() - t < 5
