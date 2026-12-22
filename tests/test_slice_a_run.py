@@ -1,6 +1,7 @@
 """The chain command: text prep, pronunciation and the renderer, then the syllable check."""
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -179,3 +180,75 @@ def test_the_module_runs_from_the_command_line(inputs, tmp_path):
     )
 
     assert done.returncode == 0, done.stderr
+
+
+# The committed CI fixture: small non-tasbeha text, a placeholder string (lengths and ^/v only).
+FIXTURES = Path(__file__).parent.parent / "fixtures" / "slice_a"
+FIXTURE_HYMN = FIXTURES / "hymn_text.json"
+FIXTURE_STRING = FIXTURES / "string.placeholder.json"
+
+# Word 2 (ⲡⲉ) gets a sung-but-unwritten ⲛ; word 3 (Ⲡⲁⲛⲧⲟⲕⲣⲁⲧⲱⲣ) has a written-but-silent final ⲣ.
+FIXTURE_ANSWER = {
+    2: {"corrections": [{"sounds": [["p", "e"]], "silent": [], "added": [{"syllable": 0, "position": 1, "letter": "ⲛ"}], "reason": "added letter"}]},
+    3: {"corrections": [{"sounds": [["p", "a", "n"], ["t", "o", "k"], ["r", "a"], ["t", "o"]],
+                         "silent": [{"syllable": 3, "position": 2, "letter": "ⲣ"}], "added": [], "reason": "silent final ⲣ"}]},
+}
+
+
+def fixture_prepared():
+    return prepare(HymnText.model_validate_json(FIXTURE_HYMN.read_text(encoding="utf-8")))
+
+
+def test_the_fixture_hymn_renders_with_correct_syllables_end_to_end(tmp_path):
+    prepared = fixture_prepared()
+    record(tmp_path / "llm", FIXTURE_ANSWER, prepared)
+
+    code = main(["--hymn-text", str(FIXTURE_HYMN), "--string", str(FIXTURE_STRING),
+                 "--out", str(tmp_path / "out"), "--llm-store", str(tmp_path / "llm")])
+
+    assert code == 0
+    report = json.loads((tmp_path / "out" / "check.json").read_text(encoding="utf-8"))
+    assert report["ok"] is True
+    assert report["syllables_checked"] == len(prepared.syllables) == 12
+
+
+def test_the_fixture_string_parses_validates_and_has_one_lyric_per_syllable():
+    from hymnstring.contracts import HymnString
+    from hymnstring.notation import parse_hymn, validate
+
+    hymn_string = HymnString.model_validate_json(FIXTURE_STRING.read_text(encoding="utf-8"))
+    parsed = parse_hymn("\n".join(f"{ph.phrase_id} {ph.direction}: {ph.notation}" for ph in hymn_string.phrases))
+
+    assert validate(parsed) == []
+    lyrics = sum(len(re.findall(r"[^\s:]+:\d", phrase.notation)) for phrase in hymn_string.phrases)
+    assert lyrics == len(fixture_prepared().syllables)
+
+
+def _node(module, payload, env=None):
+    done = subprocess.run([sys.executable, "-m", module], input=json.dumps(payload, ensure_ascii=False),
+                          capture_output=True, text=True, encoding="utf-8", env=env)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def _lyrics(html):
+    return re.findall(r'<text[^>]*class="lyric"[^>]*>.*?</text>', html, re.S)
+
+
+def test_the_chain_runs_as_separate_node_processes_too(tmp_path):
+    import os
+
+    record(tmp_path / "llm", FIXTURE_ANSWER, fixture_prepared())
+    main(["--hymn-text", str(FIXTURE_HYMN), "--string", str(FIXTURE_STRING),
+          "--out", str(tmp_path / "out"), "--llm-store", str(tmp_path / "llm")])
+    composed = (tmp_path / "out" / "page.html").read_text(encoding="utf-8")
+
+    env = {**os.environ, "HYMNSTRING_LLM_STORE": str(tmp_path / "llm")}
+    prepared = _node("hymnstring.nodes.text_prep", json.loads(FIXTURE_HYMN.read_text(encoding="utf-8")))
+    _node("hymnstring.nodes.pronunciation", prepared, env)
+    page_path = tmp_path / "separate.html"
+    _node("hymnstring.nodes.render", {"string": json.loads(FIXTURE_STRING.read_text(encoding="utf-8")),
+                                      "out_path": str(page_path), "report": None, "recording": None, "syllable_times": None})
+    separate = page_path.read_text(encoding="utf-8")
+
+    assert _lyrics(separate) and _lyrics(separate) == _lyrics(composed)

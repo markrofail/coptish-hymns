@@ -1,0 +1,15 @@
+{
+  "format_version": 1,
+  "phrases": [
+    {
+      "phrase_id": "p1",
+      "direction": "ltr",
+      "notation": "Ⲁⲗ:2 ⲗⲏ:2 ^ ⲗⲟⲩ:2 ⲓ:1 ⲁ:4"
+    },
+    {
+      "phrase_id": "p2",
+      "direction": "ltr",
+      "notation": "ⲛ̀:1 ⲑⲟⲕ:2 v ⲡ<+ⲛ>ⲉ:2 Ⲡⲁⲛ:2 ^ ⲧⲟⲕ:2 ⲣⲁ:1 ⲧⲱ<-ⲣ>:4"
+    }
+  ]
+}
