@@ -48,7 +48,9 @@ def cut(starts: np.ndarray, rows: np.ndarray, candidates: Sequence[float]) -> li
     """Indices into starts where new sections begin, sorted, not counting 0.
 
     `rows` is the duration table at config.SIG_CUT. Candidates are merged away when they gain too
-    little per note; each surviving section may then take up to config.MAX_INNER_CUTS inner cuts."""
+    little per note; each surviving section may then take up to config.MAX_INNER_CUTS inner cuts, each
+    leaving at least config.INNER_MIN_NOTES notes on either side: a run of fast notes, or a few spurious
+    splits, can look like a change of pace over twenty-odd notes, and the length prior favours it."""
     min_notes = config.MIN_NOTES
     n = len(starts)
     if n < 2 * min_notes:
@@ -61,5 +63,6 @@ def cut(starts: np.ndarray, rows: np.ndarray, candidates: Sequence[float]) -> li
     out: list[int] = []
     for a, b in zip(bounds[:-1], bounds[1:]):
         out.append(a)
-        out.extend(inner_cuts(c, a, b, min_notes, config.INNER_GAIN_PER_NOTE, config.MAX_INNER_CUTS))
+        out.extend(inner_cuts(c, a, b, max(min_notes, config.INNER_MIN_NOTES), config.INNER_GAIN_PER_NOTE,
+                              config.MAX_INNER_CUTS))
     return [k for k in out if k > 0]

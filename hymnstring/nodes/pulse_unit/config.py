@@ -11,6 +11,13 @@ on the Conclusion. The Conclusion of the Doxologies, sung to one tune, stays one
 verses) with these values, and still at CUT_GAIN_PER_NOTE 0.11. Each comment gives the A and B dev shares with that
 one setting moved (for PRIOR, several weights at once) and the rest as here. One section is 0.0025, so differences
 of a section or two are noise.
+
+Those figures, and the ones in the comments above TAIL_FLOOR, are from before the pulse fix (2026-12-22). With
+TAIL_FLOOR and INNER_MIN_NOTES as below: A 387/399 = 0.970 within 10% (within 20% 0.980, octave 0.008, 365
+sections found; hymns with more sections than true 10 of 200, was 19), one verse 0.880, true notes 0.992; B
+315/399 = 0.789 (within 20% 0.925, octave 0.013, 344 found; hymns with extra sections 11 of 200, was 27), true
+notes 0.890. The step node then scores 0.995 on A (seed 121 misses twice) and 0.787 on B. The Conclusion stays
+one section (0.160 s), split-half 0.887 (was 0.801).
 """
 
 LENGTHS = (1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2, 3, 4)  # note lengths, in half notes
@@ -48,6 +55,32 @@ CUT_GAIN_PER_NOTE = 0.13
 # (octave 0.023) and B 0.784
 INNER_GAIN_PER_NOTE = 0.30
 MAX_INNER_CUTS = 1  # inner cuts per section; 2 gives A 0.970 and B 0.787, the same
+# The pulse fix (2026-12-22) added the two settings below, chosen on the interpreter's dev hymns (seeds 4000-4049:
+# four phrases, one tempo) and checked on A, B, the Conclusion and inner changes of pace in the node tests.
+# The least likelihood, in the table's units, of a duration outside the comb's range at a candidate unit (shorter
+# than the shortest length or longer than the longest); between lengths there is no floor. One merged note, long
+# rest or spurious split then costs at most about 14 nats more than a note on the comb, so it can't flip a hymn's
+# unit or make a section; many of them still rule a unit out. On the interpreter's dev hymns every value from
+# 1e-7 to 1e-6 gives 50/50 one section within 10%; 5e-8 lets five spurious splits make an extra section (4029),
+# 1.5e-8 and below lets one merged note double a hymn (4023), and from 1e-5 the Conclusion's split-half falls to
+# 0.805 (0.734 at 3e-5); 1e-4 halves a hymn of mostly fast notes (4033). With the inner-cut guard of the first
+# round (below), 1e-6 gave A 0.972 and B 0.787 (octave 0.015), 1e-7 A 0.970 and B 0.782 (octave 0.013). The floor
+# costs one weak inner change of x2 in the node tests (its cut's gain falls from above 0.30 per note to 0.24)
+TAIL_FLOOR = 3e-7
+# fewest notes on either side of an inner cut (cuts at verse starts and long pauses need only MIN_NOTES, and are
+# not held to this). A partial mitigation: on one-tempo hymns, a run of fast notes or a few spurious splits over
+# twenty-odd notes can look like a change of pace, because the length prior finds fast notes unlikely; this stops
+# such cuts when either side would have fewer notes, at the price of missing a true inner change of pace with
+# fewer than 30 notes on a side. It replaced a first-round guard that kept an inner cut only if it also gained
+# INNER_FLAT_GAIN_PER_NOTE = 0.05 per note with a flat length prior. That guard can't separate the two cases: on
+# the held-out interpreter hymns (5000-5099) its spurious cuts gained 0.087 to 0.116 per note (a 22-note piece lets
+# the flat prior fit timing noise), and true changes of x2 on dev (A, one verse) gain as little as 0.079. It also
+# missed 2 more of the 40 x2 changes in the node tests (40 notes a side), and the held-out check left 3 of 100
+# hymns with an extra section. On the interpreter's dev hymns, 28 to 34 give 50/50 on the onset and true notes (26
+# leaves one extra section on the true notes); 30 gives A 0.970 (octave 0.008, hymns with extra sections 10 of
+# 200) and B 0.789 (within 20% 0.925, octave 0.013, 11 of 200); 34 gives A 0.972 and B 0.794 but leaves no inner
+# cut in a verse under 68 notes; at 32, x1/2 changes with 32 notes a side split in only 11 of 20
+INNER_MIN_NOTES = 30
 MIN_FOR_CONFIDENCE = 5  # fewer durations than this give a section confidence 0
 # which signal gives a section's confidence: "split" (agreement of its two halves), "fit" (how well the comb
 # explains its durations) or "min" of the two. Chosen by AUC on B for telling sections within 10% from the rest,

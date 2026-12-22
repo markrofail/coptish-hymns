@@ -94,3 +94,107 @@ def test_three_notes_give_one_section_with_no_confidence():
 
 def test_node_is_named():
     assert NODE.name == "pulse_unit"
+
+
+def from_durations(d, rests=()):
+    """One verse of notes with these durations, a syllable per note and one line; the durations at the indices
+    in `rests` are breaths instead of notes."""
+    starts = [0.0]
+    for x in d[:-1]:
+        starts.append(starts[-1] + x)
+    end = starts[-1] + d[-1]
+    breaths = [(starts[i], starts[i] + d[i]) for i in rests]
+    starts, d = [s for i, s in enumerate(starts) if i not in rests], [x for i, x in enumerate(d) if i not in rests]
+    n = len(d)
+    return {
+        "voice": {"path": "unused.wav", "sample_rate_hz": 16000, "duration_s": end + 1.0,
+                  "backend": "bypass", "accompaniment_path": None},
+        "text": {"fingerprint": "t", "tradition": "greco_bohairic",
+                 "lines": [{"index": 0, "verse_index": 0, "text": "x", "first_syllable": 0, "last_syllable": n - 1,
+                            "repeat_of": None}],
+                 "syllables": [{"index": i, "text": "ⲁ", "word_index": i, "is_greek": False,
+                                "implied_vowel": None} for i in range(n)]},
+        "syllable_times": {"syllables": [{"start_s": s, "end_s": s + x, "syllable_index": i, "confidence": 1.0}
+                                         for i, (s, x) in enumerate(zip(starts, d))], "catch_all": []},
+        "note_starts": {"notes": [{"start_s": s, "syllable_index": i, "cause": "syllable_start", "confidence": 1.0}
+                                  for i, s in enumerate(starts)],
+                        "breaths": [{"start_s": a, "end_s": b} for a, b in breaths]},
+    }
+
+
+@pytest.mark.parametrize("name", ["LONG_REST", "MERGED_NOTE", "SHORT_SPLITS", "SHORT_SPLITS_LATE",
+                                  "SHORT_SPLITS_EARLY", "TRIPLET_RUN", "HALVES_RUN"])
+def test_one_tempo_gives_one_section_at_the_true_unit(name):
+    from tests import pulse_unit_cases as cases
+
+    unit = cases.UNITS[name]
+    got = run(PulseInput.model_validate(from_durations([x * unit for x in getattr(cases, name)])))
+
+    assert [s.half_note_s / unit for s in got.sections] == [pytest.approx(1.0, abs=0.10)]
+
+
+def _splits(ratio, n=40, wobble=0.10, unit=0.25, seeds=range(20)):
+    """Of seeded verses, n notes at `unit` then n at unit x ratio, with no verse start and no long pause, the seeds
+    that do not give two sections with both units within 10%."""
+    import numpy as np
+
+    from tests import pulse_unit_cases as cases
+
+    missed = []
+    for seed in seeds:
+        rng = np.random.default_rng(seed)
+        d = cases.verse(rng, unit, n, wobble) + cases.verse(rng, unit * ratio, n, wobble)
+        got = run(PulseInput.model_validate(from_durations(d)))
+        units = [s.half_note_s for s in got.sections]
+        if not (len(units) == 2 and abs(units[0] / unit - 1) <= 0.10 and abs(units[1] / (unit * ratio) - 1) <= 0.10):
+            missed.append(seed)
+    return missed
+
+
+def test_an_inner_change_of_x2_still_splits():
+    """40 notes a side, 10% wobble. Before the pulse fix 1 of these 40 verses missed (x2, seed 10: its cut gains
+    only 0.07 per note); the tail floor costs one more (x2, seed 4: 0.24 per note against INNER_GAIN_PER_NOTE)."""
+    assert len(_splits(2.0)) + len(_splits(0.5)) <= 2, (_splits(2.0), _splits(0.5))
+
+
+def test_an_inner_change_of_x1_5_still_splits():
+    assert _splits(1.5) == [] and _splits(1 / 1.5) == []
+
+
+@pytest.mark.parametrize("name", [
+    "HELD_OUT_5053",
+    "HELD_OUT_5083",
+    pytest.param("HELD_OUT_5062", marks=pytest.mark.xfail(strict=True, reason=(
+        "known limit: three spurious splits in a row (onset errors) still make an inner cut with 30 notes before it; "
+        "the tail floor bounds each split's pull but not a cluster's"))),
+])
+def test_held_out_shapes_give_one_section(name):
+    """The three held-out hymns (5000-5099) that kept an extra section in the first round. 5053 and 5083 have
+    fewer than 2 x INNER_MIN_NOTES durations, so no inner cut is possible; that is no new held-out evidence."""
+    from tests import pulse_unit_cases as cases
+
+    unit = cases.UNITS[name]
+    got = run(PulseInput.model_validate(from_durations([x * unit for x in getattr(cases, name)])))
+
+    assert [s.half_note_s / unit for s in got.sections] == [pytest.approx(1.0, abs=0.10)]
+
+
+_SECOND_HELD_OUT = "known limit, held-out 5100-5199 at the final code: "
+
+
+@pytest.mark.parametrize("name, rests", [
+    pytest.param("HELD_OUT_5115", "HELD_OUT_5115_REST", marks=pytest.mark.xfail(strict=True, reason=(
+        _SECOND_HELD_OUT + "a long rest makes a candidate cut, and the 30 mostly fast notes after it fit at x0.51; "
+        "cuts at long pauses and verse starts are not held to INNER_MIN_NOTES"))),
+    pytest.param("HELD_OUT_5152", None, marks=pytest.mark.xfail(strict=True, reason=(
+        _SECOND_HELD_OUT + "a run of exactly 30 fast notes is cut off at x0.50; INNER_MIN_NOTES stops only shorter "
+        "runs"))),
+])
+def test_second_held_out_shapes_give_one_section(name, rests):
+    from tests import pulse_unit_cases as cases
+
+    unit = cases.UNITS[name]
+    got = run(PulseInput.model_validate(from_durations([x * unit for x in getattr(cases, name)],
+                                                      rests=(getattr(cases, rests),) if rests else ())))
+
+    assert [s.half_note_s / unit for s in got.sections] == [pytest.approx(1.0, abs=0.10)]
