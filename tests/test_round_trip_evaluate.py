@@ -147,7 +147,7 @@ def test_with_node_inputs_a_sanity_bar_skips_hymns_whose_given_input_is_already_
     assert labels["pulse x0.5"] == ("pulse x0.5 flagged in 8/8 hymns whose given pulse is not already flagged "
                                     "(>= 99%); over all hymns 8/10")
     assert "given input already flagged: step 5/10, pulse 2/10" in report_lines(node)
-    assert not any(line.startswith("given input already flagged") for line in report_lines(Summary("true", False, hymns, s.faults)))
+    assert "given input already flagged: step 5/10, pulse 2/10" in report_lines(Summary("true", False, hymns, s.faults))
     # a miss in a hymn whose given input is clean still fails the bar
     miss = Summary("node", False, hymns[:9] + (HymnRow(9, (), None, False, dict(FLAGGED, **{"pulse x2": False})),), s.faults)
     assert not all(ok for label, ok in bars(miss) if label.startswith("pulse x2"))
@@ -300,3 +300,17 @@ def test_the_report_counts_hymns_with_an_unconfirmed_step():
 
     assert "hymns with a step not confirmed (section could not be refitted): 1/10" in report_lines(
         Summary("true", False, hymns, s.faults))
+
+
+def test_a_sanity_bar_with_no_judged_hymn_fails():
+    """An empty set must not pass: with node inputs every hymn's given step already flagged leaves nothing to judge for
+    the step bars, and with no hymns at all (either input kind) no sanity bar can hold."""
+    s = good_summary("node")
+    flagged_step = tuple(HymnRow(i, (), None, False, dict(FLAGGED), step_given_flagged=True) for i in range(10))
+    sanity = lambda summary: {label.split(" flagged")[0]: ok for label, ok in bars(summary) if " flagged in " in label}
+
+    node = sanity(Summary("node", False, flagged_step, s.faults))
+    assert node["step x1.25"] is False and node["step x0.8"] is False
+    assert node["pulse x2"] is True and node["pulse x0.5"] is True
+    for inputs in ("true", "node"):
+        assert not any(sanity(Summary(inputs, False, (), s.faults)).values())

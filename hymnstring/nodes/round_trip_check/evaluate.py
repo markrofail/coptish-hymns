@@ -251,7 +251,7 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
         if summary.inputs == "true":
             n = sum(h.flagged.get(label, False) for h in summary.hymns)
             out.append((f"{label} flagged in {n}/{len(summary.hymns)} hymns (>= {BAR_SANITY:.0%})",
-                        _share(n, len(summary.hymns)) >= BAR_SANITY))
+                        bool(summary.hymns) and _share(n, len(summary.hymns)) >= BAR_SANITY))
             continue
         # a given input the check already flags tests nothing when scaled: judge only the hymns where it is not
         clean = [h for h in summary.hymns if not (h.step_given_flagged if which == "step" else h.pulse_given_flagged)]
@@ -259,7 +259,7 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
         every = sum(h.flagged.get(label, False) for h in summary.hymns)
         out.append((f"{label} flagged in {n}/{len(clean)} hymns whose given {which} is not already flagged "
                     f"(>= {BAR_SANITY:.0%}); over all hymns {every}/{len(summary.hymns)}",
-                    _share(n, len(clean)) >= BAR_SANITY))
+                    bool(clean) and _share(n, len(clean)) >= BAR_SANITY))  # nothing judged is not a pass
     return out
 
 
@@ -352,9 +352,8 @@ def report_lines(summary: Summary) -> list[str]:
     text = [f for f in faults if f.kind in TEXT_KINDS]
     lines.append(f"text faults caught: {sum(f.caught for f in text)}/{len(text)}")
     lines += masking_lines(summary)
-    if summary.inputs == "node":
-        lines.append(f"given input already flagged: step {sum(h.step_given_flagged for h in hymns)}/{len(hymns)}, "
-                     f"pulse {sum(h.pulse_given_flagged for h in hymns)}/{len(hymns)}")
+    lines.append(f"given input already flagged: step {sum(h.step_given_flagged for h in hymns)}/{len(hymns)}, "
+                 f"pulse {sum(h.pulse_given_flagged for h in hymns)}/{len(hymns)}")
     lines.append("wrong inputs flagged: " + ", ".join(
         f"{label} {sum(h.flagged.get(label, False) for h in hymns)}/{len(hymns)}" for label, _, _ in SANITY))
     held = bars(summary)
