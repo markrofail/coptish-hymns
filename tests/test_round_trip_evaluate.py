@@ -115,7 +115,7 @@ def test_with_node_inputs_the_catch_bars_count_only_hymns_whose_correct_string_p
     assert held["two"][0] == ("faults of 2 half notes or more caught 18/18 over the 9 hymns whose correct string "
                               "passes (>= 95%); over all hymns 20/24")
     assert held["big"][0] == ("faults of 10 half notes or more caught 9/9 over the 9 hymns whose correct string "
-                              "passes (all); over all hymns 10/11")
+                              "passes (>= 99%); over all hymns 10/11")
     assert held["motif"][0] == ("same-section motif faults caught 9/9 over the 9 hymns whose correct string passes "
                                 "(>= 99%); over all hymns 10/11")
     # the same misses in a hymn whose correct string passes still fail each bar
@@ -124,7 +124,7 @@ def test_with_node_inputs_the_catch_bars_count_only_hymns_whose_correct_string_p
     # true inputs are judged over every hymn, as before
     true = Summary("true", False, s.hymns, s.faults + hidden)
     assert not any(ok for _, ok in catch_bars(true).values())
-    assert catch_bars(true)["big"][0] == "faults of 10 half notes or more caught 10/11 (all)"
+    assert catch_bars(true)["big"][0] == "faults of 10 half notes or more caught 10/11 (>= 99%)"
 
 
 def test_with_node_inputs_a_sanity_bar_skips_hymns_whose_given_input_is_already_flagged():
@@ -314,3 +314,64 @@ def test_a_sanity_bar_with_no_judged_hymn_fails():
     assert node["pulse x2"] is True and node["pulse x0.5"] is True
     for inputs in ("true", "node"):
         assert not any(sanity(Summary(inputs, False, (), s.faults)).values())
+
+
+# ---------------------------------------------------------------- the tolerance bars (owner's decision, 2026-12-22)
+
+def hymns_with(n, failing=0, untraced=0):
+    """`n` correct hymns: the first `failing` fail, the first `untraced` of those also with true inputs."""
+    return tuple(HymnRow(s, ("p1",) if s < failing else (), (s >= untraced) if s < failing else None, False,
+                         dict(FLAGGED)) for s in range(n))
+
+
+def correct_bar(summary):
+    (label, ok), = [(label, ok) for label, ok in bars(summary) if label.startswith("correct hymns failing")]
+    return label, ok
+
+
+@pytest.mark.parametrize("n, failing, holds", [(200, 1, True), (200, 2, True), (200, 3, False), (300, 3, True),
+                                                (300, 4, False), (99, 1, False), (99, 0, True)])
+def test_with_true_inputs_at_most_one_percent_of_correct_hymns_may_fail(n, failing, holds):
+    s = good_summary()
+    label, ok = correct_bar(Summary("true", False, hymns_with(n, failing), s.faults))
+
+    assert ok is holds
+    assert label == f"correct hymns failing {failing}/{n} (at most 1% of hymns: {n // 100})"
+
+
+@pytest.mark.parametrize("n, untraced, holds", [(200, 1, True), (200, 2, True), (200, 3, False), (300, 3, True),
+                                                 (300, 4, False), (99, 1, False)])
+def test_with_node_inputs_at_most_one_percent_of_hymns_may_fail_untraced(n, untraced, holds):
+    s = good_summary("node")
+    label, ok = correct_bar(Summary("node", False, hymns_with(n, failing=20, untraced=untraced), s.faults))
+
+    assert ok is holds  # the 20 - untraced traced failures (node errors) do not count
+    assert label == (f"correct hymns failing 20/{n}, traced to a node error (pass with true inputs) {20 - untraced}/20, "
+                     f"untraced {untraced} (at most 1% of hymns: {n // 100})")
+
+
+def big_faults(caught, total=200, seed=1):
+    return tuple(FaultRow(seed, "step2", 12.0, k < caught, False, False) for k in range(total))
+
+
+@pytest.mark.parametrize("caught, holds", [(197, False), (198, True), (199, True)])  # 98.5%, 99%, 99.5% of 200
+def test_at_least_99_percent_of_big_faults_must_be_caught_with_true_inputs(caught, holds):
+    s = good_summary()
+    other = tuple(f for f in s.faults if not (f.size or 0) >= 10)
+    label, ok = catch_bars(Summary("true", False, s.hymns, other + big_faults(caught)))["big"]
+
+    assert ok is holds
+    assert label == f"faults of 10 half notes or more caught {caught}/200 (>= 99%)"
+
+
+@pytest.mark.parametrize("caught, holds", [(197, False), (198, True), (199, True)])
+def test_at_least_99_percent_of_big_faults_must_be_caught_with_node_inputs_over_passing_hymns(caught, holds):
+    s = good_summary("node")
+    hymns = (HymnRow(0, ("p2",), True, False, dict(FLAGGED)),) + s.hymns[1:]  # seed 0 fails: a node error
+    other = tuple(f for f in s.faults if not (f.size or 0) >= 10)
+    hidden = big_faults(0, total=5, seed=0)  # missed where the correct string fails: not judged
+    label, ok = catch_bars(Summary("node", False, hymns, other + big_faults(caught) + hidden))["big"]
+
+    assert ok is holds
+    assert label == (f"faults of 10 half notes or more caught {caught}/200 over the 9 hymns whose correct string "
+                     f"passes (>= 99%); over all hymns {caught}/205")

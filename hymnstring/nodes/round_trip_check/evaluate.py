@@ -8,9 +8,9 @@ operating point and is not judged. The audio chain is slow, so each seed's node 
 `work/rt-eval-cache/` (delete it when a node changes); the check itself runs fresh every time.
 
 Tune only on the dev seeds 0 to 599: choose on 0 to 299 and confirm on 300 to 599. Seeds 1000 to 1799 belong to the
-pulse and step evaluations and are never run. Seeds 1800 to 1999 were this check's first held-out range (spent: they
-serve as regression cases only); 2000 to 2199 are the held-out range, run once with the final code. `--first-seed` has
-no default so that no range is run by accident.
+pulse and step evaluations and are never run. Seeds 1800 to 1999 and 2000 to 2199 were this check's first two held-out
+ranges (spent: they serve as regression cases only); 2200 to 2399 are the held-out range, run once with the final code.
+`--first-seed` has no default so that no range is run by accident.
 """
 
 import argparse
@@ -43,7 +43,9 @@ SIZED_KINDS = tuple(k for k in PITCH_KINDS if not k.startswith("motif"))  # a mo
 BIG_HALF_NOTES = config.RESOLUTION_HALF_NOTES  # the bar is the resolution the report claims
 HELD_OUT = range(1000, 1800)  # the pulse and step evaluations' seeds, spent
 SANITY = (("step x1.25", "step", 1.25), ("step x0.8", "step", 0.8), ("pulse x2", "pulse", 2.0), ("pulse x0.5", "pulse", 0.5))
-BAR_CATCH, BAR_MOTIF, BAR_SANITY = 0.95, 0.99, 0.99
+BAR_CATCH, BAR_BIG, BAR_MOTIF, BAR_SANITY = 0.95, 0.99, 0.99, 0.99
+BAR_CORRECT_PERCENT = 1  # at most this many correct hymns in a hundred may fail (with node inputs: fail with true
+# inputs as well), rounded down: 2 of 200, 3 of 300 (the owner's tolerance bars, 2026-12-22)
 DEFAULT_CACHE = Path(__file__).resolve().parents[3] / "work" / "rt-eval-cache"
 
 
@@ -213,18 +215,22 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
     operating point and is not judged. With node inputs the three fault-catch bars are judged over the hymns whose
     correct string passes with those inputs, since a phrase that already fails (a node error) can hide a fault; the
     share over all hymns is printed beside it. Likewise each wrong-input bar is judged over the hymns whose given,
-    unscaled step (or pulse) the check does not already flag. The correct-hymn bar then asks that every failing hymn pass with true
-    inputs."""
+    unscaled step (or pulse) the check does not already flag. The correct-hymn bar allows BAR_CORRECT_PERCENT of the
+    hymns, rounded down, to fail; with node inputs it counts only the failing hymns that also fail with true inputs
+    (untraced), since the others trace to a node error."""
     if summary.realism:
         return []
     out = []
     failing = [h for h in summary.hymns if h.failing]
+    allowed = BAR_CORRECT_PERCENT * len(summary.hymns) // 100
+    bar = f"at most {BAR_CORRECT_PERCENT}% of hymns: {allowed}"
     if summary.inputs == "true":
-        out.append((f"correct hymns failing {len(failing)}/{len(summary.hymns)} (must be 0)", not failing))
+        out.append((f"correct hymns failing {len(failing)}/{len(summary.hymns)} ({bar})", len(failing) <= allowed))
     else:
         untraced = [h for h in failing if not h.passes_with_true]
         out.append((f"correct hymns failing {len(failing)}/{len(summary.hymns)}, traced to a node error (pass with true "
-                    f"inputs) {len(failing) - len(untraced)}/{len(failing)}", not untraced))
+                    f"inputs) {len(failing) - len(untraced)}/{len(failing)}, untraced {len(untraced)} ({bar})",
+                    len(untraced) <= allowed))
     passing = {h.seed for h in summary.hymns if not h.failing}
 
     def catch(name: str, rows: list[FaultRow], caught, bar: str, holds) -> tuple[str, bool]:
@@ -242,7 +248,7 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
     out.append(catch("faults of 2 half notes or more", [f for f in sized if f.size >= 2], lambda f: f.caught,
                      f">= {BAR_CATCH:.0%}", lambda hit, n: _share(hit, n) >= BAR_CATCH))
     out.append(catch(f"faults of {BIG_HALF_NOTES} half notes or more", [f for f in sized if f.size >= BIG_HALF_NOTES],
-                     lambda f: f.caught, "all", lambda hit, n: hit == n))
+                     lambda f: f.caught, f">= {BAR_BIG:.0%}", lambda hit, n: _share(hit, n) >= BAR_BIG))
     out.append(catch("same-section motif faults", [f for f in summary.faults if f.motif_eligible],
                      lambda f: f.motif_caught, f">= {BAR_MOTIF:.0%}", lambda hit, n: _share(hit, n) >= BAR_MOTIF))
     text = [f for f in summary.faults if f.kind in TEXT_KINDS]
