@@ -16,7 +16,7 @@ SYSTEM = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
 
 SCHEMA = {
     "type": "object",
-    "properties": {"notation": {"type": "string"}, "reason": {"type": "string"}},
+    "properties": {"notation": {"type": "string", "minLength": 1}, "reason": {"type": "string"}},
     "required": ["notation", "reason"],
     "additionalProperties": False,
 }
@@ -95,7 +95,7 @@ def user_message(request: PhraseRequest) -> str:
     parts.extend(_try_text(n, attempt) for n, attempt in enumerate(request.tries, 1))
     if request.tries:
         last = request.tries[-1]
-        doubts = [*last.caveats, *(note for note in last.notes if note not in _NOT_DOUBTS)]
+        doubts = [d for d in (*last.caveats, *last.notes) if d not in _NOT_DOUBTS]
         if doubts:
             parts.append("\n".join([DOUBTS, *(f"- {doubt}" for doubt in doubts)]))
     parts.append(f"Write phrase {request.evidence.phrase_id}.")

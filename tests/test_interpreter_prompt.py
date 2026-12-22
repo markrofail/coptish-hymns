@@ -75,14 +75,11 @@ def test_prompt_lists_the_eleven_validity_rules():
 
 
 def test_schema():
-    assert SCHEMA == {
-        "type": "object",
-        "properties": {"notation": {"type": "string"}, "reason": {"type": "string"}},
-        "required": ["notation", "reason"],
-        "additionalProperties": False,
-    }
+    assert SCHEMA["type"] == "object"
+    assert set(SCHEMA["properties"]) == {"notation", "reason"}
     assert SCHEMA["required"] == ["notation", "reason"]
     assert SCHEMA["additionalProperties"] is False
+    assert SCHEMA["properties"]["notation"] == {"type": "string", "minLength": 1}
 
 
 def test_user_message_has_the_evidence_and_the_task():
@@ -148,6 +145,18 @@ def test_notes_that_are_not_doubts_are_left_out():
     assert "Doubts" not in message
 
 
+def test_not_doubts_are_left_out_of_caveats_too():
+    tries = (Try("2 ^ 2", True, False, ("pitch: a",), (MISMATCH, RESOLUTION), (RESOLUTION,)),)
+    message = user_message(_request(tries))
+    assert RESOLUTION not in message and MISMATCH not in message
+    assert "Doubts" not in message
+
+
+def test_cents_may_reach_a_retry_through_the_step_suspect_caveat():
+    tries = (Try("2 ^ 2", True, False, ("pitch: a",), ("step suspect: about 90 cents",)),)
+    assert "cents" in user_message(_request(tries))
+
+
 def test_a_raw_answer_over_two_lines_stays_on_its_try_line():
     message = user_message(_request([Try("2\n2", False, False, ("write one line only",))]))
     assert "Try 1 wrote: `2\\n2`" in message
@@ -200,3 +209,10 @@ def test_library_lines_without_a_comment_or_the_phrase():
     assert "v ⲟ:4 ^ 2 → !v ⲟ:4 ^ 2" in library_lines(_entry(comment=""), "p2")[-1]
     assert not library_lines(_entry(comment=""), "p2")[-1].endswith(")")
     assert library_lines(_entry(), "p9") == ()
+
+
+def test_join_rule_never_allows_a_bare_tick():
+    system = SYSTEM
+    assert "`!^`/`!v` only when abrupt, never a bare `!`" in system
+    assert "`!` only when abrupt with no gap" not in system
+    assert "the format allows vowel labels; you don't write them" in system

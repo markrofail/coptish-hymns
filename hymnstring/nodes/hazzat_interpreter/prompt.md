@@ -82,7 +82,7 @@ Go through the candidates in order, checking each against the contour, and decid
 - **Breaths** are pauses, `.L`, never first in a phrase.
 - **Repeats**: `(…)xN` only for consecutive copies that are exactly equal, joined by slopes, with syllables on the first copy only. Otherwise write the notes out.
 - **Motifs**: tag a pattern's candidates `#n[…]` only when their shapes (moves, note kinds, lengths) are the same. A new label continues the hymn so far's numbering. A later use repeats the first use's shape exactly; for the same shape at another level within a chain, write `#n+k`. Leave the tag off when unsure: a wrong tag fails the string, a missing one costs nothing.
-- **Join**: every phrase after the first opens with a join, from "Join from the previous phrase's last note", sized by the same rule: `=` under 0.5 steps, `!` only when abrupt with no gap. Leave it out only when the join is "none measured".
+- **Join**: every phrase after the first opens with a join, from "Join from the previous phrase's last note", sized by the same rule: `=` under 0.5 steps, `!^`/`!v` only when abrupt, never a bare `!`. Leave it out only when the join is "none measured".
 - **Syllables**: every syllable of the line once, in order, written exactly as the Syllables list gives it before its colon (marks included), on the candidate that carries it (its `lyric`).
 - Never write semitones, pitch names, seconds or BPM. Write no bare `!` ticks or vowel labels: the measurements can't show them.
 
@@ -123,7 +123,7 @@ A pattern names n1–n2 and n3–n4, each 2.0 then +1.0 to 1.0, with -1.0 steps 
 ```notation
 #2[ⲧ<+ⲉ>ⲛ:2 ^ 1] v #2[2 ^ 1]
 ```
-The format's demo, a first phrase using every rule, vowel labels included:
+The format's demo, a first phrase using every rule (the format allows vowel labels; you don't write them):
 ```notation
 #1[A:2 ^ 1 v 1] ^ lē:~2 .2 v (lou:1)x3^ >1{i:*} a:2 !v2 #1[(a):2 ^ 1 v 1] v 4
 ```
