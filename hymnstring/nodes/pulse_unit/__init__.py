@@ -10,15 +10,42 @@ Known limits.
   (0.965); with realism 0.808 within 10%, 0.925 within 20%, octave errors 0.015, 371 sections found for 401.
   Seeds 1200-1399 were spent on Task 4's settings (Tasks 4 and 5: docs/superpowers/plans/2026-12-15-pulse-step-redesign.md;
   SIG_CUT 0.11, CUT_GAIN_PER_NOTE 0.05): 0.945 plain, which missed the 95% bar, and 0.799 with realism.
-- Units at the wrong multiple are the biggest kind of miss on dev: a verse, or a piece split off by an inner cut,
-  fitted at twice or half its unit (or 4/3 or 5/3), nearly always with echo, after which a whole verse may also
-  merge with the neighbour it now matches. Two changes aimed at them were tried and not kept: a floor in the
-  duration likelihood (it moved misses around rather than removing them, doubled the octave errors with realism,
-  and from 1e-4 broke the Conclusion's split-half), and dropping inner cuts whose pieces are an octave apart (inner
-  cuts rescue the rest of such a verse: without them the whole verse flips).
-- No outlier floor, then: a duration longer than 4 half notes can create a stray section or flip the unit.
-  Such durations come from a held final note (the aligner's `hold_last` allows up to 8 s), merged
-  notes, or a mid-text `catch_all` span, which `durations` doesn't cut at.
+  Those held-out figures predate the pulse fix (2026-12-22, `TAIL_FLOOR` and `INNER_FLAT_GAIN_PER_NOTE`). With
+  seeds 1000-1799 spent, the fix was checked on dev: 0.972 within 10% plain (was 0.970); with realism 0.789
+  within 10%, 0.925 within 20%, octave errors 0.013 (was 0.008), 348 sections found for 399; the Conclusion
+  passes with split-half 0.887 (was 0.801). On the interpreter's one-tempo hymns (four phrases), dev seeds
+  4000-4049 went from 44/50 to 50/50 one section within 10%. The held-out check on 5000-5099, run once on
+  2026-12-22 (`evaluate --hymns interpreter`), gave 0.990 within 10% and no octave errors, but 3 of 100 hymns
+  had an extra section, which fails that bar: all three were inner cuts. In 5053 (also on the true notes) and
+  5083, a run of fast notes passed the flat-prior guard with 0.087 to 0.116 per note, since a 22-note piece
+  lets the flat prior fit timing noise; on dev such cuts gained at most 0.003, and true changes of pace by x2 as
+  little as 0.079, so the two overlap. In 5062, three spurious splits of 1/6 half note in a row (onset errors)
+  still made the cut through the floor.
+- Out-of-range durations. At each candidate unit, a duration shorter than the shortest length or longer than the
+  longest scores at least `TAIL_FLOOR` (durations between lengths get no floor). Before the fix one of them
+  could flip a hymn or make a section: on the interpreter's dev hymns a 6.1-half-note rest (two pauses) doubled
+  4011, an 8.6-half-note merged note doubled 4023, five spurious splits of 0.1 half notes pulled 4029 to x0.59,
+  and spurious splits made inner cuts in 4005 and 4017. The floor is a trade, since out-of-range durations are
+  also the evidence against half the unit in a hymn of mostly fast notes (4033 flips from 1e-4) and against
+  merging verses of different pace: with realism, three dev sections that already missed now land near half
+  their unit, hence the octave errors above. A floor everywhere, log(mix + floor), was tried in the redesign and
+  not kept (it moved misses around and from 1e-4 broke the Conclusion's split-half).
+- Runs of fast notes. An inner cut must also gain `INNER_FLAT_GAIN_PER_NOTE` with a flat length prior: a run of
+  2/3 or 1/2 notes sits on the same comb as the notes around it, and only the prior, which finds fast notes
+  unlikely, made it look like a change of pace (4018 on onset and true notes, 4008 on true notes). A real change
+  of pace by a ratio between two lengths (x2, x3/2) still shows through the lengths that fall off the comb; one
+  where none falls off can't be told from a change in the mix of lengths. Verse-start and long-pause cuts are not
+  guarded (guarding them too cost a section or two on dev), so a run of fast notes after a long pause can still
+  make a section.
+- Units at the wrong multiple are still the biggest kind of miss on dev: a verse, or a piece split off by an
+  inner cut, fitted at twice or half its unit (or 4/3 or 5/3), nearly always with echo, after which a whole verse
+  may also merge with the neighbour it now matches. Dropping inner cuts whose pieces are an octave apart was tried
+  and not kept (inner cuts rescue the rest of such a verse: without them the whole verse flips).
+- Extra sections hymn by hymn. The realism bar sums sections over hymns, so a merge in one hymn can hide an extra
+  cut in another: on dev, 7 of 200 plain and 12 of 200 realism hymns still have more sections than true (19 and
+  27 before the fix). `evaluate` prints that count beside the sums.
+- A held final note (the aligner's `hold_last` allows up to 8 s) or a mid-text `catch_all` span, which
+  `durations` doesn't cut at, is floored like any out-of-range duration, but several in one section still pull.
 - The units of real singing still spread: fitted one verse at a time, the four verses of the Conclusion of
   the Doxologies (one tune) get 0.145, 0.202, 0.206 and 0.160 s, 1.42 times apart. The node gives them one
   section (0.161 s) because their verse cuts gain too little per note once the weaker cuts are merged away: at
@@ -30,9 +57,10 @@ Known limits.
 - Which real unit is right needs a cantor: 0.161 s puts the median note at 1.55 to 1.86 half notes, but real
   durations show no grid, so a unit near the median note itself (0.25 to 0.30 s) can't be ruled out.
 - The lesson "May their holy blessing" fails the median-note bar (0.70 half notes against 1 to 2): note
-  onsets over-segment it.
-- Confidence is ranked, not calibrated: on dev it ranks sections within 10% above the rest with AUC 0.84
-  plain and 0.72 with realism, but its value is not a probability. The Conclusion's section gets 0.07.
+  onsets over-segment it. Its split-half fell from 0.963 to 0.738 with the pulse fix (it is reported, not judged).
+- Confidence is ranked, not calibrated: on dev it ranks sections within 10% above the rest with AUC 0.86
+  plain and 0.72 with realism (0.84 and 0.72 before the pulse fix), but its value is not a probability. The
+  Conclusion's section gets 0.07.
 - Merging verses of like pace hides any step change there; the step node cuts these sections again where the
   step changes.
 - `real.py` leaves a verse with too few notes ("too few") out of its ratio.

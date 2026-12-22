@@ -11,6 +11,13 @@ on the Conclusion. The Conclusion of the Doxologies, sung to one tune, stays one
 verses) with these values, and still at CUT_GAIN_PER_NOTE 0.11. Each comment gives the A and B dev shares with that
 one setting moved (for PRIOR, several weights at once) and the rest as here. One section is 0.0025, so differences
 of a section or two are noise.
+
+Those figures, and the ones in the comments above TAIL_FLOOR, are from before the pulse fix (2026-12-22). With
+TAIL_FLOOR and INNER_FLAT_GAIN_PER_NOTE as below: A 388/399 = 0.972 within 10% (within 20% 0.982, octave 0.005,
+363 sections found; hymns with more sections than true 7 of 200, was 19), one verse 0.880, true notes 0.992; B
+315/399 = 0.789 (within 20% 0.925, octave 0.013, 348 found; hymns with extra sections 12 of 200, was 27), true
+notes 0.885. The step node then scores 0.995 on A (seed 121 misses twice) and 0.782 on B. The Conclusion stays
+one section (0.160 s), split-half 0.887 (was 0.801).
 """
 
 LENGTHS = (1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2, 3, 4)  # note lengths, in half notes
