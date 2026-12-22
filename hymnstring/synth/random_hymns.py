@@ -41,12 +41,13 @@ class RandomHymn:
     events: tuple[PlannedEvent, ...]
 
 
-def random_hymn(seed: int, phrases: int | None = None) -> RandomHymn:
+def random_hymn(seed: int, phrases: int | None = None, *, syllable_per_phrase: bool = False) -> RandomHymn:
     """A valid, canonical string and the events it should sing. `HymnString` is the first check. With
-    `phrases` the hymn has that many, and no draw decides it; without, it has 1 to 4, as ever."""
+    `phrases` the hymn has that many, and no draw decides it; without, it has 1 to 4, as ever. With
+    `syllable_per_phrase` the first note of every phrase starts a syllable (no draw changes; off by default)."""
     if phrases is not None and phrases < 1:
         raise ValueError(f"a hymn needs at least one phrase, not {phrases}")
-    writer = _Writer(random.Random(seed))
+    writer = _Writer(random.Random(seed), force_syllable=syllable_per_phrase)
     count = writer.rng.randint(1, 4) if phrases is None else phrases
     phrases = tuple(writer.phrase(index) for index in range(count))
     return RandomHymn(HymnString(format_version=1, phrases=phrases), tuple(writer.events))
@@ -125,8 +126,10 @@ def _span(recipe: tuple) -> tuple[int, int]:
 class _Writer:
     """Writes phrases and plans their events. With no `rng` it only walks, to measure a recipe."""
 
-    def __init__(self, rng: random.Random | None):
+    def __init__(self, rng: random.Random | None, force_syllable: bool = False):
         self.rng = rng
+        self.force_syllable = force_syllable
+        self.open_phrase = False  # the next note with lyrics on must start a syllable
         self.events: list[PlannedEvent] = []
         self.labels: dict[int, tuple[tuple, int]] = {}  # motif label -> body, hymn level of its plain uses
         self.index = 0  # the phrase being written
@@ -142,6 +145,7 @@ class _Writer:
         """A phrase: a join or a new chain, then 3 to 10 recipes, each with the move that reaches it."""
         rng = self.rng
         self.index = index
+        self.open_phrase = self.force_syllable
         if index == 0 or rng.random() < 0.3:  # no join: a new chain
             recipe, start = self.opener()
             self.level, self.sliding, tokens = start, False, []
@@ -278,7 +282,8 @@ class _Writer:
         if not on or self.rng is None:
             return "", False
         roll = self.rng.random()
-        if self.syllable < 0 or roll < 0.4:
+        if self.syllable < 0 or roll < 0.4 or self.open_phrase:
+            self.open_phrase = False
             return self.rng.choice(SYLLABLES) + ":", True
         if roll < 0.55:
             return f"({self.rng.choice(VOWELS)}):", False
