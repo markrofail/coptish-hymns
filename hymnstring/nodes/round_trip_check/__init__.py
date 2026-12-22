@@ -15,7 +15,8 @@ that passes keeps its own step.
   sections whose steps differ by under MERGE_LOG are one; merges chain, so a merged section can span input sections
   whose steps differ by more than MERGE_LOG, as in dev seed 209, where the three sections of 229, 219 and 209 cents are
   one). Their distance is taken in cents and divided by the pair's mean step. Across merged sections, a use's place
-  carries about its level times the change in step, so such pairs are not compared.
+  carries about its level times the change in step, so such pairs are not compared. A use is placed with the run
+  rule's time tolerance, its stretch of line moved as a whole: a note held longer moves the rest of its syllable.
 
 What the check cannot say about a phrase is a caveat on it (a step section that drifts when refitted, a step taken from
 the next section, nothing voiced, no step); what applies to the whole report (a suspect pulse unit, the resolution,

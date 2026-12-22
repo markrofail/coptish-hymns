@@ -6,9 +6,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from hymnstring.contracts import HymnString, RoundTripInput, RoundTripReport
+from hymnstring.contracts import HymnString, RoundTripInput, RoundTripReport, SynthSettings
 from hymnstring.contracts.audio import PulseUnit, StepSize
 from hymnstring.contracts.judgement import PhraseString
+from hymnstring.contracts.synth import SynthSection
 from hymnstring.harness import ContractError
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text, test_hymn as make_hymn
 from hymnstring.nodes.round_trip_check import RESOLUTION, config, run
@@ -225,6 +226,70 @@ def test_motif_pairs_across_step_sections_make_one_note():
     assert motif_notes == [f"{across} motif pairs span different step sections and were not compared"]
     assert report.notes[-1] == RESOLUTION
     assert not any("motif" in n for n in run(the_input(0)).notes)  # one step section: every pair is compared
+
+
+FAST_MOTIF = ">1{* !v2 * * v *} .4"  # four beads in one half note, down two, then down one, then a pause
+
+
+def late_motif_input(shift: int, two_sections: bool, written: int | None = None, late_half_notes: float = 0.3):
+    """Motif 1, four fast beads, in p1 and a copy (shift `shift`) in p3, a chain of its own; each follows a long note
+    in the same syllable. With `two_sections` p3 starts a second section of the same step, 104 cents (two input
+    sections, merged into one), at another tempo. The copy is sung `late_half_notes` later than the even layout of its
+    syllable draws it, as when the long note before it is held longer (held-out 2078: 0.29 half notes, beads of 0.25).
+    The string judged gives the copy the shift `written` (default: as sung)."""
+
+    def string_of(copy_shift: int) -> HymnString:
+        copy = f"#1{copy_shift:+d}" if copy_shift else "#1"
+        lines = (f"a:2 ^ #1[{FAST_MOTIF}] (a):2 v2 b:3 ^ c:2", "^ d:2 v e:3 ^ f:2",
+                 f"g:2 v {copy}[{FAST_MOTIF}] (g):2 ^ h:3 v i:2")
+        return HymnString(format_version=1, phrases=tuple(
+            PhraseString(phrase_id=f"p{i + 1}", direction="ltr", notation=n) for i, n in enumerate(lines)))
+
+    sections = (SynthSection(first_phrase=0, half_note_s=0.23, step_cents=104.0),)
+    if two_sections:
+        sections += (SynthSection(first_phrase=2, half_note_s=0.16, step_cents=104.0),)
+    sung = string_of(shift)
+    given = given_for(sung, SynthSettings(seed=1, sections=sections))
+    rd = draw(parse_hymn(sung.text), given.pitch_track, given.syllable_times, given.pulse_unit, given.step_size)
+    copy = next(m for m in rd.motif_spans if rd.note_spans[m.first_note].phrase == 2)
+    hop = given.pitch_track.hop_s
+    j0 = int(np.ceil(rd.note_spans[copy.first_note].start_s / hop))
+    j1 = int(np.ceil(rd.note_spans[copy.end_note - 1].end_s / hop))
+    k = int(round(late_half_notes * rd.unit_of_phrase[2] / hop))
+    f0 = list(given.pitch_track.f0_hz)
+    f0[j0:j1 + k] = f0[j0 - k:j1]  # the long note held k frames longer; the copy then eats into the pause after it
+    track = given.pitch_track.model_copy(update={"f0_hz": tuple(f0)})
+    return given.model_copy(update={"pitch_track": track, "string": string_of(shift if written is None else written)})
+
+
+@pytest.mark.parametrize("shift, two_sections", [(0, False), (1, True)], ids=["same section", "shifted copy, next section"])
+def test_a_fast_motif_sung_late_in_its_syllable_agrees_with_its_other_use(shift, two_sections):
+    """Held-out 2078: motif 3's copy #3+1 in p11 was sung 0.29 half notes later than drawn, after a long note held 15%
+    longer, and its beads last 0.25 half notes, so frame by frame most of its frames met a neighbouring bead's level:
+    0.86-1.00 steps from its other uses, on a correct string. Neither the shift nor the step sections matter: an
+    unshifted copy in the same section fails the same way. A copy sung that late is placed within the run rule's time
+    tolerance, as a whole."""
+    given = late_motif_input(shift, two_sections)
+    rd = draw(parse_hymn(given.string.text), given.pitch_track, given.syllable_times, given.pulse_unit, given.step_size)
+    if two_sections:
+        assert {n.input_section for n in rd.note_spans} == {0, 1} and {n.section for n in rd.note_spans} == {0}
+    (pair,) = motif_pairs(rd)
+
+    report = run(given)
+
+    assert pair.same_section and abs(pair.d_steps) < config.MOTIF_STEPS / 4, pair
+    assert failing(report) == set(), [c.errors for c in report.phrases]
+
+
+@pytest.mark.parametrize("shift, two_sections", [(0, False), (1, True)], ids=["same section", "shifted copy, next section"])
+@pytest.mark.parametrize("wrong", [-1, 1])
+def test_a_fast_motif_sung_late_and_written_a_level_off_is_caught(shift, two_sections, wrong):
+    """The same late copy written a level off either way is a `motif:` error in both phrases. Frame by frame, the
+    lateness hid a copy written a level up (0.00-0.12 steps)."""
+    report = run(late_motif_input(shift, two_sections, written=shift + wrong))
+
+    for phrase in (0, 2):
+        assert any(e.startswith("motif: motif 1 ") for e in report.phrases[phrase].errors), report.phrases[phrase]
 
 
 def test_wrong_pulse_is_a_note_not_a_failure():

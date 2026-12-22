@@ -139,9 +139,39 @@ def draw_and_judge(hymn: Hymn, track: PitchTrack, syllable_times: SyllableTimes,
     return rd, stats
 
 
+def _placed(rd: Redraw, frames: np.ndarray, k: int) -> float | None:
+    """How far the measured pitch sits from the line through a motif use's frames, in cents with its unit's offset
+    left in: the median over the frames, with the use's stretch of line moved as a whole in time by the shift of at
+    most `k` frames that fits it best (the smallest median |error|; on a tie, the smaller shift). None when no shift
+    leaves MIN_FRAMES voiced frames."""
+    offset = np.array([rd.offsets.get(int(u), np.nan) for u in rd.unit[frames]])
+    line = rd.predicted[frames] + offset
+    best: tuple[float, float] | None = None
+    for shift in sorted(range(-k, k + 1), key=abs):
+        sung = frames + shift
+        inside = (sung >= 0) & (sung < len(rd.t))
+        with np.errstate(invalid="ignore"):
+            error = fold(rd.measured[sung[inside]] - line[inside] - rd.drift_cents_per_s * rd.t[sung[inside]])
+        kept = ~np.isnan(error)
+        if kept.sum() < config.MIN_FRAMES:
+            continue
+        fit = float(np.median(np.abs(error[kept])))
+        if best is None or fit < best[0]:
+            best = (fit, float(np.median(error[kept] + offset[inside][kept])))
+    return None if best is None else best[1]
+
+
 def motif_pairs(rd: Redraw) -> list[MotifPair]:
     """Each motif use is placed by its measured start pitch (its frames, through its shape) against the pitch the string
-    gives it, in the hymn's frame. Uses of one label in different chains are paired; they should agree."""
+    gives it, in the hymn's frame. Uses of one label in different chains are paired; they should agree.
+
+    A use is measured with the run rule's time tolerance (RUN_TIME_TOL half notes of its phrase), its stretch of line
+    moved as a whole (`_placed`). The syllable times fix only where each syllable starts and ends, and its notes are
+    spread evenly between; a singer who holds one note longer moves the rest of the syllable. Frame by frame, a motif of
+    short notes sung that late met its neighbours' levels: held-out 2078's #3+1, four beads of 0.25 half notes sung
+    0.29 half notes after a long note held 15% longer, sat 0.86-1.00 steps from its other uses on a correct string. One
+    shift for the whole use keeps its shape, so it cannot take up a level that is wrong; frame by frame, a frame near a
+    move could find the right level next to it."""
     hop = rd.t[1] - rd.t[0] if len(rd.t) > 1 else 1.0
     uses = []
     for m in rd.motif_spans:
@@ -149,12 +179,13 @@ def motif_pairs(rd: Redraw) -> list[MotifPair]:
         first = notes[0]
         if first.step_cents is None or first.cents is None:
             continue
-        frames = np.flatnonzero((rd.t >= first.start_s) & (rd.t < notes[-1].end_s) & ~np.isnan(rd.residual))
-        if len(frames) < config.MIN_FRAMES:
+        frames = np.flatnonzero((rd.t >= first.start_s) & (rd.t < notes[-1].end_s) & ~np.isnan(rd.predicted)
+                                & (rd.unit >= 0))
+        placed = _placed(rd, frames, int(round(config.RUN_TIME_TOL * rd.unit_of_phrase[first.phrase] / hop)))
+        if placed is None:
             continue
-        offset = np.array([rd.offsets[int(u)] for u in rd.unit[frames]])
-        measured = float(np.median(rd.residual[frames] + offset)) + first.cents  # the line at its first note, plus
-        # how far the measured pitch sits from the line through the use's frames
+        measured = placed + first.cents  # the line at its first note, plus how far the measured pitch sits from the
+        # line through the use's frames
         expected = first.cents + (m.expected_level - first.level) * first.step_cents
         uses.append((m, first, measured - expected))  # cents
     pairs = []

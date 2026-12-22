@@ -1,6 +1,6 @@
 """Regression cases for the round-trip check, on the step node's test hymns (`step_size.evaluate.test_settings`), as
-in the evaluation. The held-out misses of 2026-12-16 are seeds 1862, 1885, 1886 and 1926 (spent, so usable here);
-1, 4, 23, 197, 208, 209, 435, 506 and 586 are dev seeds. Every case runs on the synthesiser's own values, with the
+in the evaluation. The held-out misses of 2026-12-16 are seeds 1862, 1885, 1886 and 1926, and of 2026-12-22 seed 2078
+(spent, so usable here); 1, 4, 23, 197, 208, 209, 435, 506 and 586 are dev seeds. Every case runs on the synthesiser's own values, with the
 pitch node's track read from the evaluation's cache where the miss needs it (skipped when that cache is absent): no
 audio model runs."""
 
@@ -214,6 +214,27 @@ def test_a_motif_fault_across_two_merged_input_sections_is_caught(seed=197):
     for index in pair.phrases:
         assert any(e.startswith("motif: ") and str(pair.label) in e for e in report.phrases[index].errors), \
             report.phrases[index]
+
+
+@pytest.mark.parametrize("track", ["exact", "node"])
+def test_a_fast_motif_copy_sung_late_agrees_with_its_uses_in_the_section_before(track, seed=2078):
+    """Held-out 2078 (true step and pulse): motif 3 in p1, p2 and p6 (input step section 0) and its copy #3+1 in p11
+    (input section 1, the same 104 cents, so merged). The copy's four beads last 0.25 half notes each and were sung
+    0.29 half notes later than drawn (the long note before them held 15% longer), so frame by frame the copy sat
+    0.86 (exact track) to 1.00 (pitch node's track) steps from its other uses, and the correct string failed in p1, p2,
+    p6 and p11. Its level and cents were right."""
+    given = true_input(seed) if track == "exact" else true_input(seed, pitch_track=node_track(seed))
+    rd = draw(parse_hymn(given.string.text), given.pitch_track, given.syllable_times, given.pulse_unit,
+              given.step_size)
+    copy = next(m for m in rd.motif_spans if m.label == 3 and m.shift == 1)
+    assert (copy.start_level, copy.expected_level, rd.note_spans[copy.first_note].input_section) == (1, 1, 1)
+    pairs = [m for m in motif_pairs(rd) if m.label == 3 and 10 in m.phrases]
+    assert len(pairs) == 3 and all(m.same_section for m in pairs)
+
+    report = run(given)
+
+    assert max(abs(m.d_steps) for m in pairs) < config.MOTIF_STEPS / 2, [m.d_steps for m in pairs]
+    assert failing(report) == set()
 
 
 def planted_move(seed: int, phrase: int, delta: int):

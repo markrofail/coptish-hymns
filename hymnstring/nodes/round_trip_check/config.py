@@ -17,7 +17,8 @@ REFIT_MIN_NOTES = 6  # a step section needs this many measured notes before its 
 RUN_HALF_NOTES = 1.25  # a phrase fails when this long a stretch of its voiced frames is more than RUN_BAD_STEPS off;
 # dev correct at most 0.98 | 0.90 (slides between distant levels, not tracker noise)
 RUN_BAD_STEPS = 0.5  # how far off a frame is "off", in steps
-RUN_TIME_TOL = 0.25  # a frame is also fine when the line is right within this many half notes of it, in time
+RUN_TIME_TOL = 0.25  # a frame is also fine when the line is right within this many half notes of it, in time; a
+# motif use is placed with the line moved as a whole by up to this much (compare.motif_pairs)
 RUN_MAX_GAP_FRAMES = 2  # unvoiced frames bridged inside a run
 MED_STEPS = 0.4  # a phrase fails when its median error is over this, in steps, a vibrato note counted at its centre;
 # dev correct at most 0.24 | 0.18 (frame by frame, as before Task 5: 0.35 on 0-199, 0.47 on held-out 1862)
