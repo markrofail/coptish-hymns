@@ -125,7 +125,7 @@ def test_a_phrase_the_record_cannot_hold_alone_is_refused_and_says_why(monkeypat
         raise ValidationError.from_exception_data("ReviewRecord", [{"type": "value_error", "loc": (), "input": 0, "ctx": {"error": ValueError("x")}}])
 
     monkeypatch.setattr("hymnstring.review.fixes.ReviewRecord", refuse)
-    with pytest.raises(FixRefused, match="another line"):
+    with pytest.raises(FixRefused, match="cannot be recorded as a fix on its own"):
         fix(two_phrases(), "v #1[2 ^ 1] 4", phrase_id="p2")
 
 
@@ -135,3 +135,43 @@ def test_coptic_text_survives():
 
     assert "ⲗⲏ" in record.after
     assert ReviewRecord.model_validate_json(record.model_dump_json()) == record
+
+
+def test_the_guard_message_is_neutral_and_keeps_the_detail(monkeypatch):
+    def refuse(**_):
+        raise ValidationError.from_exception_data("ReviewRecord", [{"type": "value_error", "loc": (), "input": 0, "ctx": {"error": ValueError("x")}}])
+
+    monkeypatch.setattr("hymnstring.review.fixes.ReviewRecord", refuse)
+    with pytest.raises(FixRefused) as refused:
+        fix(two_phrases(), "v #1[2 ^ 1] 4", phrase_id="p2")
+    message = str(refused.value)
+    assert "copies a motif" not in message
+    assert "Detail:" in message
+
+
+def test_a_problem_already_in_an_untouched_line_does_not_block_a_fix():
+    broken = HymnString.model_construct(
+        format_version=1,
+        phrases=(
+            PhraseString(phrase_id="p1", direction="ltr", notation="2 ^"),  # ends on a move
+            PhraseString(phrase_id="p2", direction="ltr", notation="2 ^ 2"),
+        ),
+    )
+
+    new, record = fix(broken, "2 ^ 4", phrase_id="p2")
+
+    assert record.after == "2 ^ 4"
+    assert new.phrases[1].notation == "2 ^ 4"
+    assert new.phrases[0].notation == "2 ^"
+
+
+def test_a_problem_the_fix_introduces_still_blocks_even_when_others_exist():
+    broken = HymnString.model_construct(
+        format_version=1,
+        phrases=(
+            PhraseString(phrase_id="p1", direction="ltr", notation="2 ^"),
+            PhraseString(phrase_id="p2", direction="ltr", notation="2 ^ 2"),
+        ),
+    )
+    with pytest.raises(FixRefused, match="p2"):
+        fix(broken, "2 ^", phrase_id="p2")

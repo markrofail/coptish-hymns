@@ -15,6 +15,14 @@ class FixRefused(Exception):
     """The fix was not saved. The message is the reason, safe to show the cantor."""
 
 
+def _problems_of(string: HymnString) -> set[tuple[str, str, str]]:
+    """The validation problems the hymn string already has, so a fix is judged on what it adds."""
+    try:
+        return {(p.phrase_id, p.rule, p.message) for p in validate(parse_hymn(string.text))}
+    except NotationError:
+        return set()
+
+
 def apply_fix(
     string: HymnString,
     text: PreparedText,
@@ -43,7 +51,8 @@ def apply_fix(
         hymn = parse_hymn("\n".join(lines))
     except NotationError as error:
         raise FixRefused(str(error)) from error
-    problems = validate(hymn)
+    existing = _problems_of(string)
+    problems = [p for p in validate(hymn) if (p.phrase_id, p.rule, p.message) not in existing]
     if problems:
         raise FixRefused("invalid notation: " + "; ".join(f"{p.phrase_id} {p.rule}: {p.message}" for p in problems))
 
@@ -52,7 +61,13 @@ def apply_fix(
         match = _LINE.fullmatch(line)
         assert match is not None, line  # the writer's own output
         phrases.append(PhraseString(phrase_id=match[1], direction=match[2], notation=match[3]))  # type: ignore[arg-type]
-    new = HymnString(format_version=string.format_version, phrases=tuple(phrases))
+    try:
+        new = HymnString(format_version=string.format_version, phrases=tuple(phrases))
+    except ValidationError as error:
+        if not existing:
+            raise FixRefused(f"invalid notation: {error.errors()[0]['msg']}") from error
+        # Lines this fix does not touch were already invalid and the fix adds no problem of its own.
+        new = HymnString.model_construct(format_version=string.format_version, phrases=tuple(phrases))
     canonical = next(p.notation for p in new.phrases if p.phrase_id == phrase_id)
     if canonical == current.notation:
         raise FixRefused("the fix does not change the notation")
@@ -70,8 +85,7 @@ def apply_fix(
         )
     except ValidationError as error:
         raise FixRefused(
-            f"phrase {phrase_id} cannot be saved as a fix because it depends on another line "
-            "(for example it copies a motif from an earlier phrase). Write the motif out in full "
-            f"or fix the earlier phrase too. Detail: {error.errors()[0]['msg']}"
+            f"phrase {phrase_id} cannot be recorded as a fix on its own. "
+            f"Detail: {error.errors()[0]['msg']}"
         ) from error
     return new, record
