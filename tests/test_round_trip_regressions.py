@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 
 from hymnstring.contracts import PitchTrack, RoundTripInput
-from hymnstring.contracts.audio import StepSize
+from hymnstring.contracts.audio import PulseSection, PulseUnit, StepSize
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text
-from hymnstring.nodes.round_trip_check import config, run
+from hymnstring.nodes.round_trip_check import config, redraw, run
 from hymnstring.nodes.round_trip_check.compare import fails, motif_pairs, phrase_stats
 from hymnstring.nodes.round_trip_check.evaluate import FAULTS_PER_KIND
 from hymnstring.nodes.round_trip_check.faults import plant, to_string
@@ -117,6 +117,25 @@ def test_a_syllable_sung_across_a_tempo_change_is_laid_out_at_each_phrases_tempo
     fast, slow = (s.half_note_s for s in given.pulse_unit.sections)
     assert rd.unit_of_phrase[4:7] == (fast, fast, slow)
     assert failing(report) == set()
+
+
+def test_a_layout_that_cycles_takes_the_earliest_state_of_the_cycle_whatever_the_pass_cap(monkeypatch):
+    """Dev seed 32 with the pulse node's own sections: p7's share of time swings between the fast and slow section on
+    every pass (never settles), so the cap decided the verdict (p7 failed at 4 passes, passed at 3 and 5). A repeated
+    assignment now stops the loop at the earliest state of the cycle: pass 0's, which matches the truth."""
+    given = true_input(32)
+    node_pulse = PulseUnit(source="note_durations", sections=(
+        PulseSection(start_s=0.0, end_s=32.13298018422463, half_note_s=0.24870316717168428, confidence=1.0),
+        PulseSection(start_s=32.13298018422463, end_s=118.6366875, half_note_s=0.3425612212744445, confidence=1.0)))
+    hymn = parse_hymn(given.string.text)
+
+    units = {}
+    for passes in (3, 4, 5):
+        monkeypatch.setattr(redraw, "LAYOUT_PASSES", passes)
+        units[passes] = draw(hymn, given.pitch_track, given.syllable_times, node_pulse, given.step_size).unit_of_phrase
+
+    assert units[3] == units[4] == units[5]
+    assert units[3][5:7] == (node_pulse.sections[0].half_note_s, node_pulse.sections[1].half_note_s)  # as the truth
 
 
 def test_a_long_note_just_past_a_tempo_change_does_not_carry_its_phrase_over():

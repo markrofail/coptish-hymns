@@ -175,7 +175,7 @@ def _layout(ev: _Events, times: np.ndarray, pulse: _ByTime) -> tuple[np.ndarray,
 
     A first pass at one tempo gives each phrase the pulse section holding most of its time. The syllables are then
     laid out at those units, and again whenever that layout puts a phrase in another section, until the two agree
-    (at most LAYOUT_PASSES times): one syllable sung through a whole phrase and across a tempo change can put most of
+    (at most LAYOUT_PASSES times; a layout that cycles stops at the cycle's earliest state): one syllable sung through a whole phrase and across a tempo change can put most of
     that phrase past the change at one tempo, though it is sung before it (dev seed 208)."""
     n, nsyl = len(ev.length), len(ev.syl_first)
     if nsyl != len(times):
@@ -187,14 +187,22 @@ def _layout(ev: _Events, times: np.ndarray, pulse: _ByTime) -> tuple[np.ndarray,
         _spread(times[k][0], max(times[k + 1][0] if k + 1 < nsyl else times[k][1], times[k][1]), rng,
                 ev.length[rng], starts, ends)
     unit = np.full(ev.n_phrases, float(np.median(pulse.values)))
-    for done in range(LAYOUT_PASSES):
+    seen: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []  # each assignment so far, with the layout at it
+    for _ in range(LAYOUT_PASSES):
         chosen = _share_of_time(ev, starts, ends, pulse)
         again = unit.copy()
         again[chosen >= 0] = pulse.values[chosen[chosen >= 0]]
-        if done and np.array_equal(again, unit):
+        if seen and np.array_equal(again, unit):
+            break
+        # an assignment seen before is a cycle (dev seeds 32 and 257 swing between two forever): stop at the earliest
+        # state of the cycle, which does not depend on the pass cap
+        before = next((k for k, state in enumerate(seen) if np.array_equal(again, state[0])), None)
+        if before is not None:
+            unit, starts, ends = seen[before]
             break
         unit = again
         starts, ends = _at_units(ev, times, ev.length * unit[ev.phrase])
+        seen.append((unit, starts, ends))
     return starts, ends, unit
 
 
