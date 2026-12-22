@@ -28,6 +28,8 @@ def test_every_phrase_is_one_text_line():
 
 
 def _sound(text, silent=(), added=()):
+    assert all(0 <= p <= len(text) for p, _ in (*silent, *added))
+    assert all(text[p] == l for p, l in silent)
     return SyllableSound(syllable_index=0, sounds=("a",), romanised="a",
                          silent=tuple(LetterFlag(position=p, letter=l) for p, l in silent),
                          added=tuple(LetterFlag(position=p, letter=l) for p, l in added))
@@ -105,3 +107,46 @@ def test_case_inputs(monkeypatch, tmp_path):
 def test_seeds_outside_the_ranges_are_refused(seed, tmp_path):
     with pytest.raises(ValueError):
         case(seed, "node", tmp_path)
+
+
+def test_heard_reads_the_file_the_second_time(monkeypatch, tmp_path):
+    _stub(monkeypatch)
+    first = heard(4000, tmp_path)
+    monkeypatch.setattr(hymns, "_sing_and_hear", lambda seed: pytest.fail("must read the cache file"))
+    second = heard(4000, tmp_path)
+    assert second is not first
+    assert second == first
+
+
+def test_cache_is_a_miss_when_the_hymn_or_settings_or_version_change(monkeypatch, tmp_path):
+    calls = _stub(monkeypatch)
+    heard(4000, tmp_path)
+    original = hymns.interpreter_hymn
+    string, settings = original(4000)
+
+    monkeypatch.setattr(hymns, "interpreter_hymn",
+                        lambda seed: (string, settings.model_copy(update={"base_hz": settings.base_hz + 1})))
+    heard(4000, tmp_path)
+    assert calls == [4000, 4000]  # changed settings: recomputed
+
+    other = string.model_copy(update={"phrases": string.phrases[::-1]})
+    monkeypatch.setattr(hymns, "interpreter_hymn", lambda seed: (other, settings))
+    heard(4000, tmp_path)
+    assert len(calls) == 3  # changed hymn: recomputed
+
+    monkeypatch.setattr(hymns, "interpreter_hymn", original)
+    heard(4000, tmp_path)
+    assert len(calls) == 4  # the file now holds the other hymn
+    heard(4000, tmp_path)
+    assert len(calls) == 4  # same hymn and settings: served
+    monkeypatch.setattr(hymns, "CACHE_VERSION", hymns.CACHE_VERSION + 1)
+    heard(4000, tmp_path)
+    assert len(calls) == 5  # a bumped version: recomputed
+
+
+def test_synthetic_sounds_names_a_syllable_count_mismatch():
+    string, settings = interpreter_hymn(4000)
+    text = synthetic_text(string, settings)
+    short = text.model_copy(update={"syllables": text.syllables + (text.syllables[-1],)})
+    with pytest.raises(ValueError, match="syllables"):
+        synthetic_sounds(string, short)

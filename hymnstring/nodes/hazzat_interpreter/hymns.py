@@ -6,6 +6,7 @@ pitch, onset, pulse, step and miner nodes find is cached as JSON under `work/int
 (delete it when an audio node changes).
 """
 
+import hashlib
 import json
 import random
 import tempfile
@@ -51,6 +52,7 @@ PHRASES = 4
 DEV = range(4000, 4050)
 HELD_OUT = range(4100, 4150)
 DEFAULT_CACHE = work_dir() / "interp-eval-cache"
+CACHE_VERSION = 1  # bump by hand when the audio chain (a node, or `_sing_and_hear`) changes what it finds
 
 
 def interpreter_hymn(seed: int) -> tuple[HymnString, SynthSettings]:
@@ -78,6 +80,8 @@ def synthetic_sounds(string: HymnString, text: PreparedText) -> Sounds:
         for event in chained.flat.events
         if isinstance(event, FlatNote) and isinstance(event.lyric, Syllable)
     ]
+    if len(written) != len(text.syllables):
+        raise ValueError(f"the string writes {len(written)} syllables but the text has {len(text.syllables)} syllables")
     syllables = []
     for i, syllable in enumerate(text.syllables):
         sounds = word_sounds((syllable.text,), (False,))[0] or ("a",)
@@ -131,15 +135,24 @@ def _sing_and_hear(seed: int) -> Heard:
 
 
 def heard(seed: int, cache: Path) -> Heard:
-    """The seed's measurements, from the cache or, on a miss, from singing and hearing the hymn."""
+    """The seed's measurements, from the cache or, on a miss, from singing and hearing the hymn.
+
+    The cache file holds a fingerprint of the hymn's text, its settings and `CACHE_VERSION`; a file with another
+    fingerprint is a miss and is overwritten. A change to the audio-node code is not seen by the fingerprint:
+    bump `CACHE_VERSION` or delete the cache."""
+    string, settings = interpreter_hymn(seed)
+    fingerprint = hashlib.sha256(
+        f"{CACHE_VERSION}\n{string.text}\n{settings.model_dump_json()}".encode()).hexdigest()
     path = cache / "plain" / f"{seed}.json"
     if path.exists():
         parts = json.loads(path.read_text())
-        return Heard(*(model.model_validate(parts[name]) for name, model in _PARTS))
+        if parts.get("fingerprint") == fingerprint:
+            return Heard(*(model.model_validate(parts[name]) for name, model in _PARTS))
     found = _sing_and_hear(seed)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps({name: getattr(found, name).model_dump(mode="json") for name, _ in _PARTS}))
+    temporary.write_text(json.dumps({"fingerprint": fingerprint,
+                                     **{name: getattr(found, name).model_dump(mode="json") for name, _ in _PARTS}}))
     temporary.rename(path)
     return found
 
