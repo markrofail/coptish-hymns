@@ -211,3 +211,83 @@ def test_glide_after_a_vibrato_note_tells_abrupt_from_slope():
     assert slope.candidates[2].glide_ms >= 40
     (into,) = hymn_evidence(given(["ⲁ:2 ^2 2 !v ~2"]))
     assert into.candidates[2].glide_ms < config.ABRUPT_MS
+
+
+def _cand(number, *, kind="note", at=0.0, length=2.0, move=None, glide=None, vibrato=None):
+    from hymnstring.nodes.hazzat_interpreter.evidence import Candidate
+    return Candidate(number, kind, at, length, None, None, None if kind == "pause" else 1.0, move, glide, vibrato,
+                     "syllable_start", 1.0)
+
+
+def test_slope_glide_uses_only_the_moves_the_hymn_specifies():
+    from hymnstring.nodes.hazzat_interpreter.evidence import hymn_slope_glide
+    row = [
+        _cand(1), _cand(2, move=1.0, glide=40), _cand(3, move=-1.0, glide=60),
+        _cand(4, move=1.0, glide=500, vibrato=1.0),   # vibrato on the move: out
+        _cand(5, move=1.0, glide=300),                # follows a vibrato note: out
+        _cand(6, move=0.4, glide=900),                # under 0.5 steps: out
+        _cand(7, move=1.0, glide=None),               # null glide: out
+        _cand(8, move=1.0, glide=80),
+        _cand(9, kind="pause"), _cand(10, move=1.0, glide=700),  # straight after a pause: out
+    ]
+    # kept: 40, 60, 80 -> the 75th percentile (linear) is 70
+    assert hymn_slope_glide([row]) == 70
+    assert hymn_slope_glide([row, [_cand(1), _cand(2, move=1.0, glide=100)]]) == 80
+
+
+def test_slope_glide_is_none_without_a_specified_move():
+    from hymnstring.nodes.hazzat_interpreter.evidence import hymn_slope_glide
+    assert hymn_slope_glide([[_cand(1), _cand(2, move=0.2, glide=50), _cand(3, move=1.0, glide=None)]]) is None
+    assert hymn_slope_glide([]) is None
+
+
+def test_expect_is_the_slope_glide_capped_by_a_quarter_of_the_source():
+    from hymnstring.nodes.hazzat_interpreter.evidence import add_expect
+    row = [_cand(1, length=2.0), _cand(2, length=0.5, move=1.0, glide=10), _cand(3, length=1.0, move=1.0, glide=10)]
+    out = add_expect(row, 0.3, 60)
+    assert out[0].expect_ms is None
+    assert out[1].expect_ms == 60            # source 2.0 hn = 600 ms; a quarter is 150
+    assert out[2].expect_ms == 38            # source 0.5 hn = 150 ms; a quarter is 37.5
+    assert [c.expect_ms for c in add_expect(row, 0.3, None)] == [None, None, None]
+
+
+def test_expect_is_left_off_a_move_after_a_pause_or_without_a_glide():
+    from hymnstring.nodes.hazzat_interpreter.evidence import add_expect
+    row = [_cand(1), _cand(2, kind="pause"), _cand(3, move=1.0, glide=10), _cand(4, move=1.0, glide=None)]
+    assert [c.expect_ms for c in add_expect(row, 0.3, 60)] == [None] * 4
+
+
+def test_vibrato_hidden_glide_is_none_and_prints_a_dash():
+    from hymnstring.nodes.hazzat_interpreter.evidence import _Raw, _glide_ms
+    data = given(["ⲁ:2 ^ ~2"])
+    a = _Raw("note", 0.0, 0.6, 0, "x", 1.0, cents=0.0, vibrato_cents=150.0)
+    b = _Raw("note", 0.6, 1.2, 1, "x", 1.0, cents=150.0, vibrato_cents=150.0)
+    assert _glide_ms(data, a, b, 150.0) is None  # the vibrato bands cover the whole 1-step move
+    from dataclasses import replace
+    (ev,) = hymn_evidence(data)
+    shown = replace(ev, candidates=(replace(ev.candidates[0], glide_ms=None, move_steps=1.0, expect_ms=None),))
+    assert "move 1.0 glide - " in evidence_text(shown)
+
+
+def test_hymn_evidence_carries_the_slope_glide_and_prints_it_rounded():
+    found = hymn_evidence(given(["ⲁ:2 ^ 2 ^ 2 v 2", "v2 ⲉ:2 ^ 2"], slope_s=0.12))
+    glides = {ev.slope_glide_ms for ev in found}
+    assert len(glides) == 1
+    (g,) = glides
+    assert g is not None and g % 10 == 0 and 30 <= g <= 130
+    for ev in found:
+        assert f"Slope glide in this hymn: about {g} ms." in evidence_text(ev)
+    moved = [c for ev in found for c in ev.candidates if c.glide_ms is not None]
+    assert moved and all(c.expect_ms is not None and c.expect_ms <= g for c in moved)
+    assert f"glide {moved[0].glide_ms} (expect {moved[0].expect_ms})" in evidence_text(found[0])
+
+
+def test_no_measured_slope_prints_none_measured():
+    (ev,) = hymn_evidence(given(["ⲁ:2 2"]))
+    assert ev.slope_glide_ms is None
+    assert "Slope glide in this hymn: none measured." in evidence_text(ev)
+
+
+def test_evidence_text_with_expect_is_deterministic():
+    data = given(["ⲁ:2 ^ 2 !^ 2", "v2 ⲉ:2 ~2"], slope_s=0.12)
+    assert [evidence_text(e) for e in hymn_evidence(data)] == [evidence_text(e) for e in hymn_evidence(data)]

@@ -74,7 +74,7 @@ syllable = (letters | "<+" letters ">" | "<-" letters ">")+
 
 Go through the candidates in order, checking each against the contour, and decide:
 - **Move size**, from the measured move: under 0.5 steps is no move; 0.5 to under 1.5 is 1 level; from 1.5 steps up, the nearest whole number (1.5–2.4 is 2, 2.5–3.4 is 3). Write a move of more than one level only when the leap is at least 1.5 steps.
-- **Abrupt**: write `!` only when the move is truly abrupt: its glide is near 0 ms where the phrase's other moves glide. Smooth glides are usually 20–60 ms, alike across a hymn, and shorter between very short notes. A glide of half the phrase's usual or more is a slope, and so is a very long one (over 100 ms, often from vibrato). A move straight after a pause has no glide to judge: write a slope.
+- **Abrupt**: write `!` when the glide is under half its expect value; otherwise a slope. A move straight after a pause, or with glide `-`, is a slope.
 - **Vibrato**: `~` for a candidate with a vibrato value, over its whole length. When the detector split one vibrato note into short candidates (the contour swings up and down around one level), write one `~` note, not three short notes.
 - **Re-sung**: two candidates on the same level are two notes, `2 2`, never `4`.
 - **Lengths**: round each to the nearest whole half note. Notes clearly shorter than a half note (under about 0.75) are fast.
@@ -103,7 +103,7 @@ Return `{"notation": "…", "reason": "…"}`. `"notation"` holds only this phra
 
 # Examples
 
-Two syllables; moves of 1.0 steps (glide 40) and 2.1 steps (glide 0); a re-sung note; a breath:
+Two syllables; moves of 1.0 steps (glide 40, expect 40) and 2.1 steps (glide 0, expect 40); a re-sung note; a breath:
 ```notation
 ⲁ:2 ^ ⲛⲉ:1 !^2 2 2 .2
 ```
@@ -115,7 +115,7 @@ Join 0.2 steps; one candidate of 4.0 whose contour holds 2.0 for 8 samples, then
 ```notation
 = ⲙⲁⲣ:2 v 2
 ```
-Last line: three 1.0 notes, each +1.0 steps above the last (glide 60); then -2.4 steps (glide 60) to the last candidate, 6.7 long, whose syllable lasts 4.0:
+Last line: three 1.0 notes, each +1.0 steps above the last (glide 60, expect 60); then -2.4 steps (glide 60, expect 60) to the last candidate, 6.7 long, whose syllable lasts 4.0:
 ```notation
 (ⲉ:1)x3^ v2 ⲁⲙ<-ϩ>:4
 ```

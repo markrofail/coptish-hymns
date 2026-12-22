@@ -132,3 +132,9 @@ def test_a_fast_run_with_near_equal_beads_stays_one_group(monkeypatch):
     assert out.count(">") == 1, out
     monkeypatch.setattr(config, "SPLIT_BEAD_TOL", None)
     assert baseline_phrase(_evidence(_run([0.5, 0.5, 0.25, 0.25]), syllable_end=9.0)).count(">") == 1
+
+
+def test_a_move_with_no_glide_or_expect_is_a_slope_in_the_baseline():
+    cands = [_fast(1, 0.0, 2.0, lyric="ⲁ", syllable=0), _fast(2, 2.0, 2.0, move_steps=1.0, glide_ms=None, expect_ms=None)]
+    out = baseline_phrase(_evidence(cands))
+    assert "!" not in out and "^" in out

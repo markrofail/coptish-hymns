@@ -6,7 +6,8 @@ pitch, note names and BPM never reach the text. The glide time is a duration of 
 
 import math
 import statistics
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from hymnstring.contracts import InterpreterInput
@@ -46,6 +47,7 @@ class Candidate:
     vibrato_steps: float | None
     cause: str
     confidence: float
+    expect_ms: int | None = None  # the glide a slope would have here: min(slope glide, source length / 4)
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,7 @@ class PhraseEvidence:
     join_glide_ms: int | None
     join_gap_hn: float | None
     patterns: tuple[str, ...]
+    slope_glide_ms: int | None = None  # the hymn's slope glide G, rounded to 10 ms
 
 
 def _times(data: InterpreterInput) -> dict[int, object]:
@@ -192,7 +195,7 @@ def _glide_ms(data: InterpreterInput, a: _Raw, b: _Raw, step_cents: float) -> in
                       for r, sign in ((a, 1 if b.cents > a.cents else -1), (b, -1 if b.cents > a.cents else 1)))
     hidden = abs(edge_a - a.cents) + abs(edge_b - b.cents)
     if reach <= hidden:
-        return 0
+        return None  # the vibrato bands cover the whole move: nothing to measure
     lo, hi = sorted((edge_a, edge_b))
     between = sum(1 for _, c in frames[left + 1:entered] if c is not None and lo < c < hi)
     return round(between * hop_ms * 0.5 / ((reach - hidden) / reach)) if between else 0
@@ -229,6 +232,47 @@ def _raw_candidates(data: InterpreterInput, window: PhraseWindow) -> list[_Raw]:
             raw.end_s = min(raw.end_s, end)
         out.append(raw)
     return [r for r in out if r.end_s > r.start_s]
+
+
+def _slope_moves(cands: Iterable[Candidate]):
+    """(source, candidate, after_pause) for each candidate that moves from an earlier pitched note."""
+    source: Candidate | None = None
+    paused = False
+    for c in cands:
+        if c.kind == "pause":
+            paused = True
+            continue
+        if c.steps is None:
+            continue
+        if source is not None and c.move_steps is not None:
+            yield source, c, paused
+        source = c
+        paused = False
+
+
+def hymn_slope_glide(rows: Iterable[Sequence[Candidate]]) -> int | None:
+    """G: the 75th percentile of the glide over the moves the hymn specifies, rounded to 10 ms.
+
+    Specified moves are between two notes with no vibrato, with no pause between, of at least SAME_STEPS and with a
+    measured glide.
+    """
+    glides = [c.glide_ms for row in rows for source, c, paused in _slope_moves(row)
+              if not paused and c.glide_ms is not None and source.vibrato_steps is None and c.vibrato_steps is None
+              and abs(c.move_steps) >= config.SAME_STEPS]
+    if not glides:
+        return None
+    g = glides[0] if len(glides) == 1 else statistics.quantiles(glides, n=4, method="inclusive")[2]
+    return int(round(g / 10.0)) * 10
+
+
+def add_expect(cands: Sequence[Candidate], half_note_s: float, slope_glide: int | None) -> tuple[Candidate, ...]:
+    """E = min(G, source length in ms / 4) for each move that has a glide and follows a note directly."""
+    expect = {}
+    if slope_glide is not None:
+        for source, c, paused in _slope_moves(cands):
+            if not paused and c.glide_ms is not None:
+                expect[c.number] = round(min(slope_glide, source.length_hn * half_note_s * 1000 / 4))
+    return tuple(replace(c, expect_ms=expect.get(c.number)) for c in cands)
 
 
 def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
@@ -283,6 +327,9 @@ def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
                                    r.cause, r.confidence))
         rows.append(cands)
 
+    slope_glide = hymn_slope_glide(rows)
+    rows = [list(add_expect(cands, hn, slope_glide)) for (_, hn, _, _, _), cands in zip(built, rows)]
+
     # label spans by phrase and candidate number, for patterns
     def labels(span) -> list[str]:
         hits: dict[str, list[int]] = {}
@@ -330,7 +377,7 @@ def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
         result.append(PhraseEvidence(
             k, window.phrase_id, line.text, len(windows), window.start_s, window.end_s, hn, step,
             tuple(views), tuple(cands), join_steps, join_glide, join_gap,
-            tuple(text for touched, text in pattern_lines if window.phrase_id in touched)))
+            tuple(text for touched, text in pattern_lines if window.phrase_id in touched), slope_glide))
     return tuple(result)
 
 
@@ -348,9 +395,13 @@ def evidence_text(ev: PhraseEvidence) -> str:
     out.append("Contour per syllable, every 0.25 half notes (· unvoiced):")
     for s in ev.syllables:
         out.append(f"  s{s.index}: " + " ".join("·" if v is None else f"{v:.1f}" for v in s.contour))
+    out.append("Slope glide in this hymn: " + ("none measured." if ev.slope_glide_ms is None
+                                                 else f"about {ev.slope_glide_ms} ms."))
     out.append("Candidates (n, kind, at, length, steps, move, glide ms, vibrato steps, cause, confidence, lyric):")
     for c in ev.candidates:
         glide = "-" if c.glide_ms is None else str(c.glide_ms)
+        if c.expect_ms is not None:
+            glide += f" (expect {c.expect_ms})"
         out.append(f"  n{c.number} {c.kind} at {_f(c.start_hn)} length {_f(c.length_hn)} steps {_f(c.steps)} "
                    f"move {_f(c.move_steps)} glide {glide} vibrato {_f(c.vibrato_steps)} cause {c.cause} "
                    f"confidence {c.confidence:.2f}" + (f" lyric {c.lyric}" if c.lyric else ""))
