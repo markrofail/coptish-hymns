@@ -291,3 +291,20 @@ def test_no_measured_slope_prints_none_measured():
 def test_evidence_text_with_expect_is_deterministic():
     data = given(["ⲁ:2 ^ 2 !^ 2", "v2 ⲉ:2 ~2"], slope_s=0.12)
     assert [evidence_text(e) for e in hymn_evidence(data)] == [evidence_text(e) for e in hymn_evidence(data)]
+
+
+def test_join_carries_an_expect_value_like_a_candidate():
+    found = hymn_evidence(given(["ⲁ:2 ^ 2 ^ 2 v 2", "v2 ⲉ:2 ^ 2"], slope_s=0.12))
+    first, second = found
+    assert first.join_expect_ms is None
+    g = second.slope_glide_ms
+    last = [c for c in first.candidates if c.kind == "note"][-1]
+    want = round(min(g, last.length_hn * first.half_note_s * 1000 / 4))
+    assert second.join_expect_ms == want
+    assert f"glide {second.join_glide_ms} (expect {want}), gap" in evidence_text(second)
+
+
+def test_join_without_a_measured_glide_prints_a_dash_and_no_expect():
+    (ev,) = hymn_evidence(given(["ⲁ:2 2"]))
+    assert ev.join_expect_ms is None
+    assert "none measured" in evidence_text(ev)

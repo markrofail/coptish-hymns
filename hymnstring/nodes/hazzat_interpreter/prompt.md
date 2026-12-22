@@ -107,7 +107,7 @@ Two syllables; moves of 1.0 steps (glide 40, expect 40) and 2.1 steps (glide 0, 
 ```notation
 ⲁ:2 ^ ⲛⲉ:1 !^2 2 2 .2
 ```
-Join -1.1 steps, glide 40; two candidates of 0.5 on one level; three of 0.67 with -1.0 before the third; a held 4.0 with vibrato after +0.9:
+Join -1.1 steps, glide 40 (expect 40); two candidates of 0.5 on one level; three of 0.67 with -1.0 before the third; a held 4.0 with vibrato after +0.9:
 ```notation
 v >1{ⲡⲓ:* *} >2{ϣⲁ:* * v *} ^ ~4
 ```

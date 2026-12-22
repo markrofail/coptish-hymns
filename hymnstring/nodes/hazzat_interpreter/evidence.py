@@ -78,6 +78,7 @@ class PhraseEvidence:
     join_gap_hn: float | None
     patterns: tuple[str, ...]
     slope_glide_ms: int | None = None  # the hymn's slope glide G, rounded to 10 ms
+    join_expect_ms: int | None = None  # min(G, previous phrase's last note length in ms / 4)
 
 
 def _times(data: InterpreterInput) -> dict[int, object]:
@@ -365,7 +366,7 @@ def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
             views.append(SyllableView(
                 i, syllables[i].text, lyric_form(syllables[i].text, sounds[i]), " ".join(sounds[i].sounds),
                 (t.start_s - window.start_s) / hn, (end - t.start_s) / hn, tuple(contour)))
-        join_steps = join_glide = join_gap = None
+        join_steps = join_glide = join_gap = join_expect = None
         notes = [r for r in raws if r.kind == "note"]
         first = notes[0] if notes else None
         if previous_last is not None and previous_last.cents is not None \
@@ -373,11 +374,13 @@ def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
             join_steps = round((first.cents - previous_last.cents) / step, 1) + 0.0
             join_glide = _glide_ms(data, previous_last, first, step)
             join_gap = max(0.0, (first.start_s - previous_last.end_s) / hn)
+            if join_glide is not None and slope_glide is not None:
+                join_expect = round(min(slope_glide, (previous_last.end_s - previous_last.start_s) * 1000 / 4))
         previous_last = notes[-1] if notes else None
         result.append(PhraseEvidence(
             k, window.phrase_id, line.text, len(windows), window.start_s, window.end_s, hn, step,
             tuple(views), tuple(cands), join_steps, join_glide, join_gap,
-            tuple(text for touched, text in pattern_lines if window.phrase_id in touched), slope_glide))
+            tuple(text for touched, text in pattern_lines if window.phrase_id in touched), slope_glide, join_expect))
     return tuple(result)
 
 
@@ -409,7 +412,9 @@ def evidence_text(ev: PhraseEvidence) -> str:
         out.append("Join from the previous phrase: none measured")
     else:
         glide = "-" if ev.join_glide_ms is None else str(ev.join_glide_ms)
-        out.append(f"Join from the previous phrase's last note: {_f(ev.join_steps)} steps, glide {glide} ms, "
+        if ev.join_expect_ms is not None:
+            glide += f" (expect {ev.join_expect_ms})"
+        out.append(f"Join from the previous phrase's last note: {_f(ev.join_steps)} steps, glide {glide}, "
                    f"gap {_f(ev.join_gap_hn)} half notes")
     out.append("Patterns:" + ("" if ev.patterns else " none"))
     out.extend(f"  {p}" for p in ev.patterns)
