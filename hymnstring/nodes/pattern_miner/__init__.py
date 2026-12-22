@@ -15,9 +15,9 @@ Known limits.
   under 5 notes or one with no move. Short motifs are left to the interpreter.
 - D10: one unpitched note breaks repeats shorter than `MIN_NOTES` + 2 notes.
 - D2: an edit is one mismatched pair, one split or one merge. A longer variation is reported as two shorter patterns.
-- A split whose first part keeps the whole note's length within `LENGTH_TOL` can't be joined, because joins start
-  from the last pair of a run. `LENGTH_TOL` = 0.41, under log2(4/3), covers a 4 sung as 3 + 1, and no wider split.
-  The same tight tolerance loses matches when timing wobbles: see the realism figures below.
+- A split such as a 4 sung as 3 + 1, one note sung as two whose longer part sits within `LENGTH_TOL` of the
+  original, can't be joined: the longer part pairs with the original, and joins start only from the last pair of a
+  run. Seed 3077 is the example. `LENGTH_TOL` 0.41, under log2(4/3), would join it, but costs realism (`config.py`).
 - D13: levels have no fixed pitch across a step change, so the kind of a pattern whose copies lie in different
   tempo-and-step sections is only approximate. The planted set keeps each pattern inside one section (tested), so
   the figures below don't measure this.
@@ -33,20 +33,23 @@ Known limits.
   sees exactly the planted links. Because of that filtering, the 95% bars test the miner's resilience to noise
   and to look-alikes beyond the test set's tolerances, not chance repeats in real music. Measured on plain
   110-note background walks (seeds 3000-3149, 1 edit, 5 and 8 notes), the matcher finds 0.21 chance matches per
-  100 notes at the test set's tolerances (21% of hymns hold one) and 0.06 at the miner's tuned ones (6.7%). The
-  rate grows with the square of the length: about 50 per 1500 notes at the test set's tolerances.
+  100 notes at the test set's tolerances (21% of hymns hold one) and 0.10 at the miner's own (11%). The rate
+  grows with the square of the length: about 50 per 1500 notes at the test set's tolerances.
 - Figures (Task 7; settings and the figure for each alternative in `config.py`). Planted hymns, true inputs:
-  - choose seeds 3000-3149, plain: found 379/379 = 1.000, real 379/379 = 1.000; kind right 370 of 379 found
-    (exact against near); distractors reported 0; library marking fewer of a rising or falling run 19/19.
-  - the same with `realistic` (no bar): found 209/379 = 0.551, real 214/230 = 0.930; kind right 158 of 209;
-    distractors reported 1; library marking fewer 10/19.
-  - confirm seeds 3150-3299, run once, plain: found 378/379 = 0.997, real 378/378 = 1.000; kind right 371 of 378;
-    distractors reported 0; library marking fewer 20/20. The miss (3219) is a near pair with a merge, sung with
-    timing wobble 0.15: one aligned pair's lengths differ by 0.42 in log2, just past `LENGTH_TOL`.
-  - the same with `realistic` (no bar): found 189/379 = 0.499, real 193/215 = 0.898; kind right 152 of 189;
-    distractors reported 1; library marking fewer 13/20.
-  - Realism found is lowest for near repeats (0.45 to 0.51) and audio-only ones. Looser tolerances raise it:
-    on the choose half, `LENGTH_TOL` 0.585 gives realism found 0.691 and real 0.961, against plain 0.997 and 0.997."""
+  - choose seeds 3000-3149, plain: found 378/379 = 0.997, real 378/379 = 0.997 (the miss and its false report:
+    seed 3077, the split limit above); kind right 370 of 378 found (exact against near); distractors reported 0;
+    library marking fewer of a rising or falling run 19/19.
+  - the same with `realistic` (no bar): found 227/379 = 0.599, real 232/244 = 0.951; kind right 181 of 227;
+    distractors reported 0; library marking fewer 11/19.
+  - confirm seeds 3150-3299, run once, at `LENGTH_TOL` 0.41 (since rejected), plain: found 378/379 = 0.997, real
+    378/378 = 1.000; kind right 371 of 378; distractors reported 0; library marking fewer 20/20. Its one miss
+    (3219, a near pair with a merge sung with timing wobble 0.15) has one aligned pair 0.42 apart in log2 length,
+    inside 0.45. The confirm half therefore informed the return to 0.45, and held-out 3300-3499 is the one clean
+    test of these settings.
+  - the same with `realistic`, at 0.41 (no bar): found 189/379 = 0.499, real 193/215 = 0.898; kind right 152 of
+    189; distractors reported 1; library marking fewer 13/20.
+  - Realism found is lowest for near repeats (about 0.5) and audio-only ones. Looser tolerances raise it: on the
+    choose half, `LENGTH_TOL` 0.585 gives realism found 0.691 and real 0.961, against plain 0.997 and 0.997."""
 
 from hymnstring.contracts import MinerInput, Patterns
 from hymnstring.harness import ContractError, Node

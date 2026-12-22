@@ -237,7 +237,7 @@ def test_cli_more_guards(argv, text, capsys):
 
 def test_choose_seeds_pass(monkeypatch):
     """The in-suite check of the tuned settings (Task 7): seeds 3000-3019, plain, pooled, pass both bars. At tuning
-    they gave found 54/54 and real 54/54 (see config.py for the whole choose half)."""
+    they gave found 54/54 and real 54/54, at LENGTH_TOL 0.45 as at 0.41 (config.py has the whole choose half)."""
     monkeypatch.setattr(evaluate, "planted_case", dev_case)  # the session's cases, drawn once
     n_found = n_planted = n_real = n_reported = 0
     for seed in range(3000, 3020):

@@ -203,9 +203,8 @@ def test_background_chance_rate_over_the_dev_seeds():
     rates = background_chance(range(3000, 3150))
     assert rates["gen"].per_100_notes == pytest.approx(0.20606, abs=1e-4)
     assert rates["gen"].share_with_one == pytest.approx(0.21333, abs=1e-4)
-    # at the tuned config (Task 7: LENGTH_TOL 0.41, PITCH_TOL 0.4); 0.10303 and 0.10667 at the starting 0.45
-    assert rates["config"].per_100_notes == pytest.approx(0.06061, abs=1e-4)
-    assert rates["config"].share_with_one == pytest.approx(0.06667, abs=1e-4)
+    assert rates["config"].per_100_notes == pytest.approx(0.10303, abs=1e-4)
+    assert rates["config"].share_with_one == pytest.approx(0.10667, abs=1e-4)
 
 
 def test_distractor_closeness():
