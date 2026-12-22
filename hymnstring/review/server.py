@@ -18,7 +18,13 @@ from hymnstring.library import Library, LibraryError
 from hymnstring.review.fixes import FixRefused, apply_fix
 from hymnstring.review.page import build_page
 
-_TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg"}
+_TYPES = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+}
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 _CHUNK = 1 << 16
 _MAX_BODY = 64 * 1024
@@ -51,6 +57,12 @@ def _handler_for(session: Session):
 
         def log_message(self, format, *args):
             pass
+
+        def end_headers(self) -> None:
+            # Every response, whatever sent it: no other site may embed or read this one.
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+            super().end_headers()
 
         def _send(self, status: int, body: bytes = b"", headers: dict[str, str] | None = None) -> None:
             self.send_response(status)

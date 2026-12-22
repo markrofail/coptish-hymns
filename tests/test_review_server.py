@@ -128,7 +128,7 @@ def test_audio_full_and_range(tmp_path):
 
 
 def test_audio_content_type_by_extension(tmp_path):
-    for name, expected in (("a.mp3", "audio/mpeg"), ("a.flac", "application/octet-stream")):
+    for name, expected in (("a.mp3", "audio/mpeg"), ("a.flac", "audio/flac"), ("a.m4a", "audio/mp4"), ("a.ogg", "audio/ogg"), ("a.xyz", "application/octet-stream")):
         path = tmp_path / name
         path.write_bytes(b"abc")
         with running(session_for(tmp_path, Recording(path=str(path)))) as (_, port):
@@ -300,7 +300,7 @@ def test_an_invalid_fix_gets_422_with_the_parsers_message_and_saves_nothing(tmp_
     assert session.string == original
 
 
-def test_a_motif_copy_phrase_gets_422(tmp_path):
+def test_a_fix_breaking_a_motif_shape_gets_422(tmp_path):
     from hymnstring.contracts.judgement import HymnString, PhraseString
 
     session = session_for(tmp_path)
@@ -452,3 +452,12 @@ def test_a_fix_in_hazzat_signs_or_with_stray_spaces_is_saved_canonical(tmp_path)
         stored = Library(tmp_path / variant / "lib").lookup(session.text).corrections[-1]
         assert stored.after == ascii_after
         assert session.string.phrases[0].notation == ascii_after
+
+
+def test_every_response_carries_the_isolation_headers(tmp_path):
+    session, _ = wav_session(tmp_path)
+    with running(session) as (_, port):
+        for path, extra in (("/", {}), ("/audio", {}), ("/audio", {"Range": "bytes=0-3"}), ("/nope", {}), ("/", {"Host": "evil.example"})):
+            headers = raw_get(port, path, extra)[1]
+            assert headers["Cross-Origin-Resource-Policy"] == "same-origin", path
+            assert headers["Content-Security-Policy"] == "frame-ancestors 'none'", path

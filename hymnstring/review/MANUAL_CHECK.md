@@ -25,7 +25,7 @@ The Done-when itself ("a fix made on the page appears in the next run's library 
    Expected: playback and highlighting still work; Save is disabled, with a line explaining that saving needs the served page.
 9. On the served page, enter a deliberately broken fix for `p1` (for example `2 ^ (`) and press Save.
    Expected: the parser's message appears next to the phrase; nothing is saved and the page does not reload.
-10. Enter a valid fix written in hazzat signs (change the last hold from 4 to 6, using the signs the page shows) with a reviewer name, and press Save.
+10. Enter a valid fix written in hazzat signs (change the last hold from 4 to 6, using the signs the page shows) with a reviewer name, and press Save. After a save, the phrase's failed flag stays until the next round-trip run.
     Expected: the page reloads with the changed phrase, written in the canonical notation.
 11. Stop the server (Ctrl-C), then run `python -m hymnstring.library lookup --text work/review-demo/prepared_text.json --library work/review-demo/library`.
     Expected: JSON with a correction for `p1` whose `after` is the fix from step 10 and whose `reviewer` is the name you entered.
@@ -39,3 +39,8 @@ Record the date, browser and result here when done:
 - Date:
 - Browser and version:
 - Result (each step: pass or fail, and what was seen):
+
+## Known limits
+
+- After a restart the page starts from the `--in` string, not the saved fixes, so corrections do not chain across restarts. Nothing reads corrections yet.
+- A motif used in two phrases cannot be changed one phrase at a time: both fixes are refused with `motif_shape`. A multi-phrase fix is a later feature.

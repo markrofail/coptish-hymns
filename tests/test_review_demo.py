@@ -44,3 +44,15 @@ def test_demo_prints_the_exact_serve_command(tmp_path):
     assert f"--in {out / 'render_input.json'}" in line
     assert f"--text {out / 'prepared_text.json'}" in line
     assert f"--library {out / 'library'}" in line
+
+
+def test_demo_serve_command_is_full_and_shell_quoted(tmp_path):
+    import shlex
+
+    out = tmp_path / "my session"
+    done = run_demo(out)
+    line = next(l for l in done.stdout.splitlines() if "hymnstring.review" in l)
+    words = shlex.split(line)
+    assert words[0] == sys.executable
+    assert words[words.index("--in") + 1] == str(out / "render_input.json")
+    assert words[words.index("--library") + 1] == str(out / "library")

@@ -7,6 +7,7 @@ that serves them. Everything lands under --out, which is git-ignored by default 
 
 import argparse
 import hashlib
+import shlex
 import sys
 from pathlib import Path
 
@@ -64,8 +65,8 @@ def build(out: Path) -> str:
     (out / "render_input.json").write_text(given.model_dump_json(indent=2) + "\n", "utf-8")
     (out / "prepared_text.json").write_text(text.model_dump_json(indent=2, ensure_ascii=False) + "\n", "utf-8")
     return (
-        f"{Path(sys.executable).name} -m hymnstring.review --in {out / 'render_input.json'}"
-        f" --text {out / 'prepared_text.json'} --library {out / 'library'}"
+        f"{shlex.quote(sys.executable)} -m hymnstring.review --in {shlex.quote(str(out / 'render_input.json'))}"
+        f" --text {shlex.quote(str(out / 'prepared_text.json'))} --library {shlex.quote(str(out / 'library'))}"
     )
 
 

@@ -25,6 +25,14 @@ def run_cli(*args, **kwargs):
     )
 
 
+def run_once(*args):
+    """Runs a command that must exit by itself; subprocess.run kills the child on timeout."""
+    return subprocess.run(
+        [sys.executable, "-m", "hymnstring.review", *map(str, args)],
+        cwd=ROOT, capture_output=True, text=True, timeout=20,
+    )
+
+
 def files(tmp_path):
     wav = tmp_path / "rec.wav"
     wav.write_bytes(b"RIFFxxxx")
@@ -89,8 +97,8 @@ def test_a_bad_file_exits_2_with_one_line(tmp_path):
         (in_path, ("--in", text_path, "--text", text_path)),  # not a RenderInput
         (in_path, ("--in", in_path, "--text", in_path)),  # not a PreparedText
     ):
-        proc = run_cli(*args, "--library", tmp_path / "lib")
-        out, err = proc.communicate(timeout=20)
+        proc = run_once(*args, "--library", tmp_path / "lib")
+        out, err = proc.stdout, proc.stderr
         assert proc.returncode == 2 and out == ""
         assert len(err.strip().splitlines()) == 1, err
 
@@ -99,8 +107,8 @@ def test_a_fingerprint_the_library_would_refuse_exits_2_before_serving(tmp_path)
     in_path, text_path = files(tmp_path)
     bad = fixture_text()  # its fingerprint is "demo-fingerprint", which names no library folder
     (tmp_path / "bad.json").write_text(bad.model_dump_json(), "utf-8")
-    proc = run_cli("--in", in_path, "--text", tmp_path / "bad.json", "--library", tmp_path / "lib")
-    out, err = proc.communicate(timeout=20)
+    proc = run_once("--in", in_path, "--text", tmp_path / "bad.json", "--library", tmp_path / "lib")
+    out, err = proc.stdout, proc.stderr
     assert proc.returncode == 2 and out == ""
     assert len(err.strip().splitlines()) == 1 and "fingerprint" in err and "Traceback" not in err
     assert not (tmp_path / "lib").exists()
@@ -113,7 +121,14 @@ def test_an_unwritable_out_path_exits_2_with_one_line(tmp_path):
     data = json.loads(in_path.read_text("utf-8"))
     data["out_path"] = str(blocker / "page.html")
     in_path.write_text(json.dumps(data), "utf-8")
-    proc = run_cli("--in", in_path, "--text", text_path, "--library", tmp_path / "lib")
-    out, err = proc.communicate(timeout=20)
+    proc = run_once("--in", in_path, "--text", text_path, "--library", tmp_path / "lib")
+    out, err = proc.stdout, proc.stderr
     assert proc.returncode == 2 and out == ""
     assert len(err.strip().splitlines()) == 1 and "Traceback" not in err
+
+
+def test_a_privileged_port_exits_2_with_one_line(tmp_path):
+    in_path, text_path = files(tmp_path)
+    proc = run_once("--in", in_path, "--text", text_path, "--library", tmp_path / "lib", "--port", 80)
+    assert proc.returncode == 2 and proc.stdout == ""
+    assert len(proc.stderr.strip().splitlines()) == 1 and "1024" in proc.stderr

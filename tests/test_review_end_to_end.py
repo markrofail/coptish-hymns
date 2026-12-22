@@ -56,7 +56,7 @@ def post(url, after, reviewer="Mark", comment="held longer"):
     request = urllib.request.Request(
         url + "fix",
         data=json.dumps({"phrase_id": "p1", "after": after, "comment": comment, "reviewer": reviewer}).encode(),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "Origin": url.rstrip("/")},
     )
     try:
         with urllib.request.urlopen(request, timeout=10) as response:

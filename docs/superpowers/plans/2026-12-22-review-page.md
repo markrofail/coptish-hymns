@@ -27,7 +27,7 @@
 
 1. A cantor types the fix in hazzat signs or with stray spaces: it must be saved canonically, and an invalid fix refused with the parser's message, nothing saved (Task 3, Task 6).
 2. Syllable times that don't match the string (fewer or more syllables, gaps, `catch_all` audio): no crash, a visible warning, nothing highlighted wrongly (Task 2, Task 4).
-3. A phrase that copies a motif from an earlier line (`ReviewRecord` parses its sides alone, so it refuses these): the fix is refused with a clear message and nothing is saved (Task 3).
+3. A phrase that copies a motif from an earlier line (`ReviewRecord` parses its sides alone, so it refuses these): the fix is refused with a clear message and nothing is saved (Task 3). Superseded by the controller's ruling of 2026-12-22: a fix that copies an earlier motif is saved written out in full.
 4. A page from another website posting to the local port, or a rebinding hostname: refused by Host and Origin checks (Task 5, Task 6).
 5. Coptic text through JSON and files, a second fix to the same phrase, and a right-to-left phrase: all round-trip and are found by the next lookup (Task 3, Task 6, Task 7).
 
@@ -202,4 +202,4 @@
 - **Done-when:** Task 7's end-to-end test posts a fix to the live server and reads it back with a fresh-process `library lookup`. Playback and sync have their own written check.
 - **Validation and canonical form:** Task 3 (and Task 6 over HTTP) cover parser errors, validator problems, hazzat-sign input and canonical output.
 - **Contract changes:** none; the one touch is a docstring in `RenderInput`.
-- **Open for the owner after the build:** the in-browser check needs a person with a browser, and the first real cantor review comes later. Known limit: a phrase that copies a motif from another line cannot be saved as a fix until `ReviewRecord` can parse a side in context (a contract change; not made here).
+- **Open for the owner after the build:** the in-browser check needs a person with a browser, and the first real cantor review comes later. Known limit: a phrase that copies a motif from another line cannot be saved as a fix until `ReviewRecord` can parse a side in context (a contract change; not made here). Superseded by the controller's ruling of 2026-12-22: a fix that copies an earlier motif is saved written out in full. Also a known limit: a motif used in two phrases can't be changed one phrase at a time (both fixes are refused with motif_shape); a multi-phrase fix is a later feature.

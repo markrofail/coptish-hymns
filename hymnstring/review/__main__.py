@@ -5,6 +5,9 @@
 
 Writes the page to the input's out_path (a local file for read-only playback), then serves it and
 the recording on 127.0.0.1 and prints one line, the page's address. Ctrl-C stops it.
+
+After a restart the page starts from the --in string, not from the saved fixes, so corrections do not
+chain across restarts. Nothing reads the saved corrections yet.
 """
 
 import argparse
@@ -85,6 +88,8 @@ def main(argv: list[str] | None = None) -> int:
         _check_text_for_library(args.text, text)
         if not 0 <= args.port <= 65535:
             raise CommandError(f"--port {args.port}: not a port")
+        if 0 < args.port < 1024:
+            raise CommandError(f"--port {args.port}: use 1024 or above (browsers omit :80, so the Host check would refuse every request)")
         try:
             render(given)
         except (ContractError, OSError) as error:

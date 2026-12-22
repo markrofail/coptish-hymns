@@ -117,3 +117,16 @@ def test_rtl_figures_keep_their_direction():
     page = build_page(string, report=None, recording=None, syllable_times=None)
 
     assert '<figure dir="rtl" data-phrase="p1"' in page
+
+
+def test_every_phrase_gets_a_fix_form_rtl_included():
+    string = HymnString(
+        format_version=1,
+        phrases=(
+            PhraseString(phrase_id="p1", direction="ltr", notation="a:2 ^ b:2"),
+            PhraseString(phrase_id="p2", direction="rtl", notation="a:2 ^ b:2"),
+            PhraseString(phrase_id="p3", direction="ltr", notation="a:3 ^ b:1"),
+        ),
+    )
+    page = build_page(string, report=None, recording=None, syllable_times=None)
+    assert page.count('class="fixbutton"') == len(string.phrases) == 3
