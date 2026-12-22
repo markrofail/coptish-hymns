@@ -112,10 +112,12 @@ def test_cli_realism_has_no_bar(capsys):
     assert re.fullmatch(r"realism \(no bar\): found \d\.\d{3}, real \d\.\d{3}", last)
 
 
+FEWER_SEED = 3016  # the first dev seed (of 3016, 3017, 3021, 3030, 3032, 3035 in 3000-3039) with such a library
+
+
 def test_cli_prints_the_library_marks_fewer_subset(capsys):
-    seeds = [s for s in range(3000, 3040) if fewer_marked(planted_case(s))]
-    assert seeds, "no dev seed in 3000-3039 holds a library pattern marking fewer than k copies"
-    seed = seeds[0]
+    seed = FEWER_SEED
+    assert fewer_marked(planted_case(seed)), f"dev seed {seed} holds no library pattern marking fewer than k copies"
     main(["--first-seed", str(seed), "--count", "1"])
     out = capsys.readouterr().out
     assert re.search(r"library marks fewer copies \(k>=4 rising/falling\), n=\d+: found \d+/\d+", out)
