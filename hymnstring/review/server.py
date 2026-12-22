@@ -4,6 +4,7 @@ Every request must name this server in its Host header, and an Origin header, wh
 present, must be this server too. That refuses other websites and DNS rebinding.
 """
 
+import json
 import re
 import threading
 from dataclasses import dataclass, field
@@ -13,11 +14,15 @@ from pathlib import Path
 from hymnstring.contracts.audio import Recording, SyllableTimes
 from hymnstring.contracts.judgement import HymnString, RoundTripReport
 from hymnstring.contracts.text import PreparedText
+from hymnstring.library import Library, LibraryError
+from hymnstring.review.fixes import FixRefused, apply_fix
 from hymnstring.review.page import build_page
 
 _TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg"}
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 _CHUNK = 1 << 16
+_MAX_BODY = 64 * 1024
+_DRAIN = 1 << 20  # an oversize body is read and thrown away up to this much, so the refusal reaches the client
 
 
 @dataclass
@@ -42,6 +47,7 @@ def check_origin(host: str | None, origin: str | None, port: int) -> bool:
 def _handler_for(session: Session):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"
+        timeout = 30  # seconds a slow client may hold a thread
 
         def log_message(self, format, *args):
             pass
@@ -67,13 +73,94 @@ def _handler_for(session: Session):
                 return
             path = self.path.split("?", 1)[0]
             if path == "/":
-                self._page()
+                try:
+                    self._page()
+                except Exception:
+                    self._send(500, b"internal error", {"Content-Type": "text/plain; charset=utf-8"})
             elif path == "/audio":
                 self._audio()
             else:
                 self._send(404, b"not found", {"Content-Type": "text/plain; charset=utf-8"})
 
         do_HEAD = do_GET
+
+        def _json(self, status: int, payload: dict) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self._send(status, body, {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"})
+
+        def do_POST(self) -> None:
+            if not self._checked():
+                return
+            if self.path.split("?", 1)[0] != "/fix":
+                self._send(404, b"not found", {"Content-Type": "text/plain; charset=utf-8"})
+                return
+            try:
+                self._fix()
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                raise
+            except Exception:
+                self._json(500, {"error": "the fix could not be saved"})
+
+        def _fix(self) -> None:
+            kind = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            if kind != "application/json":
+                self._json(415, {"error": "send the fix as application/json"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+                if length < 0:
+                    raise ValueError
+            except ValueError:
+                self._json(400, {"error": "a Content-Length is required"})
+                return
+            if length > _MAX_BODY:
+                left = min(length, _DRAIN)
+                while left > 0:
+                    got = self.rfile.read(min(_CHUNK, left))
+                    if not got:
+                        break
+                    left -= len(got)
+                self._json(413, {"error": "the fix is too large"})
+                return
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except ValueError:  # includes UnicodeDecodeError
+                self._json(400, {"error": "the body is not valid JSON"})
+                return
+            if not isinstance(data, dict):
+                self._json(400, {"error": "the body must be a JSON object"})
+                return
+            comment = data.get("comment", "")
+            fields = [data.get(name) for name in ("phrase_id", "after", "reviewer")]
+            if not all(isinstance(value, str) for value in fields) or not isinstance(comment, str):
+                self._json(400, {"error": "phrase_id, after and reviewer must be strings, and comment a string"})
+                return
+            phrase_id, after, reviewer = fields
+            if not phrase_id.strip() or not reviewer.strip():
+                self._json(400, {"error": "phrase_id and reviewer must not be empty"})
+                return
+            with session.lock:
+                try:
+                    new, record = apply_fix(
+                        session.string,
+                        session.text,
+                        phrase_id=phrase_id.strip(),
+                        after=after,
+                        comment=comment,
+                        reviewer=reviewer.strip(),
+                    )
+                except FixRefused as refused:
+                    self._json(422, {"error": str(refused)})
+                    return
+                try:
+                    Library(session.library_root).add_correction(session.text, record)
+                except (LibraryError, OSError):
+                    self._json(500, {"error": "the fix could not be saved to the library"})
+                    return
+                session.string = new
+            notation = next(p.notation for p in new.phrases if p.phrase_id == record.phrase_id)
+            self._json(200, {"saved": True, "phrase_id": record.phrase_id, "notation": notation})
 
         def _page(self) -> None:
             with session.lock:
@@ -126,15 +213,18 @@ def _handler_for(session: Session):
             self.end_headers()
             if self.command == "HEAD":
                 return
-            with path.open("rb") as source:
-                source.seek(start)
-                left = length
-                while left > 0:
-                    chunk = source.read(min(_CHUNK, left))
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-                    left -= len(chunk)
+            try:
+                with path.open("rb") as source:
+                    source.seek(start)
+                    left = length
+                    while left > 0:
+                        chunk = source.read(min(_CHUNK, left))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        left -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the browser cancelled the request
 
     return Handler
 

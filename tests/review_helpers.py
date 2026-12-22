@@ -21,3 +21,8 @@ def ascii_fix_of(string: HymnString) -> str:
     notation = string.phrases[0].notation
     assert notation.endswith(" v 4")
     return notation[:-1] + "6"
+
+
+def library_text() -> PreparedText:
+    """The fixture text with a real-looking fingerprint, which the library needs to name a folder."""
+    return fixture_text().model_copy(update={"fingerprint": "sha256:" + "ab" * 32})
