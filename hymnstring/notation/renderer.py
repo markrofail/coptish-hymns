@@ -85,12 +85,24 @@ def hymn_unit(hymn: Hymn) -> float:
     return min(ceil(need * 100) / 100, MAX_UNIT_PX)
 
 
-def render_hymn(hymn: Hymn) -> str:
-    unit = hymn_unit(hymn)
-    figures = "\n".join(  # a right-to-left figure opens scrolled to its start, on the right
-        f"<figure{' dir=\"rtl\"' if p.direction == 'rtl' else ''}>\n{render_phrase(p, unit)}\n</figure>"
-        for p in hymn.phrases
+def syllable_count(phrase: Phrase) -> int:
+    """The syllables the phrase sings: its `Syllable` lyrics, not its `Vowel` labels."""
+    return sum(
+        isinstance(e, FlatNote) and isinstance(e.lyric, Syllable) for e in flatten(phrase.items).events
     )
+
+
+def render_hymn(hymn: Hymn, *, hooks: bool = False) -> str:
+    """With `hooks`, each figure carries its phrase id, and each lyric and bead the number of its syllable
+    (counted from 0 over the whole hymn), for a player to highlight."""
+    unit = hymn_unit(hymn)
+    figures, first = [], 0
+    for p in hymn.phrases:  # a right-to-left figure opens scrolled to its start, on the right
+        rtl = ' dir="rtl"' if p.direction == "rtl" else ""
+        tag = f' data-phrase="{escape(p.phrase_id, {chr(34): "&quot;"})}"' if hooks else ""
+        figures.append(f"<figure{rtl}{tag}>\n{render_phrase(p, unit, first_syllable=first if hooks else None)}\n</figure>")
+        first += syllable_count(p)
+    figures = "\n".join(figures)
     return (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
@@ -100,17 +112,28 @@ def render_hymn(hymn: Hymn) -> str:
     )
 
 
-def render_phrase(phrase: Phrase, unit: float = UNIT_PX) -> str:
-    return _Drawing(phrase, unit).svg()
+def render_phrase(phrase: Phrase, unit: float = UNIT_PX, *, first_syllable: int | None = None) -> str:
+    """With `first_syllable`, the number of the phrase's first syllable in its hymn, lyrics and beads carry
+    `data-syllable`. A note without a lyric carries the one before it, even from the phrase before."""
+    return _Drawing(phrase, unit, first_syllable).svg()
 
 
 class _Drawing:
-    def __init__(self, phrase: Phrase, unit: float):
+    def __init__(self, phrase: Phrase, unit: float, first_syllable: int | None = None):
         self.phrase = phrase
         self.rtl = phrase.direction == "rtl"
         flat = flatten(phrase.items)
         self.flat, self.events = flat, flat.events
         count = len(self.events)
+
+        self.syllables: list[int | None] | None = None  # the syllable each event carries on
+        if first_syllable is not None:
+            current = first_syllable - 1 if first_syllable > 0 else None
+            self.syllables = []
+            for e in self.events:
+                if isinstance(e, FlatNote) and isinstance(e.lyric, Syllable):
+                    current = first_syllable if current is None else current + 1
+                self.syllables.append(current)
 
         # x of every event's start, then the end. Lengths are the only thing that sets them.
         total = Fraction(0)
@@ -278,10 +301,15 @@ class _Drawing:
             return min(BEAD_R, (self.xs[i + 1] - self.xs[i]) / 2.5)
         return BEAD_R
 
+    def hook(self, i: int) -> str:
+        if self.syllables is None or self.syllables[i] is None:
+            return ""
+        return f' data-syllable="{self.syllables[i]}"'
+
     def beads(self) -> list[str]:
         return [
             f'<circle class="bead" cx="{_n(self.X(self.xs[i]))}" cy="{_n(self.ys[i] + self.shift)}" r="{_n(self.radius(i))}" '
-            f'fill="{self.motif_at(i, inside=False)}"/>'
+            f'fill="{self.motif_at(i, inside=False)}"{self.hook(i)}/>'
             for i, e in enumerate(self.events)
             if isinstance(e, FlatNote)
         ]
@@ -298,7 +326,7 @@ class _Drawing:
                 )
                 continue
             out.append(
-                f'<text class="lyric" x="{x}" y="{y}"{side}{line} font-size="{LYRIC_SIZE}" fill="{INK}">{_spans(lyric)}</text>'
+                f'<text class="lyric" x="{x}" y="{y}"{side}{line}{self.hook(i)} font-size="{LYRIC_SIZE}" fill="{INK}">{_spans(lyric)}</text>'
             )
         return out
 

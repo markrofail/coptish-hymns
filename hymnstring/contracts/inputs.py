@@ -95,7 +95,7 @@ class RoundTripInput(Contract):
 
 
 class RenderInput(Contract):
-    """The string and `out_path` are used now. `report`, `recording` and `syllable_times` are for the player in Phase 3 and aren't used yet."""
+    """The string and `out_path` are always used. `report`, `recording` and `syllable_times` are used by the player: with a recording and syllable times the page plays the recording and highlights the syllable being sung, and `report` marks the failed phrases, but is used only when both a recording and syllable times are present."""
 
     string: HymnString
     out_path: NonEmpty

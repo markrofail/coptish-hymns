@@ -15,6 +15,7 @@ from hymnstring.notation import (
     parse_line,
     render_hymn,
     render_phrase,
+    syllable_count,
 )
 
 DEMO = (
@@ -488,3 +489,59 @@ def test_a_repeat_bracket_clears_the_string_beside_it(text, left, right, bead):
     highest = beads(root)[bead][1]  # the highest level beside the repeat
 
     assert numbers(bracket) == [left, highest - 16, left, highest - 22, right, highest - 22, right, highest - 16]
+
+
+# --- hooks for the player ---------------------------------------------------
+
+
+def hooked(text):
+    body = render_hymn(parse_hymn(text), hooks=True).split("<body>")[1].split("</body>")[0]
+    return ET.fromstring(f"<b>{body}</b>")
+
+
+def attrs(root, name, key):
+    return [e.get(key) for e in find(root, name)]
+
+
+def test_hooks_off_is_unchanged():
+    hymn = parse_hymn("p1 ltr: a:2 ^ e:1")
+    assert render_hymn(hymn) == render_hymn(hymn, hooks=False)
+    assert "data-" not in render_hymn(hymn)
+    phrase = hymn.phrases[0]
+    assert render_phrase(phrase) == render_phrase(phrase, first_syllable=None)
+    assert "data-" not in render_phrase(phrase)
+
+
+def test_hooks_number_syllables_across_phrases():
+    root = hooked("p1 ltr: a:2 ^ e:1\np2 ltr: ou:1 v pi:1 ^ nem:2")
+    assert attrs(root, "lyric", "data-syllable") == ["0", "1", "2", "3", "4"]
+    assert [f.get("data-phrase") for f in root.iter("figure")] == ["p1", "p2"]
+
+
+def test_vowel_labels_are_not_syllables():
+    root = hooked("p1 ltr: a:2 ^ (e):1 v i:1")
+    assert attrs(root, "lyric", "data-syllable") == ["0", "1"]
+    assert attrs(root, "vowel", "data-syllable") == [None]
+    assert syllable_count(parse_line("p1 ltr: a:2 ^ (e):1 v i:1")) == 2
+
+
+def test_beads_carry_the_current_syllable():
+    root = hooked("p1 ltr: a:2 ^ 1 v 1\np2 ltr: 2 ^ e:1")
+    assert attrs(root, "bead", "data-syllable") == ["0", "0", "0", "0", "1"]
+
+
+def test_beads_before_any_syllable_get_none():
+    root = hooked("p1 ltr: 2 ^ a:2")
+    assert attrs(root, "bead", "data-syllable") == [None, "0"]
+
+
+def test_syllable_count_matches_the_synthesiser():
+    from hymnstring.synth import random_hymn, random_settings
+    from hymnstring.synth.score import build_score
+
+    for seed in range(20):
+        random = random_hymn(seed)
+        hymn = parse_hymn(random.string.text)
+        counted = sum(syllable_count(p) for p in hymn.phrases)
+        score = build_score(hymn, random_settings(seed, len(hymn.phrases)))
+        assert counted == max(n.syllable for n in score.notes) + 1, seed

@@ -1,0 +1,16 @@
+body{font-family:system-ui,sans-serif}
+#banner{background:#fff4d6;border:1px solid #d9b44a;padding:8px 12px;margin:0 0 12px;border-radius:4px}
+#banner p{margin:2px 0}
+#player{width:100%;margin:0 0 12px;position:sticky;top:0;background:#fff;z-index:2}
+figure{border-left:4px solid transparent;padding-left:8px}
+figure.now{border-left-color:#2a6fdb;background:#f1f6ff}
+figure.failed{border-left-color:#c0392b}
+.errors{color:#9b2c20;margin:4px 0;padding-left:20px}
+.lyric{cursor:pointer}
+.lyric.now{fill:#2a6fdb;font-weight:bold}
+.bead.now{stroke:#2a6fdb;stroke-width:3}
+.fixform{display:none;margin:6px 0;gap:6px;flex-direction:column;max-width:48em}
+.fixform.open{display:flex}
+.fixform textarea{font-family:monospace;min-height:4em}
+.fixform .msg{color:#9b2c20}
+.fixform .hint{color:#555}
