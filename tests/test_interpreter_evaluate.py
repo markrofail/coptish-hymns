@@ -1,0 +1,209 @@
+"""The interpreter's evaluation: bars, report, per-seed scoring, and the command line. No audio, no Claude."""
+
+import json
+import re
+import subprocess
+
+import pytest
+
+from hymnstring.llm import LLMError, Recorder, ReplayMiss
+from hymnstring.llm import config as llm_config
+from hymnstring.nodes.hazzat_interpreter import evaluate as ev
+from hymnstring.nodes.hazzat_interpreter import hymns
+from hymnstring.nodes.hazzat_interpreter.evaluate import (
+    HymnRow,
+    PhraseRow,
+    Summary,
+    bars,
+    evaluate_seed,
+    main,
+    report_lines,
+)
+from hymnstring.nodes.hazzat_interpreter.loop import BaselineWriter, ClaudeWriter
+from tests.interpreter_helpers import FakeWriter, true_heard
+
+SEED = 4000
+
+
+def phrase(**kw) -> PhraseRow:
+    base = dict(seed=1, phrase_id="p1", tries=1, first_parsed=True, parsed=True, passed=True, true_passes=True,
+                matched=10, slots=10, true_by_type={"note": 10}, matched_by_type={"note": 10}, join_written=True,
+                join_right=True, motifs=(0, 0), repeats=(0, 0))
+    return PhraseRow(**{**base, **kw})
+
+
+def hymn(rows, status="done") -> HymnRow:
+    return HymnRow(seed=1, status=status, message="", phrases=tuple(rows), pulse_ratio=1.0, step_ratio=1.0)
+
+
+def summary(rows, status="done", inputs="node", writer="claude") -> Summary:
+    return Summary(inputs=inputs, writer=writer, hymns=(hymn(rows, status),), calls=0)
+
+
+def verdict(summ, start):
+    return next(ok for label, ok in bars(summ) if label.startswith(start))
+
+
+def test_bars_hold_and_fail():
+    ok = [phrase() for _ in range(100)]
+    assert all(passed for _, passed in bars(summary(ok)))
+    assert not verdict(summary([*ok[:99], phrase(parsed=False)]), "every output parses")
+    # tokens 900/1000 holds, 899/1000 fails
+    hold = [phrase(matched=90, slots=100) for _ in range(10)]
+    fail = [*hold[:9], phrase(matched=89, slots=100)]
+    assert verdict(summary(hold), "tokens correct")
+    assert not verdict(summary(fail), "tokens correct")
+    # passes 95/100 over true_passes rows holds, 94/100 fails
+    assert verdict(summary([*[phrase() for _ in range(95)], *[phrase(passed=False) for _ in range(5)]]),
+                   "phrases passing")
+    assert not verdict(summary([*[phrase() for _ in range(94)], *[phrase(passed=False) for _ in range(6)]]),
+                       "phrases passing")
+
+
+def test_rows_whose_true_string_fails_are_left_out_of_the_pass_bar():
+    rows = [*[phrase() for _ in range(95)], *[phrase(passed=False) for _ in range(5)],
+            *[phrase(passed=False, true_passes=False) for _ in range(10)]]
+    label, ok = next(b for b in bars(summary(rows)) if b[0].startswith("phrases passing"))
+    assert ok
+    assert "95/100" in label and "over all phrases 95/110" in label
+
+
+def test_unfinished_hymns_are_not_judged():
+    result = bars(summary([phrase()], status="limit"))
+    assert len(result) == 3
+    assert all(not ok and "not judged" in label for label, ok in result)
+
+
+def test_reference_runs_are_labelled():
+    assert all("reference, not the gate" in label for label, _ in bars(summary([phrase()], writer="baseline")))
+    assert all("reference, not the gate" in label for label, _ in bars(summary([phrase()], inputs="true")))
+    assert not any("reference" in label for label, _ in bars(summary([phrase()])))
+
+
+def test_report_lines_name_the_figures():
+    text = "\n".join(report_lines(summary([phrase(), phrase(tries=3, passed=False)])))
+    for words in ("every output parses", "first-try parse", "tokens correct", "pass within 3 tries", "phrases passing",
+                  "join", "motif", "node pulse within 10%", "calls"):
+        assert words in text
+
+
+def true_answers(seed):
+    string, _ = hymns.interpreter_hymn(seed)
+    return {p.phrase_id: [p.notation] for p in string.phrases}
+
+
+def test_evaluate_seed_scores_against_the_true_string(monkeypatch, tmp_path):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    row = evaluate_seed(SEED, "true", FakeWriter(true_answers(SEED)), 3, tmp_path)
+    assert row.status == "done", row.message
+    assert len(row.phrases) == hymns.PHRASES
+    for p in row.phrases:
+        assert (p.tries, p.parsed, p.first_parsed, p.passed) == (1, True, True, True)
+        assert p.matched == p.slots > 0
+    assert row.pulse_ratio is None and row.step_ratio is None
+    base = evaluate_seed(SEED, "true", BaselineWriter(), 1, tmp_path)
+    assert base.status == "done", base.message
+    assert all(p.tries == 1 for p in base.phrases)
+
+
+def test_node_inputs_report_ratios(monkeypatch, tmp_path):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    row = evaluate_seed(SEED, "node", BaselineWriter(), 1, tmp_path)
+    assert row.pulse_ratio == pytest.approx(1.0) and row.step_ratio == pytest.approx(1.0)
+
+
+class Raising:
+    def __init__(self, error):
+        self.error = error
+
+    def write(self, request):
+        raise self.error
+
+
+def test_writer_error_marks_the_hymn_unfinished(monkeypatch, tmp_path):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    row = evaluate_seed(SEED, "true", Raising(LLMError("Claude usage limit reached")), 3, tmp_path)
+    assert row.status == "limit" and "usage limit" in row.message and row.phrases == ()
+
+
+def test_replay_miss_marks_the_hymn_unrecorded(monkeypatch, tmp_path):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    assert evaluate_seed(SEED, "true", Raising(ReplayMiss("no recording")), 3, tmp_path).status == "unrecorded"
+
+
+def test_any_other_error_is_a_crash_that_names_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    row = evaluate_seed(SEED, "true", Raising(RuntimeError("the baseline phrase p2 is invalid: x")), 3, tmp_path)
+    assert row.status == "crash" and "baseline phrase p2" in row.message and "RuntimeError" in row.message
+
+    def broken(seed, cache):
+        raise OSError("disk")
+
+    monkeypatch.setattr(hymns, "heard", broken)
+    assert evaluate_seed(SEED, "true", BaselineWriter(), 1, tmp_path).status == "crash"
+
+
+def test_a_crash_counts_against_the_bars_and_does_not_stop_the_run(monkeypatch, tmp_path):
+    def sometimes(seed, cache):
+        if seed == SEED:
+            raise OSError("disk")
+        return true_heard(seed)
+
+    monkeypatch.setattr(hymns, "heard", sometimes)
+    summ = ev.evaluate([SEED, SEED + 1], "true", "baseline", 1, tmp_path, None)
+    assert [h.status for h in summ.hymns] == ["crash", "done"]
+    assert not any(ok for _, ok in bars(summ))
+
+
+def test_dump_holds_every_try(monkeypatch, tmp_path):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    lines = []
+    evaluate_seed(SEED, "true", FakeWriter(true_answers(SEED)), 3, tmp_path, dump=lines)
+    assert len(lines) == hymns.PHRASES
+    assert {"seed", "phrase_id", "true", "tries", "matched", "slots"} <= set(lines[0])
+    assert lines[0]["tries"][0]["parsed"] is True
+    json.dumps(lines, ensure_ascii=False)
+
+
+def test_rerun_in_replay_makes_no_calls(monkeypatch, tmp_path):
+    monkeypatch.setattr(llm_config, "BACKEND", "claude_code")
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    string, _ = hymns.interpreter_hymn(SEED)
+    true = {p.phrase_id: p.notation for p in string.phrases}
+
+    def fake(argv, input=None, **kw):
+        phrase_id = re.search(r"Write phrase (p\d+)\.", input).group(1)
+        out = {"structured_output": {"notation": true[phrase_id], "reason": "r"}, "stop_reason": "end_turn",
+               "usage": {}, "total_cost_usd": 0.0}
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out, ensure_ascii=False), stderr="")
+
+    def forbidden(*a, **kw):
+        raise AssertionError("a call was made in replay")
+
+    first = evaluate_seed(SEED, "true", ClaudeWriter(Recorder(tmp_path, mode="record", run=fake)), 3, tmp_path)
+    again = evaluate_seed(SEED, "true", ClaudeWriter(Recorder(tmp_path, mode="replay", run=forbidden)), 3, tmp_path)
+    assert first.status == "done", first.message
+    assert first == again
+    assert all(p.passed for p in first.phrases)
+
+
+@pytest.mark.parametrize("argv", [
+    ["--first-seed", "3999"],
+    ["--first-seed", "4040", "--count", "20"],
+    ["--first-seed", "4100"],
+    ["--first-seed", "4000", "--held-out"],
+    ["--first-seed", "4000", "--count", "0"],
+    [],
+])
+def test_cli_refuses_seeds_outside_the_ranges(argv):
+    assert main(argv) == 2
+
+
+def test_cli_runs_the_baseline(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    dump = tmp_path / "dump.jsonl"
+    code = main(["--first-seed", "4000", "--count", "2", "--interpreter", "baseline", "--inputs", "true",
+                 "--cache-dir", str(tmp_path), "--dump", str(dump), "--workers", "2"])
+    assert code in (0, 1)
+    assert "every output parses" in capsys.readouterr().out
+    assert len(dump.read_text().splitlines()) == 2 * hymns.PHRASES

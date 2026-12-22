@@ -1,0 +1,301 @@
+"""Scores the interpreter on the synthetic hymns against the Done-when: every output parses, at least 90% of tokens
+are correct, and at least 95% of phrases pass within 3 tries.
+
+Dev seeds are 4000-4049; the held-out seeds 4100-4149 are run once, on the final code, with `--held-out`.
+
+    python -m hymnstring.nodes.hazzat_interpreter.evaluate --first-seed 4000 --count 50 --interpreter baseline
+
+`--interpreter baseline` makes no Claude call. `--interpreter claude` replays recordings unless the run has
+`HYMNSTRING_LLM=record`. No crash ends a run: a hymn that fails is recorded as such and counts against the bars.
+"""
+
+import argparse
+import json
+import math
+import multiprocessing
+import sys
+import time
+from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from hymnstring.llm import LLMError, Recorder, ReplayMiss
+from hymnstring.nodes.hazzat_interpreter import config, hymns, loop
+from hymnstring.nodes.hazzat_interpreter.loop import BaselineWriter, ClaudeWriter, Writer, interpret
+from hymnstring.nodes.hazzat_interpreter.score import (
+    bracket_counts,
+    join_change,
+    score_phrase,
+    true_join_changes,
+)
+from hymnstring.nodes.pulse_unit.evaluate import score as pulse_score
+from hymnstring.nodes.step_size.evaluate import score as step_score
+from hymnstring.contracts import HymnString
+from hymnstring.notation import parse_hymn
+
+TOKEN_BAR = 0.90
+PASS_BAR = 0.95
+TOLERANCE = 0.10
+
+
+@dataclass(frozen=True)
+class PhraseRow:
+    seed: int
+    phrase_id: str
+    tries: int
+    first_parsed: bool
+    parsed: bool
+    passed: bool
+    true_passes: bool
+    matched: int
+    slots: int
+    true_by_type: dict
+    matched_by_type: dict
+    join_written: bool
+    join_right: bool | None
+    motifs: tuple[int, int]  # (written, true)
+    repeats: tuple[int, int]
+
+
+@dataclass(frozen=True)
+class HymnRow:
+    seed: int
+    status: Literal["done", "unrecorded", "limit", "capped", "crash"]
+    message: str
+    phrases: tuple[PhraseRow, ...]
+    pulse_ratio: float | None
+    step_ratio: float | None
+
+
+@dataclass(frozen=True)
+class Summary:
+    inputs: str
+    writer: str
+    hymns: tuple[HymnRow, ...]
+    calls: int
+
+
+def _ratio(values: list[float]) -> float | None:
+    """The first true section's ratio (a hymn has one section), or None when nothing was found there."""
+    return None if not values or math.isnan(values[0]) else float(values[0])
+
+
+def _true_passes(string: HymnString, data, k: int) -> bool:
+    prefix = HymnString(format_version=1, phrases=string.phrases[: k + 1])
+    return loop._round_trip(prefix, k, data).phrases[k].passed
+
+
+def evaluate_seed(seed: int, inputs: str, writer: Writer, max_tries: int, cache: Path,
+                  dump: list | None = None) -> HymnRow:
+    """One hymn: interpreted, then scored against its true string. Never raises: a failure is a row with a status."""
+    try:
+        case = hymns.case(seed, inputs, cache)  # type: ignore[arg-type]
+        result = interpret(case.data, writer, max_tries)
+        true_hymn = parse_hymn(case.string.text)
+        written_hymn = parse_hymn(result.string.text)
+        joins = true_join_changes(true_hymn)
+        rows, lines = [], []
+        for k, res in enumerate(result.phrases):
+            written, true = written_hymn.phrases[k], true_hymn.phrases[k]
+            score = score_phrase(written, true)
+            wj, tj = join_change(written), joins[k]
+            true_passes = _true_passes(case.string, case.data, k)
+            rows.append(PhraseRow(
+                seed=seed, phrase_id=res.phrase_id, tries=len(res.tries),
+                first_parsed=bool(res.tries) and res.tries[0].parsed, parsed=res.parsed, passed=res.passed,
+                true_passes=true_passes, matched=score.matched, slots=score.slots,
+                true_by_type=dict(score.true_by_type), matched_by_type=dict(score.matched_by_type),
+                join_written=wj is not None, join_right=None if tj is None else wj == tj,
+                motifs=(bracket_counts(written)[0], bracket_counts(true)[0]),
+                repeats=(bracket_counts(written)[1], bracket_counts(true)[1]),
+            ))
+            lines.append({
+                "seed": seed, "phrase_id": res.phrase_id, "true": case.string.phrases[k].notation,
+                "final": res.notation, "parsed": res.parsed, "passed": res.passed, "true_passes": true_passes,
+                "tries": [{"notation": t.notation, "parsed": t.parsed, "passed": t.passed, "errors": list(t.errors),
+                           "caveats": list(t.caveats)} for t in res.tries],
+                "matched": score.matched, "slots": score.slots,
+            })
+        pulse = step = None
+        if inputs == "node":
+            pulse = _ratio(pulse_score(case.truth.pulse_unit, case.data.pulse_unit))
+            step = _ratio(step_score(case.truth.step_size, case.data.step_size))
+        if dump is not None:
+            dump.extend(lines)
+        return HymnRow(seed, "done", "", tuple(rows), pulse, step)
+    except ReplayMiss as error:
+        return HymnRow(seed, "unrecorded", str(error), (), None, None)
+    except LLMError as error:
+        status = "limit" if "limit" in str(error).lower() else "crash"
+        return HymnRow(seed, status, f"{type(error).__name__}: {error}" if status == "crash" else str(error),
+                       (), None, None)
+    except Exception as error:  # noqa: BLE001 - one hymn must never end a run
+        return HymnRow(seed, "crash", f"{type(error).__name__}: {error}", (), None, None)
+
+
+def _prepare_one(seed: int, cache: str) -> int:
+    hymns.heard(seed, Path(cache))
+    return seed
+
+
+def prepare(seeds: Sequence[int], cache: Path, jobs: int) -> None:
+    """Fills the audio-chain cache. In a `spawn` pool when `jobs > 1`, else in this process. A seed that fails is
+    left for `evaluate_seed`, which records it as a crash."""
+    if jobs <= 1:
+        for seed in seeds:
+            try:
+                hymns.heard(seed, cache)
+            except Exception:  # noqa: BLE001
+                pass
+        return
+    with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
+        for future in [pool.submit(_prepare_one, s, str(cache)) for s in seeds]:
+            try:
+                future.result()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def evaluate(seeds: Sequence[int], inputs: str, writer_name: str, workers: int, cache: Path,
+             recorder: Recorder | None, jobs: int = 1, dump: list | None = None) -> Summary:
+    prepare(seeds, cache, jobs)
+    if writer_name == "baseline":
+        writer, max_tries = BaselineWriter(), 1
+    else:
+        if recorder is None:
+            raise ValueError("the claude interpreter needs a recorder")
+        writer, max_tries = ClaudeWriter(recorder), config.MAX_TRIES
+    with ThreadPoolExecutor(max(1, workers)) as pool:
+        rows = list(pool.map(lambda s: evaluate_seed(s, inputs, writer, max_tries, cache, dump), seeds))
+    return Summary(inputs, writer_name, tuple(rows), getattr(recorder, "calls", 0))
+
+
+def _phrases(summary: Summary) -> list[PhraseRow]:
+    return [p for h in summary.hymns for p in h.phrases]
+
+
+def bars(summary: Summary) -> list[tuple[str, bool]]:
+    note = " (reference, not the gate)" if summary.writer == "baseline" or summary.inputs == "true" else ""
+    unfinished = sum(h.status != "done" for h in summary.hymns)
+    names = ("every output parses", "tokens correct", "phrases passing within 3 tries")
+    if unfinished:
+        return [(f"{n}: not judged: {unfinished} hymns unfinished{note}", False) for n in names]
+    rows = _phrases(summary)
+    n = len(rows)
+    parsed = sum(p.parsed for p in rows)
+    matched, slots = sum(p.matched for p in rows), sum(p.slots for p in rows)
+    judged = [p for p in rows if p.true_passes]
+    passed = sum(p.passed for p in judged)
+    passed_all = sum(p.passed for p in rows)
+    return [
+        (f"every output parses: {parsed}/{n}{note}", n > 0 and parsed == n),
+        (f"tokens correct: {matched}/{slots} = {matched / slots if slots else 0:.3f} (>= 90%){note}",
+         slots > 0 and matched * 10 >= slots * 9),
+        (f"phrases passing within 3 tries: {passed}/{len(judged)} over phrases whose true string passes (>= 95%); "
+         f"over all phrases {passed_all}/{n}{note}", bool(judged) and passed * 100 >= len(judged) * 95),
+    ]
+
+
+def _share(k: int, n: int) -> str:
+    return f"{k}/{n} = {k / n:.3f}" if n else f"{k}/0"
+
+
+def report_lines(summary: Summary) -> list[str]:
+    lines = [f"inputs: {summary.inputs}; interpreter: {summary.writer}"]
+    for h in summary.hymns:
+        if h.status == "done":
+            ps = h.phrases
+            lines.append(f"seed {h.seed}: done, passed {sum(p.passed for p in ps)}/{len(ps)}, "
+                         f"tries {[p.tries for p in ps]}, tokens {sum(p.matched for p in ps)}/{sum(p.slots for p in ps)}")
+        else:
+            lines.append(f"seed {h.seed}: {h.status}: {h.message}")
+    rows = _phrases(summary)
+    n = len(rows)
+    hist = {1: 0, 2: 0, 3: 0}
+    fallback = 0
+    for p in rows:
+        if not p.parsed:
+            fallback += 1
+        else:
+            hist[min(max(p.tries, 1), 3)] += 1
+    lines.append(f"tries: 1 try {hist[1]}, 2 tries {hist[2]}, 3 tries {hist[3]}, fallback {fallback} (of {n})")
+    judged = [p for p in rows if p.true_passes]
+    lines.append(f"pass within 3 tries: {_share(sum(p.passed for p in judged), len(judged))} (true string passes); "
+                 f"all phrases {_share(sum(p.passed for p in rows), n)}")
+    lines.append(f"first-try parse: {_share(sum(p.first_parsed for p in rows), n)}")
+    types: dict[str, list[int]] = {}
+    for p in rows:
+        for t, count in p.true_by_type.items():
+            entry = types.setdefault(t, [0, 0])
+            entry[0] += p.matched_by_type.get(t, 0)
+            entry[1] += count
+    lines.append("tokens by type (matched/true): " + ", ".join(
+        f"{t} {m}/{c}" for t, (m, c) in sorted(types.items())))
+    joined = [p for p in rows if p.join_right is not None]
+    lines.append(f"join: written {sum(p.join_written for p in joined)}/{len(joined)}, "
+                 f"right {sum(bool(p.join_right) for p in joined)}/{len(joined)}")
+    lines.append(f"motif uses written/true: {sum(p.motifs[0] for p in rows)}/{sum(p.motifs[1] for p in rows)}; "
+                 f"repeats written/true: {sum(p.repeats[0] for p in rows)}/{sum(p.repeats[1] for p in rows)}")
+    done = [h for h in summary.hymns if h.status == "done"]
+    if summary.inputs == "node":
+        def within(values):
+            return sum(v is not None and abs(v - 1) <= TOLERANCE for v in values)
+
+        lines.append(f"node pulse within 10%: {_share(within([h.pulse_ratio for h in done]), len(done))}; "
+                     f"node step within 10%: {_share(within([h.step_ratio for h in done]), len(done))}")
+    else:
+        lines.append("node pulse within 10%: n/a (true inputs)")
+    lines.append(f"live calls made: {summary.calls}")
+    results = bars(summary)
+    for label, ok in results:
+        lines.append(f"{'PASS' if ok else 'FAIL'}  {label}")
+    lines.append("verdict: " + ("all bars hold" if all(ok for _, ok in results) else "a bar fails"))
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="hymnstring.nodes.hazzat_interpreter.evaluate", description=__doc__.split("\n")[0])
+    parser.add_argument("--first-seed", type=int, required=True)
+    parser.add_argument("--count", type=int, default=1)
+    parser.add_argument("--inputs", choices=("node", "true"), default="node")
+    parser.add_argument("--interpreter", choices=("claude", "baseline"), default="claude")
+    parser.add_argument("--held-out", action="store_true")
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--cache-dir", type=Path, default=hymns.DEFAULT_CACHE)
+    parser.add_argument("--store", type=Path, default=None)
+    parser.add_argument("--dump", type=Path, default=None)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as stop:
+        return int(stop.code or 0)
+    if args.count < 1:
+        print("--count must be at least 1", file=sys.stderr)
+        return 2
+    seeds = list(range(args.first_seed, args.first_seed + args.count))
+    allowed = hymns.HELD_OUT if args.held_out else hymns.DEV
+    if not all(s in allowed for s in seeds):
+        which = "held-out seeds 4100-4149" if args.held_out else "dev seeds 4000-4049 (held-out needs --held-out)"
+        print(f"seeds {seeds[0]}..{seeds[-1]} are not all {which}", file=sys.stderr)
+        return 2
+    recorder = None
+    if args.interpreter == "claude":
+        from hymnstring.nodes.hazzat_interpreter import store
+        recorder = Recorder(args.store or store())
+    started = time.time()
+    dump: list = []
+    summary = evaluate(seeds, args.inputs, args.interpreter, args.workers, args.cache_dir, recorder,
+                       args.jobs, dump)
+    for line in report_lines(summary):
+        print(line)
+    print(f"wall time: {time.time() - started:.0f} s")
+    if args.dump:
+        dump.sort(key=lambda d: (d["seed"], d["phrase_id"]))
+        args.dump.write_text("".join(json.dumps(d, ensure_ascii=False) + "\n" for d in dump), encoding="utf-8")
+    return 0 if all(ok for _, ok in bars(summary)) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

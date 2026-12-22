@@ -3,6 +3,8 @@
 It writes no join, motifs or repeats, so it is the fallback when no try parses and the reference figure.
 """
 
+from dataclasses import replace
+
 from hymnstring.nodes.hazzat_interpreter import config
 from hymnstring.nodes.hazzat_interpreter.evidence import Candidate, PhraseEvidence
 
@@ -30,6 +32,13 @@ def baseline_phrase(ev: PhraseEvidence) -> str:
     cands = list(ev.candidates)
     while cands and cands[0].kind == "pause":
         cands.pop(0)
+    if config.CLIP_LAST_NOTE and cands and ev.index == ev.phrase_count - 1 and ev.syllables \
+            and cands[-1].kind == "note":
+        # the hymn's last note runs on to the end of the recording; its syllable ends it
+        last = ev.syllables[-1]
+        room = last.start_hn + last.length_hn - cands[-1].start_hn
+        if 0 < room < cands[-1].length_hn:
+            cands[-1] = replace(cands[-1], length_hn=room)
     if not cands:  # no note to write from: a plain note per syllable keeps the phrase valid and the text right
         return " ".join(f"{s.lyric}:1" for s in ev.syllables) or "1"
     parts: list[str] = []
@@ -49,6 +58,9 @@ def baseline_phrase(ev: PhraseEvidence) -> str:
             continue
         j = i
         while j < len(cands) and cands[j].kind == "note" and cands[j].length_hn < config.FAST_HALF_NOTES:
+            if config.SPLIT_BEAD_TOL is not None and j > i and \
+                    abs(cands[j].length_hn - cands[j - 1].length_hn) > config.SPLIT_BEAD_TOL:
+                break  # the bead length changes: a new group starts
             j += 1
         if j - i >= 2:
             run = cands[i:j]
