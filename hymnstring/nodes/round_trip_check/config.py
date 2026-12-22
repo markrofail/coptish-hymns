@@ -26,8 +26,9 @@ JOIN_STEPS = 0.3  # ... or when its median error jumps this much from the phrase
 # dev correct at most 0.09 | 0.11
 MOTIF_STEPS = 0.35  # two uses of a motif in one merged step section must agree to this, in steps
 # (cents over the pair's mean step). A merged section chains adjacent input sections within MERGE_LOG, so it can span
-# steps further apart than that (dev seed 209: 229, 219, 209 cents). Dev 0-299, true inputs: correct strings reach 0.21
-# steps at most, both within one input section and across merged input sections, against this bar
+# steps further apart than that (dev seed 209: 229, 219, 209 cents). Dev 0-299 | 300-599, true inputs, the pitch node's
+# track: correct strings reach 0.23 | 0.30 steps at most (Task 6, each use placed within RUN_TIME_TOL; 0.21 | 0.29
+# frame by frame), both within one input section and across merged input sections, against this bar
 MIN_FRAMES = 5  # a phrase needs this many compared frames for any of the statistics
 DRIFT_SUSPECT = 0.15  # a step section whose refitted step differs from its estimate by this share is suspect; dev
 # correct at most 0.03 | 0.03; with the step x1.25 at least 0.16 | 0.17, x0.8 at least 0.21 | 0.20 (largest section)
