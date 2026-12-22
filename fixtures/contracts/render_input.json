@@ -24,9 +24,11 @@
         "phrase_id": "p1",
         "passed": true,
         "pitch_error_cents": 12.0,
-        "errors": []
+        "errors": [],
+        "caveats": []
       }
-    ]
+    ],
+    "notes": []
   },
   "recording": {
     "path": "work/demo/recording.flac"

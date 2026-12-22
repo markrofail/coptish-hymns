@@ -372,8 +372,10 @@
         "pitch_error_cents": 95.0,
         "errors": [
           "note 5 is a level too low"
-        ]
+        ],
+        "caveats": []
       }
-    ]
+    ],
+    "notes": []
   }
 }

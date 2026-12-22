@@ -78,7 +78,7 @@ def synthetic_text(string: HymnString, settings: SynthSettings, one_verse: bool 
         first = len(syllables)
         for event in chained.flat.events:
             if isinstance(event, FlatNote) and isinstance(event.lyric, NotationSyllable):
-                text = unicodedata.normalize("NFC", "".join(part.text for part in event.lyric.parts))
+                text = unicodedata.normalize("NFC", "".join(part.text for part in event.lyric.parts if part.mark != "added"))
                 syllables.append(Syllable(index=len(syllables), text=text, word_index=len(syllables),
                                           is_greek=False, implied_vowel=None))
         if len(syllables) > first:
