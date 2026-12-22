@@ -228,5 +228,5 @@ def test_cli_runs_the_baseline(monkeypatch, tmp_path, capsys):
     assert code in (0, 1)
     assert "every output parses" in out
     tokens = re.search(r"tokens correct: \d+/\d+ = ([\d.]+)", out)
-    assert float(tokens.group(1)) >= 0.75  # a loose floor for the stiffened baseline on true inputs
+    assert float(tokens.group(1)) >= 0.80  # a loose floor: the baseline scores 169/169 on these seeds with the test's true inputs
     assert len(dump.read_text().splitlines()) == 2 * hymns.PHRASES
