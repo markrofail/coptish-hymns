@@ -60,15 +60,13 @@ class CappedRecorder(Recorder):
         super().__init__(store, **kwargs)
         self.max_calls = max_calls
         self.calls = 0
+        self.capped = False  # set once a live call has been refused; replays never set it
         self._count_lock = threading.Lock()
-
-    @property
-    def capped(self) -> bool:
-        return self.max_calls is not None and self.calls >= self.max_calls
 
     def _call(self, system: str, user: str, schema: dict) -> dict:
         with self._count_lock:
-            if self.capped:
+            if self.max_calls is not None and self.calls >= self.max_calls:
+                self.capped = True
                 raise CallCapReached(f"the cap of {self.max_calls} live calls is reached")
             self.calls += 1
         return super()._call(system, user, schema)
@@ -220,8 +218,8 @@ def evaluate(seeds: Sequence[int], inputs: str, writer_name: str, workers: int, 
         writer, max_tries = ClaudeWriter(recorder), config.MAX_TRIES
     with ThreadPoolExecutor(max(1, workers)) as pool:
         def one(seed: int) -> HymnRow:
-            if getattr(recorder, "capped", False):  # no new hymn starts once the cap is used up
-                return HymnRow(seed, "capped", "the call cap was reached before this hymn started", (), None, None)
+            if getattr(recorder, "capped", False):  # no new hymn starts once a live call has been refused
+                return HymnRow(seed, "capped", "a live call was refused by the cap before this hymn started", (), None, None)
             return evaluate_seed(seed, inputs, writer, max_tries, cache, dump)
 
         rows = list(pool.map(one, seeds))

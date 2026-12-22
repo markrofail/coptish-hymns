@@ -75,8 +75,7 @@ def test_no_new_hymn_starts_after_the_cap(monkeypatch, tmp_path):
     rec = ev.CappedRecorder(tmp_path, 1, mode="record", run=ok_run)
     summ = ev.evaluate([4000, 4001, 4002], "true", "claude", 1, tmp_path, rec, 1)
     statuses = [h.status for h in summ.hymns]
-    assert statuses[0] == "capped" or statuses[0] == "done"
-    assert statuses[1:] == ["capped", "capped"]
+    assert statuses == ["capped", "capped", "capped"]  # the first hymn's second call is refused
     assert summ.calls == rec.calls == 1
 
 
@@ -137,3 +136,40 @@ def test_usage_since_filters_by_time(tmp_path):
     assert [u.name for u in usage.read_usage(tmp_path, since=1_500_000)] == ["interpreter-new"]
     since = datetime.fromtimestamp(1_500_000, timezone.utc).isoformat()
     assert usage.main(["--store", str(tmp_path), "--since", since]) == 0
+
+
+def test_replay_with_a_cap_of_zero_runs_every_hymn(monkeypatch, tmp_path):
+    import re
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    monkeypatch.setattr(llm_config, "BACKEND", "claude_code")
+    string, _ = hymns.interpreter_hymn(4000)
+    true = {p.phrase_id: p.notation for p in string.phrases}
+
+    def fake(argv, input=None, **kw):
+        pid = re.search(r"Write phrase (p\d+)\.", input).group(1)
+        out = {"structured_output": {"notation": true[pid], "reason": "r"}, "stop_reason": "end_turn",
+               "usage": {}, "total_cost_usd": 0.0}
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out, ensure_ascii=False), stderr="")
+
+    first = ev.evaluate([4000], "true", "claude", 1, tmp_path, ev.CappedRecorder(tmp_path, None, mode="record", run=fake), 1)
+    assert [h.status for h in first.hymns] == ["done"]
+    replay = ev.CappedRecorder(tmp_path, 0, mode="replay")
+    again = ev.evaluate([4000], "true", "claude", 1, tmp_path, replay, 1)
+    assert [h.status for h in again.hymns] == ["done"]
+    assert again.calls == 0 and again.hymns == first.hymns
+
+
+def test_a_live_call_at_cap_zero_is_refused_then_hymns_stop(monkeypatch, tmp_path):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    monkeypatch.setattr(llm_config, "BACKEND", "claude_code")
+    rec = ev.CappedRecorder(tmp_path, 0, mode="record", run=ok_run)
+    summ = ev.evaluate([4000, 4001], "true", "claude", 1, tmp_path, rec, 1)
+    assert [h.status for h in summ.hymns] == ["capped", "capped"] and summ.calls == 0
+
+
+def test_usage_mixed_thinking_is_reported(tmp_path, capsys):
+    recording(tmp_path, "a", THINKING)
+    recording(tmp_path, "b", {"input_tokens": 5, "output_tokens": 9})
+    recording(tmp_path, "c", {"input_tokens": 5, "output_tokens": 9, "output_tokens_details": {"thinking_tokens": 0}})
+    assert usage.main(["--store", str(tmp_path)]) == 0
+    assert "thinking is off in 2 of 3 calls" in capsys.readouterr().out

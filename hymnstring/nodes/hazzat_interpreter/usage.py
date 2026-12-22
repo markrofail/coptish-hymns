@@ -79,6 +79,8 @@ def summary_lines(usages: list[Usage]) -> list[str]:
     lines.append("per recording (name, input, output, thinking): " + "; ".join(
         f"{u.name} {u.input_tokens}/{u.output_tokens}/{'-' if u.thinking_tokens is None else u.thinking_tokens}"
         for u in usages))
+    if 0 < positive < n:
+        lines.append(f"thinking is off in {n - positive} of {n} calls")
     if positive == 0:
         lines.append("thinking is off: no call has thinking_tokens > 0")
     return lines
