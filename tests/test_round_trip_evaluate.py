@@ -264,14 +264,51 @@ def test_a_crashing_seed_is_a_failing_hymn_that_names_the_seed(tmp_path, monkeyp
     assert not all(ok for _, ok in bars(summary))
 
 
-def test_the_dev_run_refuses_the_ranges_that_belong_to_other_evaluations(capsys, monkeypatch):
+def test_the_dev_run_refuses_every_spent_range_and_allows_the_rest(capsys, monkeypatch):
     monkeypatch.setattr(ev, "evaluate", lambda *a, **k: pytest.fail("must not run"))
-    for first, count in ((1000, 10), (900, 101), (1799, 1), (0, 2000), (1500, 500)):
-        assert ev.main(["--first-seed", str(first), "--count", str(count)]) == 2
-        assert "1000" in capsys.readouterr().err
+    for first, count in ((1000, 10), (900, 101), (1799, 1), (0, 2000), (1500, 500),
+                         (1800, 200), (2000, 200), (1999, 2), (2199, 1), (2150, 100), (0, 2200)):
+        assert ev.main(["--first-seed", str(first), "--count", str(count)]) == 2, (first, count)
+        err = capsys.readouterr().err
+        assert "1000" in err and "run 2200 to 2399 once" in err
     monkeypatch.setattr(ev, "evaluate", lambda *a, **k: good_summary())
-    assert ev.main(["--first-seed", "1800", "--count", "200"]) == 0
+    assert ev.main(["--first-seed", "2200", "--count", "200"]) == 0
     assert ev.main(["--first-seed", "900", "--count", "100"]) == 0
+
+
+def _two_hundred(crashes=0, failures=0, inputs="true"):
+    s = good_summary(inputs)
+    rows = [HymnRow(i, (), None, False, dict(FLAGGED)) for i in range(200)]
+    for i in range(crashes):
+        rows[i] = HymnRow(i, ("crash",), None, False, {}, crash=f"seed {i}: RuntimeError: boom")
+    for i in range(crashes, crashes + failures):
+        rows[i] = HymnRow(i, ("p1",), None, False, dict(FLAGGED))
+    return Summary(inputs, False, tuple(rows), s.faults)
+
+
+def test_a_crash_fails_the_correct_hymn_bar_even_within_the_allowance():
+    for inputs in ("true", "node"):
+        one = verdicts(_two_hundred(crashes=1, inputs=inputs))
+        key = next(k for k in one if k.startswith("correct hymns failing"))
+        assert not one[key], inputs
+        assert "no crashes" in next(l for l, _ in bars(_two_hundred(crashes=1, inputs=inputs)))
+        none = verdicts(_two_hundred(failures=2, inputs=inputs))
+        assert none[next(k for k in none if k.startswith("correct hymns failing"))], inputs
+
+
+def test_a_catch_bar_with_nothing_to_judge_fails():
+    s = good_summary()
+    drops = {
+        "faults of 2 half notes or more": lambda f: f.kind in ("step1", "step2"),
+        f"faults of {ev.BIG_HALF_NOTES} half notes or more": lambda f: f.kind == "step2",
+        "same-section motif faults": lambda f: f.motif_eligible,
+    }
+    for inputs in ("true", "node"):
+        for name, drop in drops.items():
+            summary = Summary(inputs, False, good_summary(inputs).hymns,
+                              tuple(f for f in s.faults if not drop(f)))
+            v = verdicts(summary)
+            assert not v[next(k for k in v if k.startswith(name))], (inputs, name)
 
 
 def test_node_input_figures_carry_the_info_lines():
@@ -336,7 +373,7 @@ def test_with_true_inputs_at_most_one_percent_of_correct_hymns_may_fail(n, faili
     label, ok = correct_bar(Summary("true", False, hymns_with(n, failing), s.faults))
 
     assert ok is holds
-    assert label == f"correct hymns failing {failing}/{n} (at most 1% of hymns: {n // 100})"
+    assert label == f"correct hymns failing {failing}/{n} (at most 1% of hymns: {n // 100}, and no crashes)"
 
 
 @pytest.mark.parametrize("n, untraced, holds", [(200, 1, True), (200, 2, True), (200, 3, False), (300, 3, True),
@@ -347,7 +384,7 @@ def test_with_node_inputs_at_most_one_percent_of_hymns_may_fail_untraced(n, untr
 
     assert ok is holds  # the 20 - untraced traced failures (node errors) do not count
     assert label == (f"correct hymns failing 20/{n}, traced to a node error (pass with true inputs) {20 - untraced}/20, "
-                     f"untraced {untraced} (at most 1% of hymns: {n // 100})")
+                     f"untraced {untraced} (at most 1% of hymns: {n // 100}, and no crashes)")
 
 
 def big_faults(caught, total=200, seed=1):

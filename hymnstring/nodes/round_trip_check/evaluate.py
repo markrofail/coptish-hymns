@@ -41,7 +41,7 @@ FAULTS_PER_KIND = 5
 BINS = ((0.0, 2.0, "<2"), (2.0, 4.0, "2-4"), (4.0, 10.0, "4-10"), (10.0, float("inf"), ">=10"))
 SIZED_KINDS = tuple(k for k in PITCH_KINDS if not k.startswith("motif"))  # a motif fault moves a chain by a constant
 BIG_HALF_NOTES = config.RESOLUTION_HALF_NOTES  # the bar is the resolution the report claims
-HELD_OUT = range(1000, 1800)  # the pulse and step evaluations' seeds, spent
+SPENT = range(1000, 2200)  # every seed from 1000 to 2199 has been used by an evaluation
 SANITY = (("step x1.25", "step", 1.25), ("step x0.8", "step", 0.8), ("pulse x2", "pulse", 2.0), ("pulse x0.5", "pulse", 0.5))
 BAR_CATCH, BAR_BIG, BAR_MOTIF, BAR_SANITY = 0.95, 0.99, 0.99, 0.99
 BAR_CORRECT_PERCENT = 1  # at most this many correct hymns in a hundred may fail (with node inputs: fail with true
@@ -223,14 +223,15 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
     out = []
     failing = [h for h in summary.hymns if h.failing]
     allowed = BAR_CORRECT_PERCENT * len(summary.hymns) // 100
-    bar = f"at most {BAR_CORRECT_PERCENT}% of hymns: {allowed}"
+    bar = f"at most {BAR_CORRECT_PERCENT}% of hymns: {allowed}, and no crashes"
+    no_crash = not any(h.crash for h in summary.hymns)  # a crash is a code fault, never within the allowance
     if summary.inputs == "true":
-        out.append((f"correct hymns failing {len(failing)}/{len(summary.hymns)} ({bar})", len(failing) <= allowed))
+        out.append((f"correct hymns failing {len(failing)}/{len(summary.hymns)} ({bar})", len(failing) <= allowed and no_crash))
     else:
         untraced = [h for h in failing if not h.passes_with_true]
         out.append((f"correct hymns failing {len(failing)}/{len(summary.hymns)}, traced to a node error (pass with true "
                     f"inputs) {len(failing) - len(untraced)}/{len(failing)}, untraced {len(untraced)} ({bar})",
-                    len(untraced) <= allowed))
+                    len(untraced) <= allowed and no_crash))
     passing = {h.seed for h in summary.hymns if not h.failing}
 
     def catch(name: str, rows: list[FaultRow], caught, bar: str, holds) -> tuple[str, bool]:
@@ -242,7 +243,7 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
                       f"{sum(caught(f) for f in rows)}/{len(rows)}")
         else:
             label += f" ({bar})"
-        return label, holds(hit, len(judged))
+        return label, bool(judged) and holds(hit, len(judged))  # nothing judged is not a pass
 
     sized = [f for f in summary.faults if f.kind in SIZED_KINDS and f.size is not None]
     out.append(catch("faults of 2 half notes or more", [f for f in sized if f.size >= 2], lambda f: f.caught,
@@ -425,10 +426,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"evaluate: --count must be at least 1, not {args.count}", file=sys.stderr)
         return 2
     wanted = range(args.first_seed, args.first_seed + args.count)
-    if wanted.start < HELD_OUT.stop and wanted.stop > HELD_OUT.start:
-        print(f"evaluate: seeds {wanted.start} to {wanted.stop - 1} overlap {HELD_OUT.start} to {HELD_OUT.stop - 1}, "
-              f"which belong to the pulse and step evaluations and are spent; tune on 0 to 599 and run 2000 to 2199 "
-              f"once", file=sys.stderr)
+    if wanted.start < SPENT.stop and wanted.stop > SPENT.start:
+        print(f"evaluate: seeds {wanted.start} to {wanted.stop - 1} overlap {SPENT.start} to {SPENT.stop - 1}, "
+              f"which are spent by earlier evaluations; tune on 0 to 599 and run 2200 to 2399 once", file=sys.stderr)
         return 2
     summary = evaluate(range(args.first_seed, args.first_seed + args.count), args.realism, args.inputs, args.jobs,
                        args.cache_dir, dict(args.overrides))
