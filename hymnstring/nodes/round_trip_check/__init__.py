@@ -25,15 +25,34 @@ confirm (a refit that failed) or took from a neighbour is a caveat too. All thre
 half notes: see `config`.
 
 Known limits:
-- It finds changes of RESOLUTION_HALF_NOTES half notes of line or more. Smaller changes, and changes that leave the
-  pitch line the same (a missing re-sung note, two like syllables swapped), are not verified.
+- Resolution: changes of RESOLUTION_HALF_NOTES half notes of line or more are checked. Smaller changes, and changes
+  that leave the line the same (a missing re-sung note, two like syllables swapped), are not verified.
+- Pitch-identical faults: the check cannot see these.
 - The offsets and drift absorb a whole chain shifted by a constant, which only the motif check can see.
-- A wrong step or pulse unit is reported as a caveat or a note, not as a string fault, but it can still fail correct
-  phrases: the layout weights the notes inside a syllable by the pulse unit of their phrase, and the run statistic is
-  measured in that unit, so a wrong or misplaced pulse unit (or step section boundary) can fail a correct phrase.
-- A phrase that passes at a wrong step (a step boundary misplaced by a phrase) keeps that step: it is not moved.
-- The thresholds were set on synthetic hymns; real singing (vibrato, slides, a tracker that misses notes) is not
-  measured yet.
+- Realism operating point: with node inputs, 136/200 held-out correct hymns were flagged (dev about 2/3). It is
+  reported, not judged.
+- Misplaced boundaries: a misplaced step or pulse boundary can fail correct phrases without a caveat (held-out: 18/200
+  hymns with node inputs, all traced to node errors). The layout weights the notes inside a syllable by the phrase's
+  pulse unit, and the run statistic is measured in that unit.
+- A wrong step or pulse unit is reported as a caveat or a note, not as a string fault.
+- Vibrato centre: it assumes a swing symmetric about the written pitch, and only on notes the string marks `~`.
+  Natural vibrato on other notes is judged frame by frame.
+- Motif time tolerance: a motif use sung more than RUN_TIME_TOL off its even layout can still fail a correct string.
+  Its guard counts the use's own frames only at shift 0.
+- Motif shifts and merges: motif uses are moved in time within RUN_TIME_TOL, and MU2 compares within a merged
+  section. Merges chain, so a merged section can span input sections more than MERGE_LOG apart.
+- Octave folding: an error of about an octave in cents folds to near zero.
+- Leading notes: notes before the first syllable are not laid out.
+- Untested on real singing: no real recording has a correct string yet, so the thresholds are untested on real
+  singing (vibrato, slides, a tracker that misses notes). A cantor-approved string for the Conclusion of the
+  Doxologies is the first real test.
+- Slowing singers: a pulse unit that can't follow a slowing singer (the Midnight Doxology's median note rises from
+  1.43 to 2.06 half notes) reaches this check as a duration mismatch.
+- Snap rescue: a snap to a neighbouring step only rescues a phrase that fails at its own step; a phrase that passes at
+  a wrong step keeps it. On dev it hid 3 of 5293 faults.
+- Dev seeds were not blind: 300–599 shaped some Task 5 changes. The held-out run on 2200–2399 is the clean test.
+- Review page (for later work): the page ignores `caveats` and `notes`, and caveat texts may contain "cents", which
+  the page's no-pitch rule forbids. Showing them needs rewording.
 """
 
 import numpy as np

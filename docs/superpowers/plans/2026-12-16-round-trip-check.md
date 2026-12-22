@@ -27,7 +27,7 @@ The owner can't supply hazzat judgements (2026-12-14), so the design calls are m
 ## Global Constraints
 
 - "Hazzat steps and lengths are relative. Never quantise to semitones, absolute pitches or BPM." (CLAUDE.md)
-- **Seeds.** Tune on dev seeds 0–199 only. Choose thresholds on 0–99 and confirm them on 100–199. Run the final held-out check once, on seeds 1800–1999, with the final code. Never run seeds 1000–1799: the earlier milestones spent them.
+- **Seeds.** Tune on dev seeds 0–199 only. Choose thresholds on 0–99 and confirm them on 100–199. Dev is 0–599 (the first plan said 0–199). Seeds 1000–2199 are spent. The final held-out run was 2200–2399, once, with the final code. Three held-out runs were made: 1800–1999 and 2000–2199 each missed a bar and were spent, and 2200–2399 passed. Never run a spent range as held-out.
 - No new dependencies. Never commit audio, weights, API keys, anything under `work/`, or tasbeha.org text.
 - **Synthesiser output unchanged.** It stays byte-identical. The `random_hymn` fingerprint (SHA-256 caaee3408a67…aa15) and the realism byte-identity test pass unchanged.
 - **Other nodes unchanged.** The pulse and step nodes are not changed. The two evaluate scripts' plain output on dev seeds 0–2 stays byte-identical.
@@ -308,6 +308,8 @@ Every other bar passed. Realism with node inputs flagged 129 of 200 correct hymn
 - **All other bars** stay as they are.
 
 **Seeds:** 1000–2199 are spent. A fresh held-out range of 2200–2399 is run once, on the final code, after review. Dev seeds stay 0–599.
+
+Result (2026-12-22): the run on 2200–2399 (code 6ad5328) passed every bar. Seeds 2200–2399 are now spent as well.
 
 **Steps:**
 1. Fix the shifted-copy motif position across input sections within a merged section. Pin hymn 2078 as a regression test, plus a cache-free test built from the exact track.
