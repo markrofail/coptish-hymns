@@ -1,0 +1,125 @@
+import re
+
+import pytest
+
+from hymnstring.contracts.audio import NoteStarts, PitchTrack, StepSize
+from hymnstring.contracts.base import TimeSpan
+from hymnstring.contracts.judgement import Pattern, Patterns
+from hymnstring.harness import ContractError
+from hymnstring.nodes.hazzat_interpreter.evidence import evidence_text, hymn_evidence, phrase_windows
+from hymnstring.nodes.hazzat_interpreter.lyrics import lyric_form
+from tests.interpreter_helpers import given
+
+
+def test_windows_follow_text_lines():
+    data = given(["ⲁ:2 ^ ⲉ:2", "v ⲟ:4 .2"])
+    first, second = phrase_windows(data)
+    assert (first.phrase_id, second.phrase_id) == ("p1", "p2")
+    start_o = data.syllable_times.syllables[2].start_s
+    assert first.start_s == pytest.approx(0.0)
+    assert first.end_s == pytest.approx(start_o)
+    assert second.start_s == pytest.approx(start_o)
+    assert second.end_s >= len(data.pitch_track.f0_hz) * data.pitch_track.hop_s - 1e-6
+
+
+def test_candidates_match_notes_on_true_inputs():
+    (ev,) = hymn_evidence(given(["ⲁ:2 ^ 1 ^2 ⲉ:2 2 v ~2 .2 ⲟ:1"]))
+    cands = ev.candidates
+    assert [c.kind for c in cands] == ["note"] * 5 + ["pause", "note"]
+    assert [round(c.length_hn) for c in cands] == [2, 1, 2, 2, 2, 2, 1]
+    notes = [c for c in cands if c.kind == "note"]
+    for c, want in zip(notes, [0, 1, 3, 3, 2, 2]):
+        assert c.steps == pytest.approx(want, abs=0.15)
+    assert cands[3].cause == "resung"
+    assert cands[4].vibrato_steps == pytest.approx(100 / 150, abs=0.1)
+    assert [c.lyric is not None for c in cands] == [True, False, True, False, False, False, True]
+    assert cands[5].cause == "breath"
+
+
+def test_glide_tells_slope_from_corner():
+    (ev,) = hymn_evidence(given(["ⲁ:2 ^ 2 !^ 2"], slope_s=0.12))
+    first, second = ev.candidates[1], ev.candidates[2]
+    assert first.glide_ms >= 40
+    assert second.glide_ms <= 10
+
+
+def test_contour_samples_every_quarter_half_note():
+    (ev,) = hymn_evidence(given(["ⲁ:4 !^ ⲉ:2"]))
+    contour = ev.syllables[0].contour
+    assert len(contour) == 16
+    assert all(v == pytest.approx(0.0, abs=0.15) for v in contour)
+
+
+def test_join_reports_the_move_between_phrases():
+    ev = hymn_evidence(given(["ⲁ:2 ^ 2", "v2 ⲉ:2"]))
+    assert ev[0].join_steps is None
+    assert ev[1].join_steps == pytest.approx(-2.0, abs=0.15)
+    assert ev[1].join_gap_hn == pytest.approx(0.0, abs=0.1)
+
+
+def test_syllable_without_a_note_start_gets_a_candidate():
+    data = given(["ⲁ:2 ^ ⲉ:2 2"])
+    kept = tuple(n for n in data.note_starts.notes if n.syllable_index != 1)
+    data = data.model_copy(update={"note_starts": NoteStarts(notes=kept, breaths=data.note_starts.breaths)})
+    (ev,) = hymn_evidence(data)
+    added = [c for c in ev.candidates if c.cause == "added"]
+    assert len(added) == 1
+    assert added[0].confidence == 0
+    assert added[0].start_hn == pytest.approx(ev.syllables[1].start_hn, abs=0.01)
+    assert added[0].lyric == lyric_form(data.text.syllables[1].text, data.sounds.syllables[1])
+
+
+def test_unvoiced_phrase_has_no_steps():
+    data = given(["ⲁ:2 ^ 2 ⲉ:2"])
+    track = PitchTrack(hop_s=data.pitch_track.hop_s, f0_hz=(None,) * len(data.pitch_track.f0_hz),
+                       confidence=data.pitch_track.confidence, vibrato=())
+    (ev,) = hymn_evidence(data.model_copy(update={"pitch_track": track}))
+    assert all(c.steps is None and c.move_steps is None for c in ev.candidates)
+    assert all(v is None for s in ev.syllables for v in s.contour)
+    assert "steps" in evidence_text(ev)
+
+
+def test_patterns_are_named_by_phrase_and_candidate():
+    data = given(["ⲁ:2 ^ 2 v 2", "v2 ⲉ:2 ^ 2 v 2"])
+    first, second = hymn_evidence(data)
+
+    def span(ev, a, b):
+        x, y = ev.candidates[a], ev.candidates[b]
+        return TimeSpan(start_s=ev.start_s + x.start_hn * ev.half_note_s,
+                        end_s=ev.start_s + (y.start_hn + y.length_hn) * ev.half_note_s)
+
+    pattern = Pattern(pattern_id="x", kind="exact", seed="audio", score=0.9,
+                      occurrences=(span(first, 0, 1), span(second, 0, 1)))
+    both = hymn_evidence(data.model_copy(update={"patterns": Patterns(patterns=(pattern,))}))
+    for ev in both:
+        assert ev.patterns == ("pattern x (exact, audio, score 0.90): p1 n1–n2; p2 n1–n2",)
+
+
+def test_no_step_anywhere_is_a_contract_error():
+    data = given(["ⲁ:2 ^ 2"])
+    sections = tuple(s.model_copy(update={"step_cents": None}) for s in data.step_size.sections)
+    with pytest.raises(ContractError, match="step"):
+        hymn_evidence(data.model_copy(update={"step_size": StepSize(sections=sections)}))
+
+
+def test_missing_syllable_time_is_a_contract_error():
+    data = given(["ⲁ:2 ^ ⲉ:2 2"])
+    times = data.syllable_times.model_copy(update={"syllables": data.syllable_times.syllables[:1]})
+    with pytest.raises(ContractError, match="syllable 1"):
+        hymn_evidence(data.model_copy(update={"syllable_times": times}))
+
+
+def test_evidence_text_is_relative_and_stable():
+    data = given(["ⲁ:2 ^ ⲉ:2 ~2", "v2 ⲟ:2"])
+    found = hymn_evidence(data)
+    for ev in found:
+        text = evidence_text(ev)
+        assert "half notes" in text and "steps" in text
+        low = text.lower()
+        assert not any(word in low for word in ("hz", "cents", "bpm", "semitone"))
+        assert not re.search(r"\b[A-G][#b]?\d\b", text)
+        assert text == evidence_text(ev)
+    texts = " ".join(evidence_text(ev) for ev in found)
+    for syllable, sound in zip(data.text.syllables, data.sounds.syllables):
+        assert lyric_form(syllable.text, sound) in texts
+    assert [evidence_text(e) for e in found] == [evidence_text(e) for e in hymn_evidence(data)]

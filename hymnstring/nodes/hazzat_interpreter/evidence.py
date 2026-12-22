@@ -1,0 +1,335 @@
+"""The evidence the interpreter reads: per phrase, note candidates, contours, joins and patterns, as text.
+
+Pitch is only ever shown in steps above the phrase's lowest note, lengths in half notes. Hz, cents of absolute
+pitch, note names and BPM never reach the text. The glide time is a duration of the recording, in milliseconds.
+"""
+
+import math
+import statistics
+from dataclasses import dataclass
+from typing import Literal
+
+from hymnstring.contracts import InterpreterInput
+from hymnstring.harness import ContractError
+from hymnstring.nodes.hazzat_interpreter import config
+from hymnstring.nodes.hazzat_interpreter.lyrics import lyric_form
+
+_NODE = "hazzat_interpreter"
+
+
+@dataclass(frozen=True)
+class PhraseWindow:
+    index: int
+    phrase_id: str
+    first_syllable: int
+    last_syllable: int
+    start_s: float
+    end_s: float
+
+
+@dataclass(frozen=True)
+class Candidate:
+    number: int
+    kind: Literal["note", "pause"]
+    start_hn: float
+    length_hn: float
+    syllable: int | None
+    lyric: str | None
+    steps: float | None
+    move_steps: float | None
+    glide_ms: int | None
+    vibrato_steps: float | None
+    cause: str
+    confidence: float
+
+
+@dataclass(frozen=True)
+class SyllableView:
+    index: int
+    text: str
+    lyric: str
+    sounds: str
+    start_hn: float
+    length_hn: float
+    contour: tuple[float | None, ...]
+
+
+@dataclass(frozen=True)
+class PhraseEvidence:
+    index: int
+    phrase_id: str
+    line_text: str
+    phrase_count: int
+    start_s: float
+    end_s: float
+    half_note_s: float
+    step_cents: float
+    syllables: tuple[SyllableView, ...]
+    candidates: tuple[Candidate, ...]
+    join_steps: float | None
+    join_glide_ms: int | None
+    join_gap_hn: float | None
+    patterns: tuple[str, ...]
+
+
+def _times(data: InterpreterInput) -> dict[int, object]:
+    return {t.syllable_index: t for t in data.syllable_times.syllables}
+
+
+def _track_end(data: InterpreterInput) -> float:
+    return len(data.pitch_track.f0_hz) * data.pitch_track.hop_s
+
+
+def phrase_windows(data: InterpreterInput) -> tuple[PhraseWindow, ...]:
+    """D3: phrase p{k+1} is text line k, from its first syllable's start to the next line's."""
+    times = _times(data)
+    lines = data.text.lines
+    for line in lines:
+        for i in range(line.first_syllable, line.last_syllable + 1):
+            if i not in times:
+                raise ContractError(f"{_NODE}: syllable {i} has no syllable time")
+    windows = []
+    for k, line in enumerate(lines):
+        start = times[line.first_syllable].start_s
+        if k + 1 < len(lines):
+            end = times[lines[k + 1].first_syllable].start_s
+        else:
+            end = max(_track_end(data), times[line.last_syllable].end_s)
+        windows.append(PhraseWindow(k, f"p{k + 1}", line.first_syllable, line.last_syllable, start, end))
+    return tuple(windows)
+
+
+def _section_at(sections, t: float, usable=lambda s: True):
+    usable_sections = [s for s in sections if usable(s)]
+    for s in usable_sections:
+        if s.start_s <= t < s.end_s:
+            return s
+    return min(usable_sections, key=lambda s: max(s.start_s - t, t - s.end_s, 0.0)) if usable_sections else None
+
+
+def _lookups(data: InterpreterInput, window: PhraseWindow) -> tuple[float, float]:
+    middle = (window.start_s + window.end_s) / 2
+    unit = _section_at(data.pulse_unit.sections, middle)
+    step = _section_at(data.step_size.sections, middle, lambda s: s.step_cents is not None)
+    if step is None:
+        raise ContractError(f"{_NODE}: no step size in any section")
+    containing = _section_at(data.step_size.sections, middle)
+    if containing is not None and containing.step_cents is not None:
+        step = containing
+    return unit.half_note_s, step.step_cents
+
+
+@dataclass
+class _Raw:
+    kind: str
+    start_s: float
+    end_s: float
+    syllable: int | None
+    cause: str
+    confidence: float
+    cents: float | None = None
+    vibrato_cents: float | None = None
+
+
+def _cents(hz: float) -> float:
+    return 1200 * math.log2(hz)
+
+
+def _frames(data: InterpreterInput, start_s: float, end_s: float):
+    """(time, cents-or-None) for the frames whose time lies in [start_s, end_s)."""
+    hop = data.pitch_track.hop_s
+    f0 = data.pitch_track.f0_hz
+    first = max(0, math.ceil(start_s / hop - 1e-9))
+    last = min(len(f0), math.ceil(end_s / hop - 1e-9))
+    return [(i * hop, None if f0[i] is None else _cents(f0[i])) for i in range(first, last)]
+
+
+def _pitch(data: InterpreterInput, raw: _Raw) -> float | None:
+    length = raw.end_s - raw.start_s
+    lo = raw.start_s + length * (1 - config.MID_SHARE) / 2
+    hi = raw.end_s - length * (1 - config.MID_SHARE) / 2
+    voiced = [c for _, c in _frames(data, lo, hi) if c is not None]
+    return statistics.median(voiced) if len(voiced) >= config.MIN_VOICED_FRAMES else None
+
+
+def _vibrato(data: InterpreterInput, raw: _Raw) -> float | None:
+    length = raw.end_s - raw.start_s
+    for v in data.pitch_track.vibrato:
+        overlap = min(v.end_s, raw.end_s) - max(v.start_s, raw.start_s)
+        if overlap >= config.VIBRATO_OVERLAP * length:
+            return v.width_cents
+    return None
+
+
+def _glide_ms(data: InterpreterInput, a: _Raw, b: _Raw, step_cents: float) -> int | None:
+    """Milliseconds the pitch spends in the middle half of the move from a to b."""
+    if a.cents is None or b.cents is None or abs(b.cents - a.cents) / step_cents < config.SAME_STEPS:
+        return None
+    p25, p75 = sorted((a.cents + 0.25 * (b.cents - a.cents), a.cents + 0.75 * (b.cents - a.cents)))
+    count = 0
+    for _, c in _frames(data, a.start_s, b.start_s + config.GLIDE_LOOKAHEAD_S):
+        if c is None or not p25 < c < p75:
+            continue
+        if any(r.vibrato_cents is not None and abs(c - r.cents) <= r.vibrato_cents / 2 for r in (a, b)):
+            continue
+        count += 1
+    return round(count * data.pitch_track.hop_s * 1000)
+
+
+def _raw_candidates(data: InterpreterInput, window: PhraseWindow) -> list[_Raw]:
+    times = _times(data)
+    starts: list[_Raw] = []
+    have = set()
+    for n in data.note_starts.notes:
+        if window.start_s - 1e-9 <= n.start_s < window.end_s:
+            starts.append(_Raw("note", n.start_s, window.end_s, n.syllable_index, n.cause, n.confidence))
+            have.add(n.syllable_index)
+    for i in range(window.first_syllable, window.last_syllable + 1):
+        if i not in have:
+            starts.append(_Raw("note", times[i].start_s, window.end_s, i, "added", 0.0))
+    breaths = [b for b in data.note_starts.breaths if window.start_s - 1e-9 <= b.start_s < window.end_s]
+    for b in breaths:
+        starts.append(_Raw("pause", b.start_s, min(b.end_s, window.end_s), None, "breath", 1.0))
+    starts.sort(key=lambda r: r.start_s)
+    out = []
+    for k, raw in enumerate(starts):
+        if raw.kind == "note":
+            end = starts[k + 1].start_s if k + 1 < len(starts) else window.end_s
+            raw.end_s = min(end, window.end_s)
+        out.append(raw)
+    return [r for r in out if r.end_s > r.start_s]
+
+
+def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
+    if all(s.step_cents is None for s in data.step_size.sections):
+        raise ContractError(f"{_NODE}: no step size in any section")
+    windows = phrase_windows(data)
+    sounds = {s.syllable_index: s for s in data.sounds.syllables}
+    for line in data.text.lines:
+        for i in range(line.first_syllable, line.last_syllable + 1):
+            if i not in sounds:
+                raise ContractError(f"{_NODE}: syllable {i} has no sounds")
+    times = _times(data)
+    syllables = {s.index: s for s in data.text.syllables}
+
+    built = []  # (window, hn, step, raws, reference)
+    for window in windows:
+        hn, step = _lookups(data, window)
+        raws = _raw_candidates(data, window)
+        for r in raws:
+            if r.kind == "note":
+                r.cents = _pitch(data, r)
+                r.vibrato_cents = _vibrato(data, r)
+        pitched = [r.cents for r in raws if r.cents is not None]
+        built.append((window, hn, step, raws, min(pitched) if pitched else None))
+
+    # candidate rows for every phrase first, so patterns can be named across phrases
+    rows: list[list[Candidate]] = []
+    for window, hn, step, raws, ref in built:
+        seen: set[int] = set()
+        cands = []
+        previous: _Raw | None = None
+        for number, r in enumerate(raws, 1):
+            lyric = None
+            if r.kind == "note" and r.syllable is not None and r.syllable not in seen \
+                    and window.first_syllable <= r.syllable <= window.last_syllable:
+                seen.add(r.syllable)
+                lyric = lyric_form(syllables[r.syllable].text, sounds[r.syllable])
+            steps = move = glide = vib = None
+            if r.kind == "note":
+                if r.cents is not None and ref is not None:
+                    steps = round((r.cents - ref) / step, 1)
+                if r.vibrato_cents is not None:
+                    vib = round(r.vibrato_cents / step, 1)
+                if previous is not None and r.cents is not None and previous.cents is not None:
+                    raw_move = (r.cents - previous.cents) / step
+                    move = round(raw_move, 1) + 0.0
+                    glide = _glide_ms(data, previous, r, step)
+                if r.cents is not None:
+                    previous = r
+            cands.append(Candidate(number, r.kind, (r.start_s - window.start_s) / hn, (r.end_s - r.start_s) / hn,
+                                   r.syllable if lyric is not None else None, lyric, steps, move, glide, vib,
+                                   r.cause, r.confidence))
+        rows.append(cands)
+
+    # label spans by phrase and candidate number, for patterns
+    def labels(span) -> list[str]:
+        hits: dict[str, list[int]] = {}
+        for (window, _, _, raws, _), _row in zip(built, rows):
+            for number, r in enumerate(raws, 1):
+                if span.start_s - 0.05 <= r.start_s < span.end_s:
+                    hits.setdefault(window.phrase_id, []).append(number)
+        return [f"{pid} n{ns[0]}" + (f"–n{ns[-1]}" if ns[-1] != ns[0] else "") for pid, ns in hits.items()]
+
+    pattern_lines: list[tuple[set[str], str]] = []
+    for p in data.patterns.patterns:
+        parts = [label for span in p.occurrences for label in labels(span)]
+        touched = {label.split()[0] for label in parts}
+        pattern_lines.append((touched, f"pattern {p.pattern_id} ({p.kind}, {p.seed}, score {p.score:.2f}): "
+                              + "; ".join(parts)))
+
+    result = []
+    last_pitched: tuple[_Raw, PhraseWindow] | None = None
+    for k, ((window, hn, step, raws, ref), cands) in enumerate(zip(built, rows)):
+        line = data.text.lines[k]
+        views = []
+        for i in range(line.first_syllable, line.last_syllable + 1):
+            t = times[i]
+            end = min(t.end_s, window.end_s)
+            sample_s = config.SAMPLE_HALF_NOTES * hn
+            n = int((end - t.start_s) / sample_s + 1e-6)
+            contour = []
+            hop = data.pitch_track.hop_s
+            for j in range(n):
+                idx = round((t.start_s + (j + 0.5) * sample_s) / hop)
+                f0 = data.pitch_track.f0_hz[idx] if 0 <= idx < len(data.pitch_track.f0_hz) else None
+                contour.append(None if f0 is None or ref is None else round((_cents(f0) - ref) / step, 1))
+            views.append(SyllableView(
+                i, syllables[i].text, lyric_form(syllables[i].text, sounds[i]), " ".join(sounds[i].sounds),
+                (t.start_s - window.start_s) / hn, (end - t.start_s) / hn, tuple(contour)))
+        join_steps = join_glide = join_gap = None
+        first = next((r for r in raws if r.kind == "note" and r.cents is not None), None)
+        if last_pitched is not None and first is not None:
+            prev = last_pitched[0]
+            join_steps = round((first.cents - prev.cents) / step, 1)
+            join_glide = _glide_ms(data, prev, first, step)
+            join_gap = max(0.0, (first.start_s - prev.end_s) / hn)
+        pitched = [r for r in raws if r.kind == "note" and r.cents is not None]
+        if pitched:
+            last_pitched = (pitched[-1], window)
+        result.append(PhraseEvidence(
+            k, window.phrase_id, line.text, len(windows), window.start_s, window.end_s, hn, step,
+            tuple(views), tuple(cands), join_steps, join_glide, join_gap,
+            tuple(text for touched, text in pattern_lines if window.phrase_id in touched)))
+    return tuple(result)
+
+
+def _f(x: float | None, none: str = "-") -> str:
+    return none if x is None else f"{x:.1f}"
+
+
+def evidence_text(ev: PhraseEvidence) -> str:
+    out = [f"Phrase {ev.phrase_id}, line {ev.index + 1} of {ev.phrase_count}: {ev.line_text}",
+           "Lengths and offsets are in half notes; pitch is in steps above this phrase's lowest note; "
+           "glide is the milliseconds a move spends in its middle half.",
+           "Syllables:"]
+    for s in ev.syllables:
+        out.append(f"  s{s.index} {s.lyric}: sounds {s.sounds}; at {_f(s.start_hn)}, length {_f(s.length_hn)}")
+    out.append("Contour per syllable, every 0.25 half notes (· unvoiced):")
+    for s in ev.syllables:
+        out.append(f"  s{s.index}: " + " ".join("·" if v is None else f"{v:.1f}" for v in s.contour))
+    out.append("Candidates (n, kind, at, length, steps, move, glide ms, vibrato steps, cause, confidence, lyric):")
+    for c in ev.candidates:
+        glide = "-" if c.glide_ms is None else str(c.glide_ms)
+        out.append(f"  n{c.number} {c.kind} at {_f(c.start_hn)} length {_f(c.length_hn)} steps {_f(c.steps)} "
+                   f"move {_f(c.move_steps)} glide {glide} vibrato {_f(c.vibrato_steps)} cause {c.cause} "
+                   f"confidence {c.confidence:.2f}" + (f" lyric {c.lyric}" if c.lyric else ""))
+    if ev.join_steps is None:
+        out.append("Join from the previous phrase: none measured")
+    else:
+        glide = "-" if ev.join_glide_ms is None else str(ev.join_glide_ms)
+        out.append(f"Join from the previous phrase's last note: {_f(ev.join_steps)} steps, glide {glide} ms, "
+                   f"gap {_f(ev.join_gap_hn)} half notes")
+    out.append("Patterns:" + ("" if ev.patterns else " none"))
+    out.extend(f"  {p}" for p in ev.patterns)
+    return "\n".join(out)
