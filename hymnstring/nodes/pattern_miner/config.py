@@ -17,3 +17,4 @@ LENGTH_TOL = 0.45  # two lengths agree when their log2 differ by at most this (t
 # Kinds (patterns.py)
 RISE_MIN = 0.6  # the offset in yardsticks between occurrences that counts as a level change
 OCC_IOU = 0.5  # the note-range intersection over union at which two ranges are one occurrence
+EDGE_HALF_NOTES = 0.25  # how far into a library span, in half notes, a note may start early or late

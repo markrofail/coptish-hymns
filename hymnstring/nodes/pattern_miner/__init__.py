@@ -1,17 +1,35 @@
 """Pattern miner: repeats and known motifs.
 
-From the audio alone it finds repeats of at least `MIN_NOTES` notes, and of `MIN_NEAR` with one edit, exact, near,
-rising or falling (see `similar` and `patterns`). Text and library seeds are added by later tasks.
+It finds repeats of at least `MIN_NOTES` notes in the sung notes, exact, near (up to a few edits), rising or
+falling (see `similar` and `patterns`). Three sources name where to look, and all agree with the audio or are dropped:
+- the audio alone, with exact repeats of 5+ notes and repeats with one edit of 8+ notes;
+- repeated text lines, compared with up to `SEEDED_EDITS` edits (`seeds.text_drafts`);
+- motifs of the hymn library's string, compared the same way (`seeds.library_drafts`).
+Drafts are merged by priority, library, then text, then audio (D7), then written out with their time spans.
 
 Known limits.
 - Notes that start more than `SLACK_S` past the end of the pitch track are a ContractError, not dropped.
-- One unpitched note breaks repeats shorter than `MIN_NOTES` + 2 notes (D10)."""
+- D1, D9: a repeat shorter than 5 notes (8 with an edit) is not reported, nor is a periodic run with a period
+  under 5 notes or one with no move. Short motifs are left to the interpreter.
+- D10: one unpitched note breaks repeats shorter than `MIN_NOTES` + 2 notes.
+- D2: an edit is one mismatched pair, one split or one merge. A longer variation is reported as two shorter patterns.
+- D13: levels have no fixed pitch across a step change, so the kind of a pattern whose copies lie in different
+  tempo-and-step sections is only approximate.
+- D5: a mixed cluster (some copies a level up, some not) keeps only its largest same-level group; the other
+  copies are dropped. A link with no pitched pair is left out of the kind decision, and so is the copy it alone
+  would connect.
+- D6, library: only the last string is used, `corrections` are ignored, and a motif use is placed in time by its
+  written offsets within its syllable, scaled onto the aligned syllable window (a syllable fraction, not a
+  measured time). A string with a different syllable count than the text gives nothing.
+- A drift of more than `RISE_MIN` yardsticks between copies reads as a level change.
+- D12: the gate runs on the true inputs, with no errors from the onset node."""
 
 from hymnstring.contracts import MinerInput, Patterns
 from hymnstring.harness import ContractError, Node
 from hymnstring.nodes.pattern_miner import config
 from hymnstring.nodes.pattern_miner.notes import measure, measured_features, yardsticks
-from hymnstring.nodes.pattern_miner.patterns import audio_drafts, to_patterns
+from hymnstring.nodes.pattern_miner.patterns import audio_drafts, merge, to_patterns
+from hymnstring.nodes.pattern_miner.seeds import library_drafts, text_drafts
 from hymnstring.nodes.pattern_miner.similar import find_matches
 
 _EPS = 1e-6
@@ -48,7 +66,12 @@ def run(given: MinerInput) -> Patterns:
     matches = find_matches(
         features, config.PITCH_TOL, config.LENGTH_TOL, config.MIN_NOTES, config.MIN_NEAR, config.AUDIO_EDITS
     )
-    return to_patterns(audio_drafts(matches, notes, yard), notes)
+    drafts = library_drafts(
+        given.library, given.text, given.syllable_times, notes, features, yard, given.pulse_unit
+    )
+    drafts += text_drafts(given.text, notes, features, yard)
+    drafts += audio_drafts(matches, notes, yard)
+    return to_patterns(merge(drafts), notes)
 
 
 NODE = Node("pattern_miner", MinerInput, Patterns, run)

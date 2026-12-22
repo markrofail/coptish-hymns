@@ -63,7 +63,9 @@ def classify(
         return []
     near = {i: [] for i in range(len(ranges))}
     for i, j, m in links:
-        delta = link_offset(m, notes, yard) or 0.0
+        delta = link_offset(m, notes, yard)
+        if delta is None:
+            continue  # no pitched pair, so no evidence of any level: not 0.0, which would read as "same level"
         near[i].append((j, delta))
         near[j].append((i, -delta))
     first = min(range(len(ranges)), key=lambda k: ranges[k])
@@ -79,11 +81,30 @@ def classify(
     offs = [offset[k] for k in order]
     steps = np.diff(offs)
     if len(order) >= 2 and (steps >= config.RISE_MIN).all():
-        return [_draft(seed, "rising", order, ranges, links, name)]
+        return _drafts(seed, "rising", [order], ranges, links, name)
     if len(order) >= 2 and (steps <= -config.RISE_MIN).all():
-        return [_draft(seed, "falling", order, ranges, links, name)]
+        return _drafts(seed, "falling", [order], ranges, links, name)
     groups = [order] if _spread(offs) < config.RISE_MIN else _same_level_groups(order, offset)
-    return [_draft(seed, None, g, ranges, links, name) for g in groups if len(g) >= 2]
+    return _drafts(seed, None, groups, ranges, links, name)
+
+
+def _drafts(seed, kind, groups, ranges, links, name) -> list[Draft]:
+    out = []
+    for g in groups:
+        g = _distinct(g, ranges)
+        if len(g) >= 2:
+            out.append(_draft(seed, kind, g, ranges, links, name))
+    return out
+
+
+def _distinct(members: list[int], ranges: list[Range]) -> list[int]:
+    """Members in time order with any that shares a note with an earlier kept one left out, so that no note sits
+    in two occurrences of a pattern (the later scoring needs distinct occurrences)."""
+    kept: list[int] = []
+    for k in members:
+        if not kept or ranges[k][0] >= ranges[kept[-1]][1]:
+            kept.append(k)
+    return kept
 
 
 def _same_level_groups(order: list[int], offset: Mapping[int, float]) -> list[list[int]]:
@@ -172,3 +193,39 @@ def to_patterns(drafts: list[Draft], notes: Sequence[MeasuredNote]) -> Patterns:
         spans = tuple(TimeSpan(start_s=notes[a].start_s, end_s=notes[b - 1].end_s) for a, b in d.occurrences)
         out.append(Pattern(pattern_id=ident, kind=d.kind, seed=d.seed, score=d.score, occurrences=spans))
     return Patterns(patterns=tuple(out))
+
+
+def _overlap(a: Range, b: Range) -> bool:
+    return a[0] < b[1] and b[0] < a[1]
+
+
+def _class(d: Draft) -> str:
+    return d.kind if d.kind in ("rising", "falling") else "level"
+
+
+def merge(drafts: list[Draft]) -> list[Draft]:
+    """D7, for drafts in the order library, text, audio. A draft whose class (same-level, rising or falling)
+    and one occurrence (IoU of at least OCC_IOU) match a kept draft joins it: a same-level one adds the
+    occurrences that touch none of the kept ones (a partial overlap is dropped, so every occurrence stays distinct)
+    and the kept draft's seed, name and score stay; a rising or falling one adds nothing and is dropped."""
+    kept: list[Draft] = []
+    for d in drafts:
+        home = next(
+            (
+                k
+                for k, e in enumerate(kept)
+                if _class(e) == _class(d) and any(_iou(a, b) >= config.OCC_IOU for a in e.occurrences for b in d.occurrences)
+            ),
+            None,
+        )
+        if home is None:
+            kept.append(d)
+        elif _class(d) == "level":
+            e = kept[home]
+            added = [o for o in d.occurrences if not any(_overlap(o, x) for x in e.occurrences)]
+            if added:
+                occ = tuple(sorted(e.occurrences + tuple(added)))
+                same_size = len({b - a for a, b in occ}) == 1
+                kind = "near" if e.kind == "near" or d.kind == "near" or not same_size else "exact"
+                kept[home] = Draft(e.seed, kind, occ, e.score, e.name)
+    return kept
