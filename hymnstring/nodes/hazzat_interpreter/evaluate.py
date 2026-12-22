@@ -13,7 +13,10 @@ import argparse
 import json
 import math
 import multiprocessing
+import os
+import statistics
 import sys
+import threading
 import time
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -22,9 +25,13 @@ from pathlib import Path
 from typing import Literal
 
 from hymnstring.contracts import HymnString
+from hymnstring.contracts.judgement import PhraseString
 from hymnstring.llm import LLMError, Recorder, ReplayMiss
 from hymnstring.nodes.hazzat_interpreter import config, hymns, loop
+from hymnstring.nodes.hazzat_interpreter.baseline import baseline_phrase
+from hymnstring.nodes.hazzat_interpreter.evidence import hymn_evidence
 from hymnstring.nodes.hazzat_interpreter.loop import BaselineWriter, ClaudeWriter, Writer, interpret
+from hymnstring.nodes.hazzat_interpreter.prompt import SYSTEM, PhraseRequest, library_lines, user_message
 from hymnstring.nodes.hazzat_interpreter.score import (
     bracket_counts,
     join_change,
@@ -39,6 +46,32 @@ from hymnstring.notation import parse_hymn
 TOKEN_BAR = 0.90
 PASS_BAR = 0.95
 TOLERANCE = 0.10
+
+
+class CallCapReached(LLMError):
+    """The run's cap on live calls is used up."""
+
+
+class CappedRecorder(Recorder):
+    """A Recorder that counts live calls and refuses the one after `max_calls`. Replayed answers never reach
+    `_call`, so they are free. A call that fails still counts: it may have used the allowance."""
+
+    def __init__(self, store, max_calls: int | None, **kwargs):
+        super().__init__(store, **kwargs)
+        self.max_calls = max_calls
+        self.calls = 0
+        self._count_lock = threading.Lock()
+
+    @property
+    def capped(self) -> bool:
+        return self.max_calls is not None and self.calls >= self.max_calls
+
+    def _call(self, system: str, user: str, schema: dict) -> dict:
+        with self._count_lock:
+            if self.capped:
+                raise CallCapReached(f"the cap of {self.max_calls} live calls is reached")
+            self.calls += 1
+        return super()._call(system, user, schema)
 
 
 @dataclass(frozen=True)
@@ -141,6 +174,8 @@ def evaluate_seed(seed: int, inputs: str, writer: Writer, max_tries: int, cache:
         if dump is not None:
             dump.extend(lines)
         return HymnRow(seed, "done", "", tuple(rows), pulse, step)
+    except CallCapReached as error:
+        return HymnRow(seed, "capped", str(error), (), None, None)
     except ReplayMiss as error:
         return HymnRow(seed, "unrecorded", str(error), (), None, None)
     except LLMError as error:
@@ -184,8 +219,42 @@ def evaluate(seeds: Sequence[int], inputs: str, writer_name: str, workers: int, 
             raise ValueError("the claude interpreter needs a recorder")
         writer, max_tries = ClaudeWriter(recorder), config.MAX_TRIES
     with ThreadPoolExecutor(max(1, workers)) as pool:
-        rows = list(pool.map(lambda s: evaluate_seed(s, inputs, writer, max_tries, cache, dump), seeds))
+        def one(seed: int) -> HymnRow:
+            if getattr(recorder, "capped", False):  # no new hymn starts once the cap is used up
+                return HymnRow(seed, "capped", "the call cap was reached before this hymn started", (), None, None)
+            return evaluate_seed(seed, inputs, writer, max_tries, cache, dump)
+
+        rows = list(pool.map(one, seeds))
     return Summary(inputs, writer_name, tuple(rows), getattr(recorder, "calls", 0))
+
+
+def estimate_lines(seeds: Sequence[int], inputs: str, cache: Path, calls_per_phrase: float, output_per_call: int,
+                   chars_per_token: float) -> list[str]:
+    """What a batch would cost, from its first-try prompts alone (the hymn so far filled in from baseline phrases).
+    Makes no writer call."""
+    sizes: list[int] = []
+    for seed in seeds:
+        data = hymns.case(seed, inputs, cache).data  # type: ignore[arg-type]
+        accepted: list[PhraseString] = []
+        for ev_ in hymn_evidence(data):
+            request = PhraseRequest(ev_, tuple(accepted), (), library_lines(data.library, ev_.phrase_id))
+            sizes.append(len(user_message(request)))
+            accepted.append(PhraseString(phrase_id=ev_.phrase_id, direction="ltr", notation=baseline_phrase(ev_)))
+    phrases = len(sizes)
+    system = len(SYSTEM)
+    per_call = (system + statistics.mean(sizes)) / chars_per_token + 1000 if sizes else 0.0
+    lines = [
+        f"hymns: {len(seeds)} (seeds {seeds[0]}..{seeds[-1]}), inputs: {inputs}",
+        f"phrases: {phrases}",
+        f"system prompt: {system} chars",
+        f"first-try user message: mean {statistics.mean(sizes) if sizes else 0:.0f} chars, max {max(sizes, default=0)} chars",
+        f"estimated input tokens per call: {per_call:.0f} (chars / {chars_per_token:g} + 1000 overhead)",
+    ]
+    for label, rate in (("1.0", 1.0), (f"{calls_per_phrase:g}", calls_per_phrase), ("3.0", 3.0)):
+        calls = phrases * rate
+        lines.append(f"projected calls at {label} per phrase: {calls:.0f}; input tokens {calls * per_call:,.0f}; "
+                     f"output tokens {calls * output_per_call:,.0f} (at {output_per_call} per call)")
+    return lines
 
 
 def _phrases(summary: Summary) -> list[PhraseRow]:
@@ -284,6 +353,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cache-dir", type=Path, default=hymns.DEFAULT_CACHE)
     parser.add_argument("--store", type=Path, default=None)
     parser.add_argument("--dump", type=Path, default=None)
+    parser.add_argument("--max-calls", type=int, default=None,
+                        help="hard cap on live calls; required when recording with --interpreter claude")
+    parser.add_argument("--estimate", action="store_true", help="print the batch's size and projected cost; no calls")
+    parser.add_argument("--calls-per-phrase", type=float, default=1.35)
+    parser.add_argument("--output-per-call", type=int, default=4000)
+    parser.add_argument("--chars-per-token", type=float, default=3.0)
     try:
         args = parser.parse_args(argv)
     except SystemExit as stop:
@@ -297,10 +372,23 @@ def main(argv: list[str] | None = None) -> int:
         which = "held-out seeds 4100-4149" if args.held_out else "dev seeds 4000-4049 (held-out needs --held-out)"
         print(f"seeds {seeds[0]}..{seeds[-1]} are not all {which}", file=sys.stderr)
         return 2
+    if args.estimate:
+        prepare(seeds, args.cache_dir, args.jobs)
+        try:
+            for line in estimate_lines(seeds, args.inputs, args.cache_dir, args.calls_per_phrase,
+                                       args.output_per_call, args.chars_per_token):
+                print(line)
+        except Exception as error:  # noqa: BLE001
+            print(f"the estimate failed: {type(error).__name__}: {error}", file=sys.stderr)
+            return 1
+        return 0
     recorder = None
     if args.interpreter == "claude":
+        if os.environ.get("HYMNSTRING_LLM") == "record" and args.max_calls is None:
+            print("recording live calls needs --max-calls N (a hard cap on calls)", file=sys.stderr)
+            return 2
         from hymnstring.nodes.hazzat_interpreter import store
-        recorder = Recorder(args.store or store())
+        recorder = CappedRecorder(args.store or store(), args.max_calls)
     started = time.time()
     dump: list = []
     summary = evaluate(seeds, args.inputs, args.interpreter, args.workers, args.cache_dir, recorder,
