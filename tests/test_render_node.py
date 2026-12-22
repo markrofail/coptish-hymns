@@ -58,3 +58,30 @@ def test_an_unwritable_out_path_is_a_contract_error_and_not_a_traceback(tmp_path
     assert done.returncode == 2
     assert "Traceback" not in done.stderr
     assert str(tmp_path) in done.stderr
+
+
+def test_without_a_recording_the_page_is_unchanged(tmp_path):
+    from hymnstring.notation import parse_hymn, render_hymn
+
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    payload["out_path"] = str(tmp_path / "page.html")
+    payload["recording"] = None
+    payload["syllable_times"] = None
+
+    done = run_render(payload)
+
+    assert done.returncode == 0, done.stderr
+    expected = render_hymn(parse_hymn(HymnString.model_validate(payload["string"]).text))
+    assert (tmp_path / "page.html").read_text(encoding="utf-8") == expected
+
+
+def test_with_a_recording_and_times_the_page_has_a_player(tmp_path):
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    payload["out_path"] = str(tmp_path / "page.html")
+
+    done = run_render(payload)
+
+    assert done.returncode == 0, done.stderr
+    page = (tmp_path / "page.html").read_text(encoding="utf-8")
+    assert '<audio id="player"' in page
+    assert 'data-syllable="0"' in page
