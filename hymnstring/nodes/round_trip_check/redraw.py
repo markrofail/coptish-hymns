@@ -30,10 +30,10 @@ class NoteSpan:
     step_cents: float | None  # the step of its phrase's section (its own, or the neighbour it snapped to)
     cents: float | None  # the line's cents in the hymn frame: each move counted at the step where it lands
     unit: int  # offset unit id
-    section: int  # merged step section id (sections whose steps differ by under MERGE_LOG are one)
+    section: int  # merged step section id (adjacent sections whose steps differ by under MERGE_LOG are one, chaining)
     input_section: int  # index in the input StepSize of the section whose step its phrase takes (its own, or the
-    # neighbour it snapped to); two sections that merge keep their own indices here, so a motif is compared only
-    # within one of them
+    # neighbour it snapped to); two sections that merge keep their own indices here. A motif is compared within one
+    # merged section (`section`), which can hold several input sections
     vibrato: bool = False  # the string writes it as a vibrato note
 
 

@@ -29,8 +29,10 @@ class MotifPair:
 
     label: int
     phrases: tuple[int, int]
-    same_section: bool  # both uses sit in one merged step section (NoteSpan.section); only such a pair is judged:
-    # across sections whose steps differ by more than MERGE_LOG a use's place carries about its level times the change
+    same_section: bool  # both uses sit in one merged step section (NoteSpan.section); only such a pair is judged.
+    # Merges chain (adjacent steps within MERGE_LOG), so such a section can span input sections whose steps differ by
+    # more than MERGE_LOG (dev seed 209: 229, 219, 209 cents); across merged sections a use's place carries about its
+    # level times the change in step
     d_steps: float
 
 

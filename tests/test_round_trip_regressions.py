@@ -5,6 +5,7 @@ pitch node's track read from the evaluation's cache where the miss needs it (ski
 audio model runs."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,7 @@ from hymnstring.nodes.round_trip_check.evaluate import FAULTS_PER_KIND
 from hymnstring.nodes.round_trip_check.faults import plant, to_string
 from hymnstring.nodes.round_trip_check.redraw import draw
 from hymnstring.nodes.step_size.evaluate import test_settings as step_test_settings
-from hymnstring.notation import FlatNote, parse_hymn, walk_chains
+from hymnstring.notation import FlatNote, Motif, parse_hymn, walk_chains
 from hymnstring.synth import true_values
 
 CACHE = Path(__file__).resolve().parents[1] / "work" / "rt-eval-cache" / "plain"
@@ -174,20 +175,45 @@ def test_steps_that_merge_are_each_drawn_at_their_own_step():
 
 
 def test_a_motif_used_in_two_merged_sections_is_judged_in_one(seed=197):
-    """Dev seed 197: p7 (162 cents) and p16 (169 cents) are two input sections within MERGE_LOG, so one merged section.
-    A correct string must pass the motif check there, and the pair is compared (in cents over their mean step)."""
-    given = true_input(seed, pitch_track=node_track(seed))
+    """Dev seed 197, the synthesiser's exact track: p7 (162 cents) and p16 (169 cents) are two input sections within
+    MERGE_LOG, so one merged section. A correct string must pass the motif check there, and the pairs across the two
+    input sections are compared (in cents over their mean step): 0.011 steps or less, no failure."""
+    given = true_input(seed)
     rd = draw(parse_hymn(given.string.text), given.pitch_track, given.syllable_times, given.pulse_unit,
               given.step_size)
     section = {n.phrase: n.section for n in rd.note_spans}
-    assert section[7] == section[16]
-    pairs = [m for m in motif_pairs(rd) if {section[m.phrases[0]], section[m.phrases[1]]} == {section[7]}
-             and ({7, 16} & set(m.phrases))]
+    inputs = {n.phrase: n.input_section for n in rd.note_spans}
+    assert section[7] == section[16] and inputs[7] != inputs[16]
+    pairs = [m for m in motif_pairs(rd) if section[m.phrases[0]] == section[m.phrases[1]] == section[7]
+             and inputs[m.phrases[0]] != inputs[m.phrases[1]]]
 
     report = run(given)
 
     assert pairs and all(m.same_section for m in pairs)
+    assert max(abs(m.d_steps) for m in pairs) < 0.011 + 1e-3, [m.d_steps for m in pairs]
     assert not any(e.startswith("motif: ") for c in report.phrases for e in c.errors), failing(report)
+
+
+def test_a_motif_fault_across_two_merged_input_sections_is_caught(seed=197):
+    """The same hymn with one use of a motif in p16 (input section 2) moved a level: its other use in p8 sits in
+    input section 1, merged with it, so the pair is compared and the fault is a `motif:` error in both phrases."""
+    given = true_input(seed)
+    hymn = parse_hymn(given.string.text)
+    rd = draw(hymn, given.pitch_track, given.syllable_times, given.pulse_unit, given.step_size)
+    inputs = {n.phrase: n.input_section for n in rd.note_spans}
+    pair = next(m for m in motif_pairs(rd) if m.phrases == (8, 16))
+    assert inputs[8] != inputs[16] and pair.same_section
+    phrase = hymn.phrases[16]
+    i, item = next((i, x) for i, x in enumerate(phrase.items) if isinstance(x, Motif) and x.label == pair.label)
+    items = phrase.items[:i] + (replace(item, shift=item.shift + 1),) + phrase.items[i + 1:]
+    faulty = to_string(replace(hymn, phrases=hymn.phrases[:16] + (replace(phrase, items=items),) + hymn.phrases[17:]))
+    assert faulty
+
+    report = run(given.model_copy(update={"string": faulty}))
+
+    for index in pair.phrases:
+        assert any(e.startswith("motif: ") and str(pair.label) in e for e in report.phrases[index].errors), \
+            report.phrases[index]
 
 
 def planted_move(seed: int, phrase: int, delta: int):
