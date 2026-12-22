@@ -141,3 +141,10 @@ def test_features():
     assert np.isnan(w.d[0])
     assert w.d[1:] == pytest.approx([1, 2])
     assert w.l == pytest.approx([1, 0, 2])
+
+
+def test_note_starting_at_a_section_boundary_belongs_to_the_later_section():
+    track, notes = build([BASE, BASE + 150, BASE, BASE + 150], [0.6, 0.6, 0.6, 0.6])
+    got = measure(track, notes, pulse((0.0, 1.2, 0.3), (1.2, 2.4, 0.6)))
+    assert [n.section for n in got] == [0, 0, 1, 1]
+    assert [n.length for n in got] == pytest.approx([2, 2, 1, 1])

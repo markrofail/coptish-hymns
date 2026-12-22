@@ -13,3 +13,7 @@ AUDIO_EDITS = 1  # edits allowed when the audio alone finds the match
 SEEDED_EDITS = 2  # edits allowed when a text or library seed says where to look
 PITCH_TOL = 0.4  # two intervals agree when they differ by at most this many yardsticks (tuned by Task 7)
 LENGTH_TOL = 0.45  # two lengths agree when their log2 differ by at most this (tuned by Task 7)
+
+# Kinds (patterns.py)
+RISE_MIN = 0.6  # the offset in yardsticks between occurrences that counts as a level change
+OCC_IOU = 0.5  # the note-range intersection over union at which two ranges are one occurrence

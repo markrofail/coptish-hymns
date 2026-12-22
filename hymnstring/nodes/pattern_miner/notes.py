@@ -82,13 +82,14 @@ def _middle_median(cents: np.ndarray, voiced: np.ndarray, lo: int, hi: int) -> f
 
 
 def _section(sections, t: float) -> int:
+    """The section holding t (a section's end belongs to the next one), else the nearest."""
     best, gap = 0, math.inf
     for k, s in enumerate(sections):
-        d = 0.0 if s.start_s <= t < s.end_s else min(abs(t - s.start_s), abs(t - s.end_s))
+        if s.start_s <= t < s.end_s:
+            return k
+        d = min(abs(t - s.start_s), abs(t - s.end_s))
         if d < gap:
             best, gap = k, d
-            if d == 0.0:
-                break
     return best
 
 
