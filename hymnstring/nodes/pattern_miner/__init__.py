@@ -5,7 +5,9 @@ falling (see `similar` and `patterns`). Three sources name where to look, and al
 - the audio alone, with exact repeats of 5+ notes and repeats with one edit of 8+ notes;
 - repeated text lines, compared with up to `SEEDED_EDITS` edits (`seeds.text_drafts`);
 - motifs of the hymn library's string, compared the same way (`seeds.library_drafts`).
-Drafts are merged by priority, library, then text, then audio (D7), then written out with their time spans.
+Drafts are merged by priority, library, then text, then audio (D7), then written out with their time spans. A
+rising or falling audio draft that shares a copy with a seed draft lends it the copies the seed lacks, when the
+levels still climb (or fall) by `RISE_MIN` at every step (D7 as amended 2026-12-22).
 
 Known limits.
 - Notes that start more than `SLACK_S` past the end of the pitch track are a ContractError, not dropped.

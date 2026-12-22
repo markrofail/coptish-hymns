@@ -7,6 +7,7 @@ from hymnstring.contracts.audio import SyllableTime
 from hymnstring.nodes.pattern_miner import config, run
 from hymnstring.nodes.pattern_miner.notes import MeasuredNote, measure, measured_features, yardsticks
 from hymnstring.nodes.pattern_miner.patterns import Draft, classify, merge
+from hymnstring.nodes.pattern_miner.planted import miner_input, planted_case
 from hymnstring.nodes.pattern_miner.seeds import library_drafts, line_ranges, motif_spans, text_drafts
 from hymnstring.nodes.pattern_miner.similar import Match
 from tests.miner_helpers import hymn_string, sung
@@ -212,6 +213,64 @@ def test_merge_rules():
     part = Draft("audio", "exact", ((0, 6), (14, 20), (12, 18)), 1.0, None)
     [m2] = merge([lib, part])
     assert m2.occurrences == ((0, 6), (10, 16))
+
+
+# ---- D7 as amended 2026-12-22: a rising or falling audio duplicate lends the seed draft its other copies
+
+
+def _seed_and_audio(offsets, seeded, heard):
+    """A library draft over blocks `seeded` and an audio draft over blocks `heard`, both made by classify from
+    blocks at the given offsets (yardsticks), each linked block to block in time order."""
+    notes, ranges = blocks(offsets)
+
+    def draft(members, seed, name):
+        rs = [ranges[k] for k in members]
+        links = [(x, x + 1, link(rs[x][0], rs[x + 1][0])) for x in range(len(rs) - 1)]
+        [d] = classify(rs, links, notes, {0: 100.0}, seed, name)
+        return d
+
+    return ranges, draft(seeded, "library", "library-1"), draft(heard, "audio", None)
+
+
+def test_merge_adds_the_copies_a_rising_audio_duplicate_has_beyond_the_library():
+    ranges, lib, audio = _seed_and_audio([0, 1, 2, 3], [0, 1], [0, 1, 2, 3])
+    assert (lib.kind, audio.kind) == ("rising", "rising")
+    [m] = merge([lib, audio])
+    assert (m.seed, m.name, m.kind, m.score) == ("library", "library-1", "rising", lib.score)
+    assert m.occurrences == tuple(ranges)
+    ranges, lib, audio = _seed_and_audio([3, 2, 1, 0], [0, 1], [0, 1, 2, 3])
+    [m] = merge([lib, audio])
+    assert (m.kind, m.occurrences) == ("falling", tuple(ranges))
+
+
+def test_merge_places_a_seed_copy_the_audio_lacks_by_the_shared_copy():
+    # the library has blocks 0 and 1, the audio 1, 2 and 3: block 0's level comes from the library's own link
+    ranges, lib, audio = _seed_and_audio([0, 1, 2, 3], [0, 1], [1, 2, 3])
+    [m] = merge([lib, audio])
+    assert m.occurrences == tuple(ranges)
+
+
+def test_merge_keeps_d7_when_the_union_would_not_climb_by_rise_min_each_step():
+    # library blocks 0 and 2 (0 -> 1.2), audio blocks 0, 1 and 3 (0 -> 1.0 -> 2.2): both rise, but together block 1
+    # sits only 0.2 below block 2
+    _, lib, audio = _seed_and_audio([0, 1.0, 1.2, 2.2], [0, 2], [0, 1, 3])
+    assert (lib.kind, audio.kind) == ("rising", "rising")
+    assert merge([lib, audio]) == [lib]
+
+
+def test_merge_keeps_d7_without_levels_to_check():
+    lib = Draft("library", "rising", ((0, 6), (10, 16)), 1.0, "library-2")
+    dup = Draft("audio", "rising", ((0, 6), (10, 16), (20, 26)), 1.0, None)  # no levels: nothing to check against
+    assert merge([lib, dup]) == [lib]
+
+
+def test_merge_recovers_the_copies_a_lean_library_leaves_out():
+    """Seed 3017 (dev set): the library marks the first 2 of 4 rising copies; the audio hears all 4."""
+    case = planted_case(3017)
+    [planted] = [p for p in case.planted if p.seed == "library"]
+    assert (planted.kind, len(planted.occurrences), planted.marked) == ("rising", 4, 2)
+    [p] = [p for p in run(miner_input(case)[0]).patterns if p.seed == "library"]
+    assert (p.kind, len(p.occurrences)) == ("rising", 4)
 
 
 # ---- level evidence, overlap and kind boundaries in classify

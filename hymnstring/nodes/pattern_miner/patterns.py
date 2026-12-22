@@ -28,6 +28,8 @@ class Draft:
     occurrences: tuple[Range, ...]
     score: float
     name: str | None
+    # each occurrence's offset in yardsticks from the first, from the links (classify); None when not known
+    levels: tuple[float, ...] | None = None
 
 
 def link_offset(m: Match, notes: Sequence[MeasuredNote], yard: Mapping[int, float]) -> float | None:
@@ -81,19 +83,19 @@ def classify(
     offs = [offset[k] for k in order]
     steps = np.diff(offs)
     if len(order) >= 2 and (steps >= config.RISE_MIN).all():
-        return _drafts(seed, "rising", [order], ranges, links, name)
+        return _drafts(seed, "rising", [order], ranges, links, name, offset)
     if len(order) >= 2 and (steps <= -config.RISE_MIN).all():
-        return _drafts(seed, "falling", [order], ranges, links, name)
+        return _drafts(seed, "falling", [order], ranges, links, name, offset)
     groups = [order] if _spread(offs) < config.RISE_MIN else _same_level_groups(order, offset)
-    return _drafts(seed, None, groups, ranges, links, name)
+    return _drafts(seed, None, groups, ranges, links, name, offset)
 
 
-def _drafts(seed, kind, groups, ranges, links, name) -> list[Draft]:
+def _drafts(seed, kind, groups, ranges, links, name, offset) -> list[Draft]:
     out = []
     for g in groups:
         g = _distinct(g, ranges)
         if len(g) >= 2:
-            out.append(_draft(seed, kind, g, ranges, links, name))
+            out.append(_draft(seed, kind, g, ranges, links, name, offset))
     return out
 
 
@@ -118,14 +120,15 @@ def _same_level_groups(order: list[int], offset: Mapping[int, float]) -> list[li
     return [sorted(g, key=order.index) for g in groups]
 
 
-def _draft(seed, kind, members, ranges, links, name) -> Draft:
+def _draft(seed, kind, members, ranges, links, name, offset) -> Draft:
     inside = set(members)
     mine = [m for i, j, m in links if i in inside and j in inside] or [m for _, _, m in links]
     if kind is None:
         sizes = {ranges[k][1] - ranges[k][0] for k in members}
         kind = "near" if len(sizes) > 1 or any(m.edits for m in mine) else "exact"
     score = float(np.mean([_score(m) for m in mine]))
-    return Draft(seed, kind, tuple(ranges[k] for k in members), score, name)
+    levels = tuple(offset[k] - offset[members[0]] for k in members)
+    return Draft(seed, kind, tuple(ranges[k] for k in members), score, name, levels)
 
 
 def _iou(a: Range, b: Range) -> float:
@@ -205,9 +208,13 @@ def _class(d: Draft) -> str:
 
 def merge(drafts: list[Draft]) -> list[Draft]:
     """D7, for drafts in the order library, text, audio. A draft whose class (same-level, rising or falling)
-    and one occurrence (IoU of at least OCC_IOU) match a kept draft joins it: a same-level one adds the
-    occurrences that touch none of the kept ones (a partial overlap is dropped, so every occurrence stays distinct)
-    and the kept draft's seed, name and score stay; a rising or falling one adds nothing and is dropped."""
+    and one occurrence (IoU of at least OCC_IOU) match a kept draft joins it, and the kept draft's seed, name and
+    score stay:
+    - a same-level one adds the occurrences that touch none of the kept ones (a partial overlap is dropped, so
+      every occurrence stays distinct);
+    - a rising or falling audio one joining a seed draft adds its occurrences that touch none of the kept ones,
+      but only if the union still climbs (or falls) by RISE_MIN at each step in time order (`_climb`; D7 as
+      amended 2026-12-22). Otherwise, and for any other rising or falling duplicate, it adds nothing and is dropped."""
     kept: list[Draft] = []
     for d in drafts:
         home = next(
@@ -228,4 +235,34 @@ def merge(drafts: list[Draft]) -> list[Draft]:
                 same_size = len({b - a for a, b in occ}) == 1
                 kind = "near" if e.kind == "near" or d.kind == "near" or not same_size else "exact"
                 kept[home] = Draft(e.seed, kind, occ, e.score, e.name)
+        elif d.seed == "audio" and kept[home].seed != "audio":
+            kept[home] = _climb(kept[home], d) or kept[home]
     return kept
+
+
+def _climb(e: Draft, d: Draft) -> Draft | None:
+    """The seed draft e with the occurrences of the rising or falling audio draft d that touch none of e's, or None
+    if none are added or the union, in time order, doesn't move by at least RISE_MIN in e's direction at every
+    step. Levels are the audio links' offsets (d.levels): an occurrence of e that one of d's matches (IoU of at
+    least OCC_IOU) takes that one's level, and one d lacks takes its own offset in e, shifted by the median
+    difference over the occurrences they share. Without levels on both, None."""
+    if e.levels is None or d.levels is None:
+        return None
+    added = [(o, lv) for o, lv in zip(d.occurrences, d.levels) if not any(_overlap(o, x) for x in e.occurrences)]
+    if not added:
+        return None
+    twin: dict[int, float] = {}  # index in e -> the level of the occurrence of d that matches it
+    for i, x in enumerate(e.occurrences):
+        j = max(range(len(d.occurrences)), key=lambda j: _iou(x, d.occurrences[j]))
+        if _iou(x, d.occurrences[j]) >= config.OCC_IOU:
+            twin[i] = d.levels[j]
+    if not twin:
+        return None
+    shift = float(np.median([twin[i] - e.levels[i] for i in twin]))
+    placed = sorted([(x, twin.get(i, e.levels[i] + shift)) for i, x in enumerate(e.occurrences)] + added)
+    steps = np.diff([lv for _, lv in placed])
+    sign = 1.0 if e.kind == "rising" else -1.0
+    if not (sign * steps >= config.RISE_MIN).all():
+        return None
+    first = placed[0][1]
+    return Draft(e.seed, e.kind, tuple(o for o, _ in placed), e.score, e.name, tuple(lv - first for _, lv in placed))
