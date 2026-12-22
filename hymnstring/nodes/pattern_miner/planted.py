@@ -771,7 +771,11 @@ def background_chance(seeds: Iterable[int], notes: int = BACKGROUND_NOTES) -> di
 class Closeness:
     """How far a distractor is from matching its source: the smallest factor by which the tolerances (pitch and
     length together) must widen before the seeded comparison accepts the pair. Over 1 means the look-alike is
-    outside the tolerance; near 1 means it only just is; `inf` means no factor up to MAX_WIDEN works."""
+    outside the tolerance; near 1 means it only just is; `inf` means no factor up to MAX_WIDEN works.
+
+    Caveat for `prefix` distractors: they sit inside the 3-edit comparison (4 kept notes and 3 edits fit a short
+    pattern), so their closeness of about 0.05 does not mean "nearly a match". The audio matcher's 5-note and
+    8-note minimums are what keep them out."""
 
     what: str
     gen: float  # widening of the test set's own tolerances
