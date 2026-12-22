@@ -289,3 +289,28 @@ Every fault-catch bar passed. Seeds 1800–1999 are now spent: they can serve as
 3. Confirm every bar on both dev halves, plain with true and node inputs, and report the realism operating point.
 4. Review the code (task review, then a scoped whole-branch review), then run the held-out check once on 2000–2199. After that, change only docs.
 5. Docs as in Task 4 Step 5, with the bar at 10 and the Known limits from the ledger.
+
+### Task 6 (added 2026-12-22, owner's decision): fix the motif-shift bug, tolerance bars, one fresh held-out check
+
+The held-out run on 2000–2199 (code e069ccf) missed two bars.
+
+- **True inputs:** 2 correct hymns failed out of 200.
+  - Hymn 2078 failed on phrases p1, p2, p6 and p11. Motif 3's shifted copy `#3+1` sits in input step section 1, and the other uses sit in input section 0. Both sections are 104 c, so they merge, and MU2 judges the pairs. The expected position comes out exactly one level off (0.97–1.00 steps). This is a bug.
+  - Hymn 2122 p7 had a median of 0.40 steps against a bar of 0.4, at 87 c with vibrato. This is marginal.
+- **Node inputs:** one fault of size ≥10 was missed: hymn 2021, step2, size 11.0.
+
+Every other bar passed. Realism with node inputs flagged 129 of 200 correct hymns. That figure is an operating point and is not judged.
+
+**The owner's decision (2026-12-22): tolerance bars.**
+- **Correct hymns, true inputs:** at most 1% may fail (≤ 2 of 200).
+- **Correct hymns, node inputs:** at most 1% of hymns may fail with true inputs as well (untraced). Every other failure must trace to a node error.
+- **Faults of size 10 or more:** at least 99% must be caught, with both true and node inputs. Node inputs are judged over the hymns whose correct string passes.
+- **All other bars** stay as they are.
+
+**Seeds:** 1000–2199 are spent. A fresh held-out range of 2200–2399 is run once, on the final code, after review. Dev seeds stay 0–599.
+
+**Steps:**
+1. Fix the shifted-copy motif position across input sections within a merged section. Pin hymn 2078 as a regression test, plus a cache-free test built from the exact track.
+2. Change the bars in evaluate.py as above, with unit tests using stubbed rows.
+3. Rerun plain/true and plain/node on both dev halves from the cache. Every bar must pass.
+4. Review, then held-out 2200–2399 once, then docs. PLAN.md's Done-when states the tolerance bars.
