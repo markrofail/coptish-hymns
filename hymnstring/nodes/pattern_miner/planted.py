@@ -7,7 +7,7 @@ not to the miner's config: the miner must never look for a match the test set di
 import math
 import random
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from hymnstring.contracts import HymnString, LibraryEntry, MinerInput, PreparedText, SynthSettings
@@ -43,6 +43,8 @@ class PlantedPattern:
     seed: Literal["text", "library", "audio"]
     kind: Literal["exact", "near", "rising", "falling"]
     occurrences: tuple[tuple[int, int], ...]  # written note ranges [start, end), in time order
+    # the library marks this many leading occurrences (0 for other seeds); out of repr and ==, so the pinned set holds
+    marked: int = field(default=0, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -643,7 +645,7 @@ def _draw(seed: int, rng: random.Random) -> MinerCase | None:
                 pats[s.pat].ranges.append((s.first, s.first + len(s.notes)))
             if s.dist is not None and s.dist.what != "text":
                 ranges[id(s.dist)] = (s.first, s.first + len(s.notes))
-    planted = tuple(PlantedPattern(p.seed, p.kind, tuple(p.ranges)) for p in pats)
+    planted = tuple(PlantedPattern(p.seed, p.kind, tuple(p.ranges), p.cover if p.seed == "library" else 0) for p in pats)
     out_dists = []
     for d in dists:
         if d.what == "text":

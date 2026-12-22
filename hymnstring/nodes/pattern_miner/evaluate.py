@@ -8,8 +8,6 @@ intersection over union of 0.5, one to one, highest first. Seeds below 3000 are 
 out: they need --held-out, once, on the final code."""
 
 import argparse
-import math
-import re
 import statistics
 import sys
 from collections.abc import Sequence
@@ -60,6 +58,16 @@ def _matched(planted: Sequence[Span], reported: Sequence[Span]) -> int:
     return count
 
 
+def needed(k: int) -> int:
+    """Occurrences a report must match for a k-copy pattern to count as found: max(2, ceil(2k/3))."""
+    return max(2, -(-2 * k // 3))
+
+
+def verdict(found: float, real: float) -> bool:
+    """The bar: both rates at 0.95 or more."""
+    return found >= PASS_BAR - 1e-12 and real >= PASS_BAR - 1e-12
+
+
 @dataclass(frozen=True)
 class Judged:
     found: tuple[bool, ...]  # per planted pattern
@@ -71,12 +79,13 @@ def judge(planted: Sequence[tuple[str, tuple[Span, ...]]], reported: Patterns) -
     reps = [(r.kind, tuple((o.start_s, o.end_s) for o in r.occurrences)) for r in reported.patterns]
     found, right = [], []
     for kind, spans in planted:
-        need = max(2, math.ceil(2 * len(spans) / 3))
+        need = needed(len(spans))
         hits = [rk for rk, rs in reps if CLASS[rk] == CLASS[kind] and _matched(spans, rs) >= need]
         found.append(bool(hits))
         right.append(kind in hits)
     real = tuple(
-        any(CLASS[rk] == CLASS[kind] and _matched(spans, rs) == len(rs) for kind, spans in planted)
+        len(rs) >= 2
+        and any(CLASS[rk] == CLASS[kind] and _matched(spans, rs) == len(rs) for kind, spans in planted)
         for rk, rs in reps
     )
     return Judged(tuple(found), real, tuple(right))
@@ -107,14 +116,11 @@ def hear(seed: int, realism: bool = False) -> Heard:
 
 def fewer_marked(case: MinerCase) -> list[int]:
     """Indices of planted rising or falling library patterns of 4+ copies whose library string marks fewer."""
-    if case.library is None:
-        return []
-    marked = len(re.findall(r"#1[+-]?\d*\[", case.library.strings[-1].text))
     return [
         i
         for i, p in enumerate(case.planted)
         if p.seed == "library" and p.kind in ("rising", "falling") and len(p.occurrences) >= 4
-        and marked < len(p.occurrences)
+        and p.marked < len(p.occurrences)
     ]
 
 
@@ -128,6 +134,10 @@ def _guard(first: int, count: int, held_out: bool) -> str | None:
     seeds = range(first, first + count)
     if first < FIRST_SEED:
         return "seeds below 3000 belong to other milestones; the pattern miner's are 3000–3499"
+    if seeds[-1] > HELD_OUT[-1]:
+        return "seeds above 3499 are not allocated; the pattern miner's are 3000–3499"
+    if held_out and not (seeds[0] >= HELD_OUT[0]):
+        return "--held-out is only for seeds inside 3300–3499"
     if not held_out and any(s in HELD_OUT for s in seeds):
         return "seeds 3300–3499 are held out: pass --held-out, once, on the final code"
     return None
@@ -219,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.realism:
         print(f"realism (no bar): found {f_rate:.3f}, real {r_rate:.3f}")
         return 0
-    ok = f_rate >= PASS_BAR and r_rate >= PASS_BAR
+    ok = verdict(f_rate, r_rate)
     print(
         f"planted found >= 0.95 and reported real >= 0.95: {f_rate:.3f} {r_rate:.3f} {'PASS' if ok else 'FAIL'}"
     )

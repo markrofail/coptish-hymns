@@ -1,12 +1,24 @@
 """Scoring the pattern miner on the planted set."""
 
 import re
+from types import SimpleNamespace
 
 import pytest
 
 from hymnstring.contracts import Patterns
-from hymnstring.nodes.pattern_miner.evaluate import CLASS, hear, judge, main, spans_match
-from hymnstring.nodes.pattern_miner.planted import planted_case
+from hymnstring.nodes.pattern_miner import evaluate
+from hymnstring.nodes.pattern_miner.evaluate import (
+    CLASS,
+    Heard,
+    fewer_marked,
+    hear,
+    judge,
+    main,
+    needed,
+    spans_match,
+    verdict,
+)
+from hymnstring.nodes.pattern_miner.planted import PlantedPattern, planted_case
 
 
 def rep(kind, *spans, pid="p"):
@@ -101,10 +113,9 @@ def test_cli_realism_has_no_bar(capsys):
 
 
 def test_cli_prints_the_library_marks_fewer_subset(capsys):
-    # find a dev seed that holds the ruling-1 case, then evaluate it
-    from hymnstring.nodes.pattern_miner.evaluate import fewer_marked
-
-    seed = next(s for s in range(3000, 3040) if fewer_marked(planted_case(s)))
+    seeds = [s for s in range(3000, 3040) if fewer_marked(planted_case(s))]
+    assert seeds, "no dev seed in 3000-3039 holds a library pattern marking fewer than k copies"
+    seed = seeds[0]
     main(["--first-seed", str(seed), "--count", "1"])
     out = capsys.readouterr().out
     assert re.search(r"library marks fewer copies \(k>=4 rising/falling\), n=\d+: found \d+/\d+", out)
@@ -124,3 +135,97 @@ def test_cli_guards(argv, text, capsys):
     assert text in captured.err
     assert "Traceback" not in captured.err
     assert captured.out == ""
+
+
+def test_needed_uses_integer_thirds():
+    assert [needed(k) for k in range(2, 8)] == [2, 2, 3, 4, 4, 5]
+
+
+def test_judge_found_threshold_at_k_5_6_7():
+    for k, need in ((5, 4), (6, 4), (7, 5)):
+        spans = tuple((2.0 * i, 2.0 * i + 1) for i in range(k))
+        at = rep("exact", *spans[:need])
+        below = rep("exact", *spans[: need - 1]) if need - 1 >= 2 else None
+        assert judge([("exact", spans)], reports(at)).found == (True,), k
+        assert judge([("exact", spans)], reports(below)).found == (False,), k
+
+
+def test_a_report_with_under_two_occurrences_is_not_real():
+    class Stub:  # the contract needs two, so stub the shape judge reads
+        patterns = (SimpleNamespace(kind="exact", occurrences=()),)
+
+    assert judge([P2], Stub()).real == (False,)
+
+
+def test_verdict_at_and_around_the_bar():
+    assert verdict(0.95, 0.95)
+    assert verdict(1.0, 1.0)
+    assert not verdict(0.949, 1.0)
+    assert not verdict(1.0, 0.949)
+    assert verdict(0.951, 0.951)
+    assert verdict(19 / 20, 19 / 20)
+
+
+def test_fewer_marked_reads_the_generator_cover():
+    mk = lambda seed, kind, k, marked: PlantedPattern(seed, kind, tuple((i, i + 1) for i in range(k)), marked)
+    case = SimpleNamespace(
+        planted=(
+            mk("library", "rising", 4, 2),  # fewer
+            mk("library", "falling", 4, 4),  # all marked
+            mk("library", "rising", 3, 2),  # k < 4
+            mk("library", "exact", 4, 2),  # not rising or falling
+            mk("audio", "rising", 4, 0),  # not library
+        )
+    )
+    assert fewer_marked(case) == [0]
+
+
+def _stub(monkeypatch, reported_kinds, seen):
+    planted = PlantedPattern("audio", "exact", ((0, 5), (6, 11)))
+
+    def fake_hear(seed, realism=False):
+        seen.append(seed)
+        case = SimpleNamespace(planted=(planted,), library=None, distractors=())
+        pats = [rep(k, (0, 1), (2, 3)) for k in reported_kinds]
+        return Heard(case, Patterns.model_validate({"patterns": pats}), (((0.0, 1.0), (2.0, 3.0)),), ())
+
+    monkeypatch.setattr(evaluate, "hear", fake_hear)
+    monkeypatch.setattr(evaluate, "background_chance", lambda seeds: {})
+    monkeypatch.setattr(evaluate, "distractor_closeness", lambda case: [])
+
+
+def test_cli_fail_exits_one(monkeypatch, capsys):
+    seen = []
+    _stub(monkeypatch, [], seen)  # nothing reported: found 0.000, real 1.000 (none reported)
+    assert main(["--first-seed", "3000", "--count", "2"]) == 1
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    assert last.endswith("0.000 1.000 FAIL")
+    assert seen == [3000, 3001]
+
+
+def test_cli_pass_exits_zero(monkeypatch, capsys):
+    _stub(monkeypatch, ["exact"], [])
+    assert main(["--first-seed", "3000", "--count", "1"]) == 0
+    assert capsys.readouterr().out.strip().splitlines()[-1].endswith("1.000 1.000 PASS")
+
+
+def test_cli_held_out_success_path_is_stubbed(monkeypatch, capsys):
+    seen = []
+    _stub(monkeypatch, ["exact"], seen)
+    assert main(["--first-seed", "3300", "--count", "2", "--held-out"]) == 0
+    assert seen == [3300, 3301]
+    assert capsys.readouterr().out.startswith("seeds 3300 to 3301")
+
+
+@pytest.mark.parametrize(
+    "argv,text",
+    [
+        (["--first-seed", "3490", "--count", "11", "--held-out"], "above 3499"),
+        (["--first-seed", "3500", "--count", "1"], "above 3499"),
+        (["--first-seed", "3000", "--count", "5", "--held-out"], "only for seeds inside 3300"),
+        (["--first-seed", "3290", "--count", "20", "--held-out"], "only for seeds inside 3300"),
+    ],
+)
+def test_cli_more_guards(argv, text, capsys):
+    assert main(argv) == 2
+    assert text in capsys.readouterr().err
