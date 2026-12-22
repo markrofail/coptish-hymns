@@ -134,3 +134,42 @@ def test_cli_realism_verdict_from_realism_bars(capsys, monkeypatch):
     assert "wobble" not in out and "at least 95%" not in out
     monkeypatch.setattr(evaluate, "summary", lambda ratios: evaluate.Summary(0.8, 0.93, 0.0))
     assert main(["--first-seed", "0", "--count", "1", "--true-notes", "--realism"]) == 0
+
+
+def test_a_hymn_with_an_extra_section_fails_even_when_another_hymn_merges_two():
+    from hymnstring.nodes.pulse_unit.evaluate import extra_sections, hymn_passes
+
+    one, split = unit_of((0, 10, 0.2)), unit_of((0, 6, 0.2), (6, 10, 0.2))
+    two, merged = unit_of((0, 5, 0.2), (5, 10, 0.4)), unit_of((0, 10, 0.3))
+    # summed over the two hymns, 3 sections are found for 3 true; per hymn, the first has one too many
+    assert extra_sections(one, split) and not extra_sections(two, merged)
+    assert not hymn_passes(one, split, score(one, split))  # the unit is right on both sides, but it has an extra cut
+    assert hymn_passes(one, one, score(one, one))
+    assert not hymn_passes(two, merged, score(two, merged))  # no extra section, but units off
+
+
+def test_one_section_bars_pass_and_fail():
+    from hymnstring.nodes.pulse_unit.evaluate import Summary, one_section_bars
+
+    assert all(ok for _, ok in one_section_bars(Summary(0.96, 1.0, 0.02), extra=0, hymns=50))
+    for stats, extra in [(Summary(0.94, 1.0, 0.0), 0), (Summary(0.96, 1.0, 0.03), 0), (Summary(1.0, 1.0, 0.0), 1)]:
+        assert [ok for _, ok in one_section_bars(stats, extra, 50)].count(False) == 1
+
+
+def test_cli_counts_hymns_with_more_sections_than_true(capsys):
+    main(["--first-seed", "0", "--count", "3", "--true-notes"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("hymns with more sections than true: ") for line in lines)
+    assert any(line.startswith("hymns with no extra section and every true section within 10%: ") for line in lines)
+
+
+def test_cli_one_section_hymns(capsys):
+    """The interpreter's hymns: four phrases, one tempo; the section bar is checked hymn by hymn."""
+    code = main(["--hymns", "interpreter", "--first-seed", "4000", "--count", "2", "--true-notes"])
+
+    out = capsys.readouterr().out
+    assert out.startswith("seeds 4000 to 4001 (2 hymns, 2 sections)")
+    assert "one-section bar no hymn with more sections than true: 0 of 2: PASS" in out
+    assert out.rstrip().endswith(("one-section bars: PASS", "one-section bars: FAIL"))
+    assert code == (0 if out.rstrip().endswith("PASS") else 1)
