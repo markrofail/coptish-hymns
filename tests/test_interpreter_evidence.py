@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from hymnstring.contracts.audio import NoteStarts, PitchTrack, StepSize
+from hymnstring.contracts.audio import NoteStart, NoteStarts, PitchTrack, PulseUnit, StepSize
 from hymnstring.contracts.base import TimeSpan
 from hymnstring.contracts.judgement import Pattern, Patterns
 from hymnstring.harness import ContractError
@@ -115,11 +115,88 @@ def test_evidence_text_is_relative_and_stable():
     for ev in found:
         text = evidence_text(ev)
         assert "half notes" in text and "steps" in text
-        low = text.lower()
-        assert not any(word in low for word in ("hz", "cents", "bpm", "semitone"))
+        assert not re.search(r"(?i)\b(hz|cents?|bpm|semitones?)\b", text)
         assert not re.search(r"\b[A-G][#b]?\d\b", text)
         assert text == evidence_text(ev)
     texts = " ".join(evidence_text(ev) for ev in found)
     for syllable, sound in zip(data.text.syllables, data.sounds.syllables):
         assert lyric_form(syllable.text, sound) in texts
     assert [evidence_text(e) for e in found] == [evidence_text(e) for e in hymn_evidence(data)]
+
+
+def test_text_with_a_pattern_line_is_still_relative():
+    data = given(["ⲁ:2 ^ 2 v 2", "v2 ⲉ:2 ^ 2 v 2"])
+    first, second = hymn_evidence(data)
+    pattern = Pattern(pattern_id="x", kind="near", seed="text", score=0.5, occurrences=(
+        TimeSpan(start_s=first.start_s, end_s=first.start_s + 1.0),
+        TimeSpan(start_s=second.start_s, end_s=second.start_s + 1.0)))
+    for ev in hymn_evidence(data.model_copy(update={"patterns": Patterns(patterns=(pattern,))})):
+        text = evidence_text(ev)
+        assert "pattern x (near, text, score 0.50)" in text
+        assert not re.search(r"(?i)\b(hz|cents?|bpm|semitones?)\b", text)
+        assert not re.search(r"\b[A-G][#b]?\d\b", text)
+
+
+def _shift_note(data, syllable, by):
+    notes = tuple(n.model_copy(update={"start_s": n.start_s + by}) if n.syllable_index == syllable else n
+                  for n in data.note_starts.notes)
+    return data.model_copy(update={"note_starts": NoteStarts(notes=notes, breaths=data.note_starts.breaths)})
+
+
+def test_note_start_a_little_early_stays_in_its_own_phrase():
+    data = given(["ⲁ:2 ^ 2", "v2 ⲉ:2"])
+    base = hymn_evidence(data)
+    first, second = hymn_evidence(_shift_note(data, 1, -0.02))
+    assert len(first.candidates) == len(base[0].candidates)
+    assert [c.cause for c in second.candidates] == [c.cause for c in base[1].candidates]
+    assert "added" not in [c.cause for c in second.candidates]
+    assert second.candidates[0].lyric == base[1].candidates[0].lyric
+    assert second.candidates[0].start_hn >= 0
+
+
+def test_note_start_a_little_late_stays_in_its_own_phrase():
+    data = given(["ⲁ:2 ^ 2 ⲉ:2", "v2 ⲟ:2"])
+    first, second = hymn_evidence(_shift_note(data, 2, 0.02))
+    assert "added" not in [c.cause for c in second.candidates]
+    assert [c.lyric is not None for c in second.candidates] == [True]
+    assert len(first.candidates) == 3
+
+
+def _blank(data, start_s, end_s):
+    hop = data.pitch_track.hop_s
+    f0 = tuple(None if start_s - 1e-9 <= i * hop < end_s - 1e-9 else v for i, v in enumerate(data.pitch_track.f0_hz))
+    return data.model_copy(update={"pitch_track": PitchTrack(
+        hop_s=hop, f0_hz=f0, confidence=data.pitch_track.confidence, vibrato=())})
+
+
+def test_join_is_none_when_this_phrases_first_note_is_unpitched():
+    data = given(["ⲁ:2 ^ 2", "v2 ⲉ:2 ^ 2"])
+    second = data.syllable_times.syllables[1]
+    ev = hymn_evidence(_blank(data, second.start_s, second.start_s + 0.6))[1]
+    assert ev.candidates[0].steps is None and ev.candidates[1].steps is not None
+    assert (ev.join_steps, ev.join_glide_ms, ev.join_gap_hn) == (None, None, None)
+    assert "none measured" in evidence_text(ev)
+
+
+def test_join_is_none_when_the_previous_last_note_is_unpitched():
+    data = given(["ⲁ:2 ^ 2", "v2 ⲉ:2"])
+    second = data.syllable_times.syllables[1]
+    ev = hymn_evidence(_blank(data, second.start_s - 0.6, second.start_s))[1]
+    assert (ev.join_steps, ev.join_glide_ms, ev.join_gap_hn) == (None, None, None)
+
+
+def test_no_pulse_section_is_a_contract_error():
+    data = given(["ⲁ:2 ^ 2"])
+    empty = PulseUnit.model_construct(source="note_durations", sections=())
+    with pytest.raises(ContractError, match="pulse"):
+        hymn_evidence(data.model_copy(update={"pulse_unit": empty}))
+
+
+def test_pause_never_overlaps_the_next_note():
+    data = given(["ⲁ:2 .2 ⲉ:2"])
+    breath = data.note_starts.breaths[0]
+    longer = breath.model_copy(update={"end_s": breath.end_s + 0.3})
+    data = data.model_copy(update={"note_starts": NoteStarts(notes=data.note_starts.notes, breaths=(longer,))})
+    (ev,) = hymn_evidence(data)
+    for a, b in zip(ev.candidates, ev.candidates[1:]):
+        assert a.start_hn + a.length_hn <= b.start_hn + 1e-6

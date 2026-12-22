@@ -15,6 +15,11 @@ from hymnstring.nodes.hazzat_interpreter import config
 from hymnstring.nodes.hazzat_interpreter.lyrics import lyric_form
 
 _NODE = "hazzat_interpreter"
+TIME_TOLERANCE_S = 0.05  # a note whose syllable is in no line belongs to a window within this much of its start
+
+
+def _error(message: str) -> ContractError:
+    return ContractError(f"{_NODE}: {message}")
 
 
 @dataclass(frozen=True)
@@ -87,7 +92,7 @@ def phrase_windows(data: InterpreterInput) -> tuple[PhraseWindow, ...]:
     for line in lines:
         for i in range(line.first_syllable, line.last_syllable + 1):
             if i not in times:
-                raise ContractError(f"{_NODE}: syllable {i} has no syllable time")
+                raise _error(f"syllable {i} has no syllable time")
     windows = []
     for k, line in enumerate(lines):
         start = times[line.first_syllable].start_s
@@ -110,9 +115,11 @@ def _section_at(sections, t: float, usable=lambda s: True):
 def _lookups(data: InterpreterInput, window: PhraseWindow) -> tuple[float, float]:
     middle = (window.start_s + window.end_s) / 2
     unit = _section_at(data.pulse_unit.sections, middle)
+    if unit is None:
+        raise _error("no pulse section")
     step = _section_at(data.step_size.sections, middle, lambda s: s.step_cents is not None)
     if step is None:
-        raise ContractError(f"{_NODE}: no step size in any section")
+        raise _error("no step size in any section")
     containing = _section_at(data.step_size.sections, middle)
     if containing is not None and containing.step_cents is not None:
         step = containing
@@ -180,9 +187,16 @@ def _raw_candidates(data: InterpreterInput, window: PhraseWindow) -> list[_Raw]:
     times = _times(data)
     starts: list[_Raw] = []
     have = set()
+    in_a_line = {i for line in data.text.lines for i in range(line.first_syllable, line.last_syllable + 1)}
     for n in data.note_starts.notes:
-        if window.start_s - 1e-9 <= n.start_s < window.end_s:
-            starts.append(_Raw("note", n.start_s, window.end_s, n.syllable_index, n.cause, n.confidence))
+        # a note belongs to the window of its own syllable, so a start a few ms off a syllable time stays put
+        if n.syllable_index in in_a_line:
+            mine = window.first_syllable <= n.syllable_index <= window.last_syllable
+        else:
+            mine = window.start_s - TIME_TOLERANCE_S <= n.start_s < window.end_s - TIME_TOLERANCE_S
+        if mine:
+            starts.append(_Raw("note", max(n.start_s, window.start_s), window.end_s, n.syllable_index,
+                               n.cause, n.confidence))
             have.add(n.syllable_index)
     for i in range(window.first_syllable, window.last_syllable + 1):
         if i not in have:
@@ -193,22 +207,24 @@ def _raw_candidates(data: InterpreterInput, window: PhraseWindow) -> list[_Raw]:
     starts.sort(key=lambda r: r.start_s)
     out = []
     for k, raw in enumerate(starts):
+        end = starts[k + 1].start_s if k + 1 < len(starts) else window.end_s
         if raw.kind == "note":
-            end = starts[k + 1].start_s if k + 1 < len(starts) else window.end_s
             raw.end_s = min(end, window.end_s)
+        else:
+            raw.end_s = min(raw.end_s, end)
         out.append(raw)
     return [r for r in out if r.end_s > r.start_s]
 
 
 def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
     if all(s.step_cents is None for s in data.step_size.sections):
-        raise ContractError(f"{_NODE}: no step size in any section")
+        raise _error("no step size in any section")
     windows = phrase_windows(data)
     sounds = {s.syllable_index: s for s in data.sounds.syllables}
     for line in data.text.lines:
         for i in range(line.first_syllable, line.last_syllable + 1):
             if i not in sounds:
-                raise ContractError(f"{_NODE}: syllable {i} has no sounds")
+                raise _error(f"syllable {i} has no sounds")
     times = _times(data)
     syllables = {s.index: s for s in data.text.syllables}
 
@@ -255,7 +271,7 @@ def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
     # label spans by phrase and candidate number, for patterns
     def labels(span) -> list[str]:
         hits: dict[str, list[int]] = {}
-        for (window, _, _, raws, _), _row in zip(built, rows):
+        for window, _, _, raws, _ in built:
             for number, r in enumerate(raws, 1):
                 if span.start_s - 0.05 <= r.start_s < span.end_s:
                     hits.setdefault(window.phrase_id, []).append(number)
@@ -269,7 +285,7 @@ def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
                               + "; ".join(parts)))
 
     result = []
-    last_pitched: tuple[_Raw, PhraseWindow] | None = None
+    previous_last: _Raw | None = None  # the previous phrase's last note candidate, if it has a pitch
     for k, ((window, hn, step, raws, ref), cands) in enumerate(zip(built, rows)):
         line = data.text.lines[k]
         views = []
@@ -288,15 +304,14 @@ def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
                 i, syllables[i].text, lyric_form(syllables[i].text, sounds[i]), " ".join(sounds[i].sounds),
                 (t.start_s - window.start_s) / hn, (end - t.start_s) / hn, tuple(contour)))
         join_steps = join_glide = join_gap = None
-        first = next((r for r in raws if r.kind == "note" and r.cents is not None), None)
-        if last_pitched is not None and first is not None:
-            prev = last_pitched[0]
-            join_steps = round((first.cents - prev.cents) / step, 1)
-            join_glide = _glide_ms(data, prev, first, step)
-            join_gap = max(0.0, (first.start_s - prev.end_s) / hn)
-        pitched = [r for r in raws if r.kind == "note" and r.cents is not None]
-        if pitched:
-            last_pitched = (pitched[-1], window)
+        notes = [r for r in raws if r.kind == "note"]
+        first = notes[0] if notes else None
+        if previous_last is not None and previous_last.cents is not None \
+                and first is not None and first.cents is not None:
+            join_steps = round((first.cents - previous_last.cents) / step, 1) + 0.0
+            join_glide = _glide_ms(data, previous_last, first, step)
+            join_gap = max(0.0, (first.start_s - previous_last.end_s) / hn)
+        previous_last = notes[-1] if notes else None
         result.append(PhraseEvidence(
             k, window.phrase_id, line.text, len(windows), window.start_s, window.end_s, hn, step,
             tuple(views), tuple(cands), join_steps, join_glide, join_gap,
