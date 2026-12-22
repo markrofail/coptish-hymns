@@ -96,12 +96,15 @@ def test_node_is_named():
     assert NODE.name == "pulse_unit"
 
 
-def from_durations(d):
-    """One verse of notes with these durations, a syllable per note and one line."""
+def from_durations(d, rests=()):
+    """One verse of notes with these durations, a syllable per note and one line; the durations at the indices
+    in `rests` are breaths instead of notes."""
     starts = [0.0]
     for x in d[:-1]:
         starts.append(starts[-1] + x)
     end = starts[-1] + d[-1]
+    breaths = [(starts[i], starts[i] + d[i]) for i in rests]
+    starts, d = [s for i, s in enumerate(starts) if i not in rests], [x for i, x in enumerate(d) if i not in rests]
     n = len(d)
     return {
         "voice": {"path": "unused.wav", "sample_rate_hz": 16000, "duration_s": end + 1.0,
@@ -114,7 +117,8 @@ def from_durations(d):
         "syllable_times": {"syllables": [{"start_s": s, "end_s": s + x, "syllable_index": i, "confidence": 1.0}
                                          for i, (s, x) in enumerate(zip(starts, d))], "catch_all": []},
         "note_starts": {"notes": [{"start_s": s, "syllable_index": i, "cause": "syllable_start", "confidence": 1.0}
-                                  for i, s in enumerate(starts)], "breaths": []},
+                                  for i, s in enumerate(starts)],
+                        "breaths": [{"start_s": a, "end_s": b} for a, b in breaths]},
     }
 
 
@@ -171,5 +175,26 @@ def test_held_out_shapes_give_one_section(name):
 
     unit = cases.UNITS[name]
     got = run(PulseInput.model_validate(from_durations([x * unit for x in getattr(cases, name)])))
+
+    assert [s.half_note_s / unit for s in got.sections] == [pytest.approx(1.0, abs=0.10)]
+
+
+_SECOND_HELD_OUT = "known limit, held-out 5100-5199 at the final code: "
+
+
+@pytest.mark.parametrize("name, rests", [
+    pytest.param("HELD_OUT_5115", "HELD_OUT_5115_REST", marks=pytest.mark.xfail(strict=True, reason=(
+        _SECOND_HELD_OUT + "a long rest makes a candidate cut, and the 30 mostly fast notes after it fit at x0.51; "
+        "cuts at long pauses and verse starts are not held to INNER_MIN_NOTES"))),
+    pytest.param("HELD_OUT_5152", None, marks=pytest.mark.xfail(strict=True, reason=(
+        _SECOND_HELD_OUT + "a run of exactly 30 fast notes is cut off at x0.50; INNER_MIN_NOTES stops only shorter "
+        "runs"))),
+])
+def test_second_held_out_shapes_give_one_section(name, rests):
+    from tests import pulse_unit_cases as cases
+
+    unit = cases.UNITS[name]
+    got = run(PulseInput.model_validate(from_durations([x * unit for x in getattr(cases, name)],
+                                                      rests=(getattr(cases, rests),) if rests else ())))
 
     assert [s.half_note_s / unit for s in got.sections] == [pytest.approx(1.0, abs=0.10)]

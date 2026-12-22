@@ -21,8 +21,13 @@ Known limits.
   held-out gap (about 0.020).
 - The first round's held-out check, on interpreter hymns 5000-5099 (run once, 2026-12-22, `evaluate --hymns
   interpreter`), was on an earlier guard for inner cuts (`INNER_FLAT_GAIN_PER_NOTE`, below): 0.990 within 10% and
-  no octave errors, but 3 of 100 hymns had an extra section, which fails that bar, all from inner cuts. Those
-  seeds are spent; `INNER_MIN_NOTES` has no held-out check on one-tempo hymns.
+  no octave errors, but 3 of 100 hymns had an extra section, which fails that bar, all from inner cuts. The final
+  code's check on interpreter hymns 5100-5199 (run once, 2026-12-22, at b47d228) fails the same bar: 0.990 one
+  section within 10% (5149 at x0.849, onset errors) and no octave errors, but 2 of 100 hymns had an extra section,
+  both the same on the true notes. In 5115 a long rest made a candidate cut and the 30 mostly fast notes after
+  it fit at x0.51 (gain 0.211 per note against CUT_GAIN_PER_NOTE 0.13); in 5152 a run of exactly 30 fast notes
+  was cut off at x0.50 by an inner cut (0.309 per note). So on one-tempo hymns about 2 to 3 in 100 still get an
+  extra section; both shapes are xfail known limits in `tests/test_pulse_unit_node.py`.
 - Out-of-range durations. At each candidate unit, a duration shorter than the shortest length or longer than the
   longest scores at least `TAIL_FLOOR` (durations between lengths get no floor). Before the fix one of them
   could flip a hymn or make a section: on the interpreter's dev hymns a 6.1-half-note rest (two pauses) doubled
@@ -38,13 +43,13 @@ Known limits.
   can look like a change of pace, because the length prior finds fast notes unlikely (4018 on onset and true
   notes, 4008 on true notes). An inner cut must now leave `INNER_MIN_NOTES` (30) notes on each side. That trades
   such extra sections on one-tempo hymns against true inner changes of pace with fewer than 30 notes on a side,
-  which are missed, and a longer run of fast notes in a long verse can still be cut. The first round's guard kept
+  which are missed, and a run of fast notes of 30 or more can still be cut (held-out 5152). The first round's guard kept
   an inner cut only if it also gained 0.05 per note with a flat length prior. It could not separate the two
   cases: its spurious cuts on held-out gained 0.087 to 0.116 per note, true x2 changes on dev as little as 0.079.
   It cost true x2 changes (4 of 40 node-test verses missed, against 1 before the fix and 2 now) and still left
   about 3 of 100 one-tempo hymns with an extra section. Cuts at verse starts and long pauses are not guarded at
   all (guarding them with the flat prior cost a section or two on dev), so a run of fast notes right after a
-  long pause can still make a section.
+  long pause can still make a section (held-out 5115).
 - Units at the wrong multiple are still the biggest kind of miss on dev: a verse, or a piece split off by an
   inner cut, fitted at twice or half its unit (or 4/3 or 5/3), nearly always with echo, after which a whole verse
   may also merge with the neighbour it now matches. Dropping inner cuts whose pieces are an octave apart was tried

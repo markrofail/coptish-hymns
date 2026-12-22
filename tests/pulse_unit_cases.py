@@ -93,3 +93,24 @@ def verse(rng, unit: float, n: int, wobble: float) -> list[float]:
     while len(lengths) < n:
         lengths.extend(BEATS[rng.choice(len(BEATS), p=[w / total for w in weights])][0])
     return [x * unit * rng.uniform(1 - wobble, 1 + wobble) for x in lengths[:n]]
+
+# The final code's held-out check on interpreter hymns (5100-5199, run once) left an extra section in these two;
+# onset notes, both the same on the true notes. Known limits, not tuned on.
+# 5115: a long rest (6.27 half notes, index HELD_OUT_5115_REST) makes a candidate cut, and the 30 notes after it,
+# mostly fast, fit at x0.51; the cut gains 0.211 per note against CUT_GAIN_PER_NOTE 0.13 (candidate cuts are not
+# held to INNER_MIN_NOTES)
+HELD_OUT_5115 = (1.09, 3.28, 0.87, 0.51, 0.51, 1.06, 0.45, 0.42, 0.96, 0.48, 0.48, 3.66, 1.70, 2.32, 3.79, 2.15,
+                 3.92, 1.86, 5.14, 1.96, 0.32, 0.39, 0.34, 1.04, 4.07, 1.78, 5.65, 0.91, 0.23, 0.50, 0.27, 1.03,
+                 0.26, 0.35, 0.32, 2.15, 6.27, 2.14, 2.24, 0.92, 2.02, 1.00, 1.70, 1.09, 1.77, 0.39, 0.93, 0.45,
+                 0.55, 0.42, 0.51, 0.29, 1.64, 0.51, 0.55, 0.39, 0.77, 1.74, 0.58, 0.55, 0.42, 0.87, 1.61, 2.10,
+                 0.95, 1.96, 2.18)
+HELD_OUT_5115_REST = 36
+# 5152: a run of exactly 30 fast notes (1/2 and 1/4) at the start, cut off at x0.50 by an inner cut gaining 0.309
+# per note (INNER_MIN_NOTES is 30)
+HELD_OUT_5152 = (0.50, 0.46, 0.50, 0.50, 0.55, 0.45, 0.55, 0.44, 0.50, 0.50, 0.57, 0.50, 2.00, 0.98, 0.96, 2.06,
+                 0.25, 0.25, 0.25, 0.25, 0.99, 0.26, 0.25, 0.25, 0.25, 0.91, 0.59, 0.51, 1.92, 1.10, 3.97, 0.50,
+                 0.50, 0.50, 0.50, 0.49, 0.46, 2.05, 1.00, 4.02, 1.99, 1.99, 2.01, 0.52, 0.48, 0.50, 0.51, 0.50,
+                 0.50, 0.50, 0.50, 0.50, 0.50, 0.50, 0.50, 0.25, 0.27, 0.27, 0.25, 1.99, 0.25, 0.25, 0.25, 0.28,
+                 1.95, 0.25, 0.28, 0.25, 0.25, 1.92, 1.07, 1.00, 2.02, 2.98, 4.01, 1.92, 4.08, 1.92, 4.08, 1.99)
+
+UNITS.update({"HELD_OUT_5115": 0.311, "HELD_OUT_5152": 0.282})
