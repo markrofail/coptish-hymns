@@ -79,7 +79,7 @@ class PhraseEvidence:
     join_glide_ms: int | None
     join_gap_hn: float | None
     patterns: tuple[str, ...]
-    slope_glide_ms: int | None = None  # the hymn's slope glide G, rounded to 10 ms
+    slope_glide_ms: int | None = None  # the hymn's slope glide G
     join_expect_ms: int | None = None  # min(G, previous phrase's last note length in ms / 4)
 
 
@@ -157,6 +157,27 @@ def _frames(data: InterpreterInput, start_s: float, end_s: float):
     return [(i * hop, None if f0[i] is None else _cents(f0[i])) for i in range(first, last)]
 
 
+def _fine_frames(data: InterpreterInput, start_s: float, end_s: float):
+    """(time, cents-or-None) every GLIDE_STEP_S, the track read as straight lines between neighbouring frames.
+
+    A slide of a few tens of ms spans only a few frames of the pitch track, so counting frames would quantise its time to
+    the hop. A sample is unvoiced when either frame beside it is. (Drawing a line across one or two unvoiced frames
+    measured slightly worse: 10720 against 10729 of 12787 slots.)
+    """
+    hop = data.pitch_track.hop_s
+    f0 = data.pitch_track.f0_hz
+    out = []
+    for k in range(max(0, math.ceil((end_s - start_s) / config.GLIDE_STEP_S - 1e-9))):
+        t = start_s + k * config.GLIDE_STEP_S
+        i = math.floor(t / hop + 1e-9)
+        if i < 0 or i + 1 >= len(f0):
+            continue
+        a, b = f0[i], f0[i + 1]
+        w = t / hop - i
+        out.append((t, None if a is None or b is None else (1 - w) * _cents(a) + w * _cents(b)))
+    return out
+
+
 def _pitch(data: InterpreterInput, raw: _Raw) -> float | None:
     length = raw.end_s - raw.start_s
     lo = raw.start_s + length * (1 - config.MID_SHARE) / 2
@@ -175,11 +196,11 @@ def _vibrato(data: InterpreterInput, raw: _Raw) -> float | None:
 
 
 def _glide_ms(data: InterpreterInput, a: _Raw, b: _Raw, step_cents: float) -> int | None:
-    """Milliseconds the pitch spends in the middle half of the move from a to b."""
+    """Milliseconds the pitch spends in the middle half of the move from a to b, to better than the track's hop."""
     if a.cents is None or b.cents is None or abs(b.cents - a.cents) / step_cents < config.SAME_STEPS:
         return None
     p25, p75 = sorted((a.cents + 0.25 * (b.cents - a.cents), a.cents + 0.75 * (b.cents - a.cents)))
-    frames = _frames(data, a.start_s, b.start_s + config.GLIDE_LOOKAHEAD_S)
+    frames = _fine_frames(data, a.start_s, b.start_s + config.GLIDE_LOOKAHEAD_S)
 
     def in_band(c: float | None, r: _Raw) -> bool:
         return c is not None and r.vibrato_cents is not None and abs(c - r.cents) <= r.vibrato_cents / 2 + 0.1 * step_cents
@@ -188,9 +209,9 @@ def _glide_ms(data: InterpreterInput, a: _Raw, b: _Raw, step_cents: float) -> in
     # a's vibrato band for good and before it first enters b's
     left = max((k for k, (_, c) in enumerate(frames) if in_band(c, a)), default=-1)
     entered = next((k for k, (_, c) in enumerate(frames) if k > left and in_band(c, b)), len(frames))
-    hop_ms = data.pitch_track.hop_s * 1000
+    step_ms = config.GLIDE_STEP_S * 1000
     if a.vibrato_cents is None and b.vibrato_cents is None:
-        return round(sum(1 for _, c in frames if c is not None and p25 < c < p75) * hop_ms)
+        return round(sum(1 for _, c in frames if c is not None and p25 < c < p75) * step_ms)
     # the bands hide part of the middle half, so scale the time between them to the whole middle half
     reach = abs(b.cents - a.cents)
     margin = 0.1 * step_cents
@@ -201,7 +222,7 @@ def _glide_ms(data: InterpreterInput, a: _Raw, b: _Raw, step_cents: float) -> in
         return None  # the vibrato bands cover the whole move: nothing to measure
     lo, hi = sorted((edge_a, edge_b))
     between = sum(1 for _, c in frames[left + 1:entered] if c is not None and lo < c < hi)
-    return round(between * hop_ms * 0.5 / ((reach - hidden) / reach)) if between else 0
+    return round(between * step_ms * 0.5 / ((reach - hidden) / reach)) if between else 0
 
 
 def _raw_candidates(data: InterpreterInput, window: PhraseWindow) -> list[_Raw]:
@@ -254,7 +275,7 @@ def _slope_moves(cands: Iterable[Candidate]):
 
 
 def hymn_slope_glide(rows: Iterable[Sequence[Candidate]]) -> int | None:
-    """G: the 75th percentile of the glide over the moves the hymn specifies, rounded to 10 ms.
+    """G: the 75th percentile of the glide over the moves the hymn specifies, in whole ms.
 
     Specified moves are between two notes with no vibrato, with no pause between, of at least SAME_STEPS and with a
     measured glide.
@@ -265,7 +286,7 @@ def hymn_slope_glide(rows: Iterable[Sequence[Candidate]]) -> int | None:
     if not glides:
         return None
     g = glides[0] if len(glides) == 1 else statistics.quantiles(glides, n=4, method="inclusive")[2]
-    return int(round(g / 10.0)) * 10
+    return int(round(g))
 
 
 def add_expect(cands: Sequence[Candidate], half_note_s: float, slope_glide: int | None) -> tuple[Candidate, ...]:

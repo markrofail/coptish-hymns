@@ -6,6 +6,7 @@ MID_SHARE = 0.6  # the middle share of a candidate whose voiced frames give its 
 MIN_VOICED_FRAMES = 3
 VIBRATO_OVERLAP = 0.5  # the share of a candidate a vibrato span must cover
 GLIDE_LOOKAHEAD_S = 0.1
+GLIDE_STEP_S = 0.001  # glide times are read off the track at this step, between its frames
 SAME_STEPS = 0.5
 LEAP_STEPS = 1.5
 # baseline only. Token accuracy by value, true / node inputs:

@@ -232,7 +232,7 @@ def test_slope_glide_uses_only_the_moves_the_hymn_specifies():
     ]
     # kept: 40, 60, 80 -> the 75th percentile (linear) is 70
     assert hymn_slope_glide([row]) == 70
-    assert hymn_slope_glide([row, [_cand(1), _cand(2, move=1.0, glide=100)]]) == 80
+    assert hymn_slope_glide([row, [_cand(1), _cand(2, move=1.0, glide=100)]]) == 85  # 75th percentile of 40, 60, 80, 100: not rounded to 10 ms
 
 
 def test_slope_glide_is_none_without_a_specified_move():
@@ -269,12 +269,12 @@ def test_vibrato_hidden_glide_is_none_and_prints_a_dash():
     assert "move 1.0 glide - " in evidence_text(shown)
 
 
-def test_hymn_evidence_carries_the_slope_glide_and_prints_it_rounded():
+def test_hymn_evidence_carries_the_slope_glide_and_prints_it():
     found = hymn_evidence(given(["ⲁ:2 ^ 2 ^ 2 v 2", "v2 ⲉ:2 ^ 2"], slope_s=0.12))
     glides = {ev.slope_glide_ms for ev in found}
     assert len(glides) == 1
     (g,) = glides
-    assert g is not None and g % 10 == 0 and 30 <= g <= 130
+    assert isinstance(g, int) and 30 <= g <= 130  # slope_s 0.12 makes the middle half of a slide 60 ms
     for ev in found:
         assert f"Slope glide in this hymn: about {g} ms." in evidence_text(ev)
     moved = [c for ev in found for c in ev.candidates if c.glide_ms is not None]
@@ -412,3 +412,110 @@ def test_contour_inside_is_not_an_annotation():
     kept = tuple(n for n in data.note_starts.notes if n.start_s < 0.1)
     data = data.model_copy(update={"note_starts": NoteStarts(notes=kept, breaths=())})
     assert "contour inside" not in evidence_text(hymn_evidence(data)[0])
+
+
+# --- glide time to better than the pitch track's 10 ms hop ---
+
+STEP = 150.0  # cents
+
+
+def _track(slide_start_s, slide_s, *, n=60, hop=0.01, unvoiced=(), rise=STEP):
+    """A track at `hop` that holds 0 cents, rises linearly over slide_s from slide_start_s, then holds `rise`."""
+    from types import SimpleNamespace
+
+    f0 = []
+    for i in range(n):
+        along = min(1.0, max(0.0, (i * hop - slide_start_s) / slide_s)) if slide_s > 0 else float(i * hop >= slide_start_s)
+        f0.append(None if i in unvoiced else 2 ** ((200 + along * rise) / 1200) * 100.0)
+    return SimpleNamespace(pitch_track=SimpleNamespace(hop_s=hop, f0_hz=f0))
+
+
+def _notes(cut_s, *, end_s=0.5, rise=STEP, a_vibrato=None, b_vibrato=None):
+    from hymnstring.nodes.hazzat_interpreter.evidence import _Raw
+
+    base = 1200 * __import__("math").log2(100.0 * 2 ** (200 / 1200))
+    a = _Raw("note", 0.0, cut_s, 0, "onset", 1.0, cents=base, vibrato_cents=a_vibrato)
+    b = _Raw("note", cut_s, end_s, 1, "onset", 1.0, cents=base + rise, vibrato_cents=b_vibrato)
+    return a, b
+
+
+@pytest.mark.parametrize("slide_ms", [25, 40, 60])
+@pytest.mark.parametrize("phase_ms", [0, 3, 5, 7])
+def test_glide_time_of_a_slide_is_measured_between_frames(slide_ms, phase_ms):
+    from hymnstring.nodes.hazzat_interpreter.evidence import _glide_ms
+
+    start = 0.2 + phase_ms / 1000
+    data = _track(start, slide_ms / 1000)
+    a, b = _notes(start + slide_ms / 1000)
+    # the glide is the time spent in the middle half of the move: half the slide's own time
+    assert _glide_ms(data, a, b, STEP) == pytest.approx(slide_ms / 2, abs=5)
+
+
+@pytest.mark.parametrize("phase_ms", [0, 2, 5, 8])
+def test_glide_time_of_a_step_is_under_ten_ms(phase_ms):
+    from hymnstring.nodes.hazzat_interpreter import config
+    from hymnstring.nodes.hazzat_interpreter.evidence import _glide_ms
+
+    cut = 0.2 + phase_ms / 1000
+    data = _track(cut, 0.0)
+    a, b = _notes(cut)
+    glide = _glide_ms(data, a, b, STEP)
+    assert glide < 10
+    assert glide < config.ABRUPT_MS
+
+
+def test_glide_time_is_not_a_multiple_of_the_hop():
+    from hymnstring.nodes.hazzat_interpreter.evidence import _glide_ms
+
+    data = _track(0.2, 0.025)
+    a, b = _notes(0.225)
+    assert _glide_ms(data, a, b, STEP) % 10 != 0
+
+
+def test_glide_time_survives_an_unvoiced_frame_inside_the_move():
+    from hymnstring.nodes.hazzat_interpreter.evidence import _glide_ms
+
+    data = _track(0.2, 0.06, unvoiced={22})
+    a, b = _notes(0.26)
+    glide = _glide_ms(data, a, b, STEP)
+    assert glide is not None and 0 < glide <= 30
+
+
+def test_glide_at_the_start_and_end_of_the_track():
+    from hymnstring.nodes.hazzat_interpreter.evidence import _glide_ms
+
+    early = _track(0.0, 0.04, n=30)  # the slide starts on the first frame
+    a, b = _notes(0.04, end_s=0.3)
+    assert _glide_ms(early, a, b, STEP) == pytest.approx(20, abs=5)
+    late = _track(0.2, 0.04, n=24)  # the track stops 30 ms after the slide
+    a, b = _notes(0.24, end_s=0.24)
+    assert _glide_ms(late, a, b, STEP) == pytest.approx(20, abs=5)
+
+
+def test_glide_with_one_frame_for_each_note():
+    from hymnstring.nodes.hazzat_interpreter.evidence import _glide_ms
+
+    data = _track(0.0, 0.0, n=2)  # frame 0 at the first pitch, frame 1 at the second
+    a, b = _notes(0.01, end_s=0.02)
+    assert _glide_ms(data, a, b, STEP) < 10
+    one = _track(0.0, 0.0, n=1)
+    assert _glide_ms(one, a, b, STEP) == 0
+
+
+def test_glide_is_none_when_the_notes_are_the_same_pitch_or_unpitched():
+    from hymnstring.nodes.hazzat_interpreter.evidence import _glide_ms
+
+    data = _track(0.2, 0.04)
+    a, b = _notes(0.24, rise=20.0)
+    assert _glide_ms(data, a, b, STEP) is None
+    a, b = _notes(0.24)
+    a.cents = None
+    assert _glide_ms(data, a, b, STEP) is None
+
+
+def test_glide_is_none_when_vibrato_covers_the_whole_move():
+    from hymnstring.nodes.hazzat_interpreter.evidence import _glide_ms
+
+    data = _track(0.2, 0.04, rise=STEP)
+    a, b = _notes(0.24, a_vibrato=2 * STEP, b_vibrato=2 * STEP)
+    assert _glide_ms(data, a, b, STEP) is None
