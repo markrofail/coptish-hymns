@@ -421,7 +421,7 @@ No Claude call. Each command is teed to `work/onset-robust-logs/<name>.txt`, wit
 | b-interp 4000–4049 | 4b12898 | tokens 3842/4322 = 0.889; passes 196/200; first-try parse 200/200; pulse 50/50, step 50/50 |
 | b-interp 5200–5299 | 4b12898 | tokens 7168/8443 = 0.849; passes 384/400 (382/393 true-string); first-try parse 400/400; pulse 99/100, step 98/100 |
 | b-interp pooled | 4b12898 | 11010/12765 = 0.8625 (as expected) |
-| b-node (dev 0–199) | 4b12898 | F1 inside syllables 0.946 (precision 0.967, recall 0.926); all notes 0.964; re-sung 1674/1833 = 0.913; pitch_change 2439/2607; breaths: 350 true inside the text, 364 found (0.978; the brief expected 349/350 — the figure in this run's output is found/true as stated); echo on 0.922, off 0.969 |
+| b-node (dev 0–199) | 4b12898 | F1 inside syllables 0.946 (precision 0.967, recall 0.926); all notes 0.964; re-sung 1674/1833 = 0.913; pitch_change 2439/2607; breaths: 350 true inside the text, 364 found (F1 0.978, which implies 349 of 350 matched, as expected; the log prints only true and found); echo on 0.922, off 0.969 |
 
 Logs: `work/onset-robust-logs/b-*.txt` and `.jsonl` (not committed).
 
