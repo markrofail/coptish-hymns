@@ -1,0 +1,59 @@
+# Slice C (your recording and its Coptic text, to the review page)
+
+`python -m hymnstring.slice_c` takes a recording and the Unicode Coptic text of the hymn and writes string notation for it, with a review page you open in a browser. The plan is `docs/superpowers/plans/2026-12-23-slice-c.md`.
+
+**Nothing it writes is cantor-approved.** The strings are "written by the chain, not reviewed by a cantor". The plan's review of them uses a stand-in (Claude readers), labelled "stand-in, not a cantor"; it is never counted as a cantor's approval.
+
+## What it does
+
+Every real node runs in order on your files: separation (bypassed, so pitch and pulse hear the full mix), pitch, text preparation, pronunciation, the lyric aligner, note onsets, pulse, step size, the pattern miner, the hazzat interpreter, the round-trip check, the syllable check and the review page. Claude is used in two places: for the pronunciation exceptions, and as the interpreter that writes each phrase. `--interpreter baseline` writes with rules instead and calls no Claude.
+
+## What you need
+
+- The recording, in any format ffmpeg reads.
+- The text as UTF-8, one hymn line per line, in Greco-Bohairic (`--tradition old_bohairic` for the other). A `HymnText` `.json` also works and carries its own tradition.
+- Claude Code signed in, if you want to record Claude's answers. Replay and the baseline need nothing.
+
+## Steps
+
+1. **Estimate.** Calls nothing:
+   `.venv/bin/python -m hymnstring.slice_c --audio <recording> --text <text> --estimate`
+   It prints the live calls pronunciation still needs, the phrase count, and "most one run can spend: N calls".
+2. **Record.** Take N from the estimate (or more, but not less):
+   `HYMNSTRING_LLM=record .venv/bin/python -m hymnstring.slice_c --audio <recording> --text <text> --max-calls N`
+   Without `--max-calls`, recording is refused and nothing is called. The result goes to `<work>/slice-c/<recording name>/` unless you give `--out`.
+3. **Open the page.** The command prints `page: …/claude/page.html`. Open it in a browser.
+4. **Fix phrases.** The command prints a `to fix phrases and save them:` line, which is a `hymnstring.review` serve command. Run it, correct a phrase on the page and save. Fixes go to the library (`--library`, else `<work>/library`), so the next run of the same text starts from them.
+5. **After a usage limit.** The run ends `unfinished` (exit 3) and tells you how many live calls the folder has made. Run the same command again with `--max-calls` set to what is left of your cap: recorded answers replay free and finished stages are reused. If nothing is left, stop and decide whether to raise the cap.
+6. **Replay is free.** Without `HYMNSTRING_LLM=record`, the same command replays recorded answers and makes no call. A missing recording ends the run `unrecorded`.
+
+Exit codes: 0 done and every phrase passes or is flagged; 1 done but the syllable check or the flagging failed; 2 bad input or a crash; 3 unfinished.
+
+## Reading the result
+
+The command prints, and `<out>/<interpreter>/summary.json` holds:
+
+- **passed**: the phrase's string, played back through the synthesiser and heard again, matches your recording within the round-trip bars.
+- **flagged**: it failed the check. The page shows it with its errors (for example "median error 0.67 steps") so you can fix it. A flagged phrase is a finished phrase that needs a look, not a crash.
+- **fallback**: the interpreter could not write a parsable phrase and the rule-based writer wrote it. The command prints the count (0 is normal).
+- **caveats**: notes on a phrase, such as "step suspect: refitting section … moves its step from 148 to 113 cents". They mean the step or pulse for that part is uncertain.
+- **syllable check**: every syllable of your text appears once, in order, under the strings. It must say `ok`.
+- **audio not in the text**: stretches the aligner put outside the text (an introduction, a repeat, applause). They are not written as phrases.
+
+## The folder and reuse
+
+`<out>/` holds each stage's `<stage>.in.json` and `.out.json` and a `.code.txt` fingerprint, `runs.jsonl` (one line per run, with its live calls) and one subfolder per interpreter with `page.html`, `summary.json` and the string. A stage is reused when its input and the fingerprint of its code are unchanged. The fingerprint follows each node's imports; for a change those cannot see, bump `SLICE_C_VERSION` in `hymnstring/slice_c/stages.py` by hand.
+
+**Never pass `--fresh` on a resume.** Audio stages are not bit-reproducible, so a fresh run changes the inputs, the recorded answers no longer match and the run would need the calls again. Use `--fresh` only to start over on purpose.
+
+## Known limits
+
+- The pulse unit and step on real singing are uncertain. Which unit is right needs a cantor; the command reports its measure and a confidence, and often a caveat.
+- On the Conclusion the pattern miner found no pattern, so the string has no shared patterns.
+- A recording that repeats, skips or adds lines mid-hymn misaligns: the aligner has "stars" (free audio) only at the ends of the text, not in the middle.
+- Cymbals or a choir hurt pitch, because separation is bypassed and pitch hears the full mix.
+- The MMS aligner's weights are licensed for non-commercial use only (CC-BY-NC 4.0).
+
+## The review page's manual check (Q4)
+
+The page's in-browser check, `hymnstring/review/MANUAL_CHECK.md` (about 15 minutes), is still open. Please walk through it the first time you open your own page.
