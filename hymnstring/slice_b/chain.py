@@ -80,6 +80,11 @@ class Heard:
     patterns: Patterns
 
 
+def recording() -> bool:
+    """Whether Claude calls would be recorded live (HYMNSTRING_LLM=record). Tests replace this, not the variable."""
+    return os.environ.get("HYMNSTRING_LLM") == "record"
+
+
 def _check_every_phrase_has_a_syllable(string: HymnString) -> None:
     for chained in walk_chains(parse_hymn(string.text)):
         sung = any(isinstance(e, FlatNote) and isinstance(e.lyric, Syllable) for e in chained.flat.events)
@@ -252,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        if args.interpreter == "claude" and os.environ.get("HYMNSTRING_LLM") == "record" and args.max_calls is None:
+        if args.interpreter == "claude" and recording() and args.max_calls is None:
             raise ValueError("HYMNSTRING_LLM=record with --interpreter claude needs --max-calls N")
         string = HymnString.model_validate_json(args.string.read_text(encoding="utf-8"))
         settings = SynthSettings.model_validate_json(args.settings.read_text(encoding="utf-8"))

@@ -40,13 +40,14 @@ from hymnstring.nodes.hazzat_interpreter.evaluate import (
     _holds,
     _percent,
     _short,
+    estimate_from_inputs,
 )
 from hymnstring.nodes.hazzat_interpreter.loop import BaselineWriter, ClaudeWriter, Writer
 from hymnstring.nodes.hazzat_interpreter.score import phrase_tokens
 from hymnstring.nodes.pulse_unit.evaluate import score as pulse_score
 from hymnstring.nodes.step_size.evaluate import score as step_score
 from hymnstring.notation import parse_hymn
-from hymnstring.slice_b.chain import Inputs, Times, default_root, hear, judge
+from hymnstring.slice_b.chain import Inputs, Times, _interpreter_input, default_root, hear, judge, recording
 from hymnstring.slice_b.hymns import DEV, HELD_OUT, slice_b_hymn
 from hymnstring.slice_b.score import start_error
 
@@ -373,6 +374,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="recordings folder; default HYMNSTRING_LLM_STORE, else <work>/llm")
     parser.add_argument("--dump", type=Path, default=None, help="JSON lines, one per phrase")
     parser.add_argument("--fresh", action="store_true", help="run every audio stage again")
+    parser.add_argument("--max-calls", type=int, default=None,
+                        help="cap on live Claude calls; required to record with --interpreter claude")
+    parser.add_argument("--estimate", action="store_true",
+                        help="print what the run would cost from its first-try prompts; no writer call, no score")
+    parser.add_argument("--calls-per-phrase", type=float, default=1.07, help="estimate: calls per phrase (B4's rate)")
+    parser.add_argument("--output-per-call", type=int, default=4000, help="estimate: output tokens per call")
+    parser.add_argument("--chars-per-token", type=float, default=3.0, help="estimate: characters per input token")
     try:
         args = parser.parse_args(argv)
     except SystemExit as stop:
@@ -390,11 +398,25 @@ def main(argv: list[str] | None = None) -> int:
             print(f"seeds {seeds[0]}..{seeds[-1]} are not all dev seeds {DEV.start}-{DEV.stop - 1} "
                   "(the held-out seeds need --held-out)", file=sys.stderr)
         return 2
+    if args.interpreter == "claude" and recording() and args.max_calls is None and not args.estimate:
+        print("recording with --interpreter claude needs --max-calls N", file=sys.stderr)
+        return 2
+    root = args.out_root or default_root()
+    if args.estimate:
+        prepare(seeds, args.times, args.inputs, root, args.jobs, args.fresh)
+        datas = []
+        for seed in seeds:
+            string, settings = slice_b_hymn(seed)
+            heard = hear(string, settings, root / str(seed), times=args.times, inputs=args.inputs)
+            datas.append(_interpreter_input(heard))
+        label = f"hymns: {len(seeds)} (seeds {seeds[0]}..{seeds[-1]}), times: {args.times}, inputs: {args.inputs}"
+        for line in estimate_from_inputs(datas, label, args.calls_per_phrase, args.output_per_call,
+                                         args.chars_per_token):
+            print(line)
+        return 0
     recorder = None
     if args.interpreter == "claude":
-        # uncapped here and replay-safe: the cap (--max-calls) comes with the budget tools
-        recorder = CappedRecorder(args.store or store(), None)
-    root = args.out_root or default_root()
+        recorder = CappedRecorder(args.store or store(), args.max_calls)
     started = time.time()
     dump: list = []
     summary = evaluate(seeds, args.times, args.inputs, args.interpreter, args.workers, root, recorder, args.jobs,

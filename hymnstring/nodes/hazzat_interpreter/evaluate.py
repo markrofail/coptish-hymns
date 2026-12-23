@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Literal
 
 from hymnstring.contracts import HymnString
+from hymnstring.contracts.inputs import InterpreterInput
 from hymnstring.contracts.judgement import PhraseString
 from hymnstring.llm import LLMError, Recorder, ReplayMiss
 from hymnstring.nodes.hazzat_interpreter import config, hymns, loop
@@ -253,9 +254,16 @@ def estimate_lines(seeds: Sequence[int], inputs: str, cache: Path, calls_per_phr
                    chars_per_token: float) -> list[str]:
     """What a batch would cost, from its first-try prompts alone (the hymn so far filled in from baseline phrases).
     Makes no writer call."""
+    datas = [hymns.case(seed, inputs, cache).data for seed in seeds]  # type: ignore[arg-type]
+    label = f"hymns: {len(seeds)} (seeds {seeds[0]}..{seeds[-1]}), inputs: {inputs}"
+    return estimate_from_inputs(datas, label, calls_per_phrase, output_per_call, chars_per_token)
+
+
+def estimate_from_inputs(datas: Sequence[InterpreterInput], label: str, calls_per_phrase: float, output_per_call: int,
+                         chars_per_token: float) -> list[str]:
+    """The estimate for hymns whose interpreter inputs are already built. Makes no writer call."""
     sizes: list[int] = []
-    for seed in seeds:
-        data = hymns.case(seed, inputs, cache).data  # type: ignore[arg-type]
+    for data in datas:
         accepted: list[PhraseString] = []
         for ev_ in hymn_evidence(data):
             request = PhraseRequest(ev_, tuple(accepted), (), library_lines(data.library, ev_.phrase_id))
@@ -265,7 +273,7 @@ def estimate_lines(seeds: Sequence[int], inputs: str, cache: Path, calls_per_phr
     system = len(SYSTEM)
     per_call = (system + statistics.mean(sizes)) / chars_per_token + 1000 if sizes else 0.0
     lines = [
-        f"hymns: {len(seeds)} (seeds {seeds[0]}..{seeds[-1]}), inputs: {inputs}",
+        label,
         f"phrases: {phrases}",
         f"system prompt: {system} chars",
         f"first-try user message: mean {statistics.mean(sizes) if sizes else 0:.0f} chars, max {max(sizes, default=0)} chars",

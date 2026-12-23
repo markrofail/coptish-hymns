@@ -119,7 +119,7 @@ def test_cli_runs_the_chain(monkeypatch, tmp_path, capsys):
 
 
 def test_cli_record_without_a_cap_exits_2(monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("HYMNSTRING_LLM", "record")
+    monkeypatch.setattr(chain, "recording", lambda: True)
     string, settings = short_hymn()
     s, c = write_inputs(tmp_path, string, settings)
     code = main(["--string", str(s), "--settings", str(c), "--out", str(tmp_path / "out"),
