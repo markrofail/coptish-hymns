@@ -15,7 +15,7 @@ from hymnstring.contracts.audio import NoteStarts
 from hymnstring.contracts.base import TimeSpan
 from hymnstring.harness import ContractError
 from hymnstring.nodes import separation
-from hymnstring.nodes.note_onsets import run
+from hymnstring.nodes.note_onsets import config, run
 from hymnstring.nodes.pitch_contour import run as pitch_run
 from hymnstring.nodes.pitch_contour.evaluate import conditions
 from hymnstring.synth import random_hymn, synthesise, write_wav
@@ -262,6 +262,10 @@ def _line(rows: list[_Row]) -> str:
 def _synthetic(args: argparse.Namespace) -> int:
     if args.count < 1:  # with no hymns, nothing is pooled and every score would read 1.000
         return _fail(f"evaluate: --count must be at least 1, not {args.count}")
+    if args.hint_radius is not None:
+        if not (math.isfinite(args.hint_radius) and args.hint_radius >= 0):
+            return _fail(f"evaluate: --hint-radius must be at least 0, not {args.hint_radius}")
+        config.HINT_RADIUS_S = args.hint_radius
     seeds = range(args.first_seed, args.first_seed + args.count)
     rows = _collect(seeds)
     inside_, notes, breaths = _pooled(rows)
@@ -269,6 +273,9 @@ def _synthetic(args: argparse.Namespace) -> int:
           f"syllables, {inside_.found} found; {notes.truth} true notes in all; "
           f"{breaths.truth} true breaths inside the text, {breaths.found} found")
     print(f"overall: {_line(rows)}")
+    print(f"counts: inside syllables matched {inside_.matched}/{inside_.truth} true ({inside_.found} found), "
+          f"F1 {inside_.f1:.4f}; breaths inside the text matched {breaths.matched}/{breaths.truth} true "
+          f"({breaths.found} found)")
     groups = {
         "sample rate": lambda c: f"{c.sample_rate_hz} Hz",
         "noise": lambda c: "none" if c.noise_snr_db is None else f"{c.noise_snr_db:g} dB",
@@ -326,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
     synthetic = commands.add_parser("synthetic", help="score the node on synthetic hymns")
     synthetic.add_argument("--first-seed", type=int, default=1000)
     synthetic.add_argument("--count", type=int, default=200)
+    synthetic.add_argument("--hint-radius", type=float, default=None,
+                           help="seconds a cue-free syllable start may move (sets HINT_RADIUS_S; 0 turns it off)")
     synthetic.set_defaults(handler=_synthetic)
     taps = commands.add_parser("taps", help="score the node against the owner's note taps")
     taps.add_argument("--recording", required=True, type=Path)

@@ -119,3 +119,42 @@ def test_taps_command_rejects_a_malformed_taps_file(tmp_path, capsys):
 
     assert code == 2
     assert "Traceback" not in capsys.readouterr().err
+
+
+def _row(seed, inside, breaths):
+    from hymnstring.nodes.note_onsets.evaluate import MatchScore, _Row
+
+    return _Row(seed, MatchScore(*inside), MatchScore(*inside), MatchScore(*breaths), {})
+
+
+def test_cli_hint_radius_sets_the_rule(monkeypatch, capsys):
+    from hymnstring.nodes.note_onsets import config
+    from hymnstring.nodes.note_onsets import evaluate as onsets_evaluate
+
+    monkeypatch.setattr(config, "HINT_RADIUS_S", config.HINT_RADIUS_S)
+    seen = []
+
+    def collect(seeds):
+        seen.append(config.HINT_RADIUS_S)
+        return [_row(0, (10, 10, 10), (1, 1, 1))]
+
+    monkeypatch.setattr(onsets_evaluate, "_collect", collect)
+    main(["synthetic", "--first-seed", "0", "--count", "1", "--hint-radius", "0"])
+    assert seen == [0.0]
+    assert main(["synthetic", "--first-seed", "0", "--count", "1", "--hint-radius", "-0.1"]) == 2
+    assert seen == [0.0]  # a negative radius is refused before anything runs
+    capsys.readouterr()
+
+
+def test_synthetic_prints_exact_counts(monkeypatch, capsys):
+    from hymnstring.nodes.note_onsets import config
+    from hymnstring.nodes.note_onsets import evaluate as onsets_evaluate
+
+    monkeypatch.setattr(config, "HINT_RADIUS_S", config.HINT_RADIUS_S)
+    rows = [_row(0, (10, 9, 8), (2, 2, 2)), _row(1, (10, 11, 9), (1, 0, 0))]
+    monkeypatch.setattr(onsets_evaluate, "_collect", lambda seeds: rows)
+    main(["synthetic", "--first-seed", "0", "--count", "2"])
+    lines = capsys.readouterr().out.splitlines()
+    k = next(i for i, line in enumerate(lines) if line.startswith("overall:"))
+    assert lines[k + 1] == ("counts: inside syllables matched 17/20 true (20 found), F1 0.8500; "
+                            "breaths inside the text matched 2/3 true (2 found)")

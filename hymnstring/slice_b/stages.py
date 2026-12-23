@@ -6,7 +6,9 @@ from pathlib import Path
 
 from hymnstring.harness import Node, run_node
 
-CHAIN_VERSION = 1  # bump by hand when a node changes what it finds, or pass fresh=True
+# bump by hand when a node changes what it finds, or pass fresh=True. 2: the onset node's soft syllable start
+# (2026-12-23); every version-1 folder is stale, and 7500-7519's recorded answers no longer replay on rerun stage files
+CHAIN_VERSION = 2
 
 
 def _canonical(data) -> str:

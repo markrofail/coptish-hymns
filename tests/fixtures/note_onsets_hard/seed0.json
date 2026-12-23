@@ -1,0 +1,270 @@
+{
+ "notes": [
+  {
+   "start_s": 0.15757238341860305,
+   "syllable_index": 0,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 1.26,
+   "syllable_index": 0,
+   "cause": "resung",
+   "confidence": 0.6996761528784481
+  },
+  {
+   "start_s": 2.08,
+   "syllable_index": 0,
+   "cause": "pitch_change",
+   "confidence": 0.6959787898326896
+  },
+  {
+   "start_s": 3.8000000000000003,
+   "syllable_index": 0,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 5.48,
+   "syllable_index": 0,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 7.18,
+   "syllable_index": 0,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 7.595262427487651,
+   "syllable_index": 1,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 8.44,
+   "syllable_index": 1,
+   "cause": "resung",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 8.86,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 9.72,
+   "syllable_index": 1,
+   "cause": "resung",
+   "confidence": 0.3970300159397424
+  },
+  {
+   "start_s": 10.14,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 11.82,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 13.08,
+   "syllable_index": 1,
+   "cause": "resung",
+   "confidence": 0.44522714412623166
+  },
+  {
+   "start_s": 13.66,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 13.94,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 15.200000000000001,
+   "syllable_index": 1,
+   "cause": "resung",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 15.48,
+   "syllable_index": 1,
+   "cause": "resung",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 15.780000000000001,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 16.054843770864366,
+   "syllable_index": 2,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 18.16,
+   "syllable_index": 2,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 19.0,
+   "syllable_index": 2,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 19.86,
+   "syllable_index": 2,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 20.23595767645767,
+   "syllable_index": 3,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 22.38,
+   "syllable_index": 3,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 23.240000000000002,
+   "syllable_index": 3,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 23.64,
+   "syllable_index": 3,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 24.060000000000002,
+   "syllable_index": 3,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 24.372396959513637,
+   "syllable_index": 4,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 24.48,
+   "syllable_index": 4,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 24.92,
+   "syllable_index": 4,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 26.6,
+   "syllable_index": 4,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 26.83268219087513,
+   "syllable_index": 5,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 27.02,
+   "syllable_index": 5,
+   "cause": "resung",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 27.16,
+   "syllable_index": 5,
+   "cause": "resung",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 27.35633334831851,
+   "syllable_index": 6,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 27.44,
+   "syllable_index": 6,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 28.28,
+   "syllable_index": 6,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 29.14,
+   "syllable_index": 6,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 29.560000000000002,
+   "syllable_index": 6,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 30.400000000000002,
+   "syllable_index": 6,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 30.82,
+   "syllable_index": 6,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 31.68,
+   "syllable_index": 6,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  }
+ ],
+ "breaths": [
+  {
+   "start_s": 16.48,
+   "end_s": 18.16
+  },
+  {
+   "start_s": 20.7,
+   "end_s": 22.38
+  },
+  {
+   "start_s": 25.76,
+   "end_s": 26.6
+  }
+ ]
+}
