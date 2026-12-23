@@ -52,11 +52,14 @@ def test_bars_hold_and_fail():
     ok = [phrase() for _ in range(100)]
     assert all(passed for _, passed in bars(summary(ok)))
     assert not verdict(summary([*ok[:99], phrase(parsed=False)]), "every output parses")
-    # tokens 900/1000 holds, 899/1000 fails
-    hold = [phrase(matched=90, slots=100) for _ in range(10)]
-    fail = [*hold[:9], phrase(matched=89, slots=100)]
+    # tokens 850/1000 holds, 849/1000 fails (owner's decision, 2026-12-23: 85% now, 90% once real tapped notes exist)
+    hold = [phrase(matched=85, slots=100) for _ in range(10)]
+    fail = [*hold[:9], phrase(matched=84, slots=100)]
     assert verdict(summary(hold), "tokens correct")
     assert not verdict(summary(fail), "tokens correct")
+    assert ev.TOKEN_BAR == 0.85
+    label = next(label for label, _ in bars(summary(hold)) if label.startswith("tokens correct"))
+    assert label == "tokens correct: 850/1000 = 0.850 (>= 85%)"
     # passes 95/100 over true_passes rows holds, 94/100 fails
     assert verdict(summary([*[phrase() for _ in range(95)], *[phrase(passed=False) for _ in range(5)]]),
                    "phrases passing")

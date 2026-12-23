@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, pydantic 2.14.2, numpy 1.26.4, the existing `hymnstring.llm.Recorder` (Claude Code `claude -p` on the owner's Pro login, `claude-opus-5-5`, effort high), the round-trip check node, the pattern miner node, the synthesiser and the Phase 2 audio nodes. No new dependencies.
 
-**Spec:** PLAN.md Phase 3 item 3 and its Done-when, "Testing and metrics", and Phase 4 Slice B (which consumes this node); CONTEXT.md sections 2 and 4; `hymnstring/notation/SPEC.md`; and the controller's decisions of 2026-12-22, written out below under "Decisions". The Done-when, verbatim: "on synthetic hymns: every output parses, at least 90% of tokens are correct, and at least 95% of phrases pass within 3 tries."
+**Spec:** PLAN.md Phase 3 item 3 and its Done-when, "Testing and metrics", and Phase 4 Slice B (which consumes this node); CONTEXT.md sections 2 and 4; `hymnstring/notation/SPEC.md`; and the controller's decisions of 2026-12-22, written out below under "Decisions". The Done-when, verbatim: "on synthetic hymns: every output parses, at least 85% of tokens are correct (owner's decision, 2026-12-23: 90% is revisited once hand-tapped real notes exist; the remaining errors are upstream onset errors that can't be fixed safely on synthetic audio alone), and at least 95% of phrases pass within 3 tries."
 
 ## Global Constraints
 
@@ -503,7 +503,7 @@ These were made by the controller (on the owner's standing instructions) or by t
 - [ ] **Step 1: Write the failing tests:**
   - `test_bars_hold_and_fail`, on hand-built `Summary` rows:
     - all parsed → PASS; one `parsed=False` → the parse bar FAILs;
-    - tokens 900/1000 → PASS; 899/1000 → FAIL;
+    - tokens 850/1000 → PASS; 849/1000 → FAIL (the 85% bar of 2026-12-23);
     - passes 95/100 over `true_passes` rows → PASS; 94/100 → FAIL;
     - rows with `true_passes=False` are left out of that bar but appear in its "over all" text.
   - `test_unfinished_hymns_are_not_judged`: one `HymnRow` with status `limit` makes every bar FAIL, with "not judged" in its label.
@@ -534,7 +534,7 @@ These were made by the controller (on the owner's standing instructions) or by t
     - `ReplayMiss` → `unrecorded`; an `LLMError` whose text contains "limit" → `limit`; any other exception → `crash`, with the message.
   - `bars`:
     1. `every output parses: n/N` holds iff n == N > 0;
-    2. `tokens correct: M/S = x (>= 90%)`;
+    2. `tokens correct: M/S = x (>= 85%)` (owner's decision, 2026-12-23: 90% is revisited once hand-tapped real notes exist; the remaining errors are upstream onset errors that can't be fixed safely on synthetic audio alone);
     3. `phrases passing within 3 tries: p/q over phrases whose true string passes (>= 95%); over all phrases p'/N`.
 
     Any unfinished hymn makes every bar `… not judged: k hymns unfinished` and False. The label notes "reference, not the gate" when `writer == "baseline"` or `inputs == "true"`.

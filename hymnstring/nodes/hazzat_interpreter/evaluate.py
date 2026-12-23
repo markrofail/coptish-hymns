@@ -1,5 +1,7 @@
-"""Scores the interpreter on the synthetic hymns against the Done-when: every output parses, at least 90% of tokens
-are correct, and at least 95% of phrases pass within 3 tries.
+"""Scores the interpreter on the synthetic hymns against the Done-when: every output parses, at least 85% of tokens
+are correct, and at least 95% of phrases pass within 3 tries. (Owner's decision, 2026-12-23: the token bar was 90%,
+and 90% is revisited once hand-tapped real notes exist; the remaining errors are upstream onset errors that can't be
+fixed safely on synthetic audio alone.)
 
 Dev seeds are 4000-4049 and 5200-5299, and check seeds 5600-5699 (one run takes seeds from one range); the
 held-out seeds 4100-4149 are run once, on the final code, with `--held-out`.
@@ -44,7 +46,7 @@ from hymnstring.nodes.pulse_unit.evaluate import score as pulse_score
 from hymnstring.nodes.step_size.evaluate import score as step_score
 from hymnstring.notation import parse_hymn
 
-TOKEN_BAR = 0.90
+TOKEN_BAR = 0.85  # owner's decision, 2026-12-23: 85% now, 90% revisited once hand-tapped real notes exist
 PASS_BAR = 0.95
 TOLERANCE = 0.10
 
@@ -278,8 +280,8 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
     passed_all = sum(p.passed for p in rows)
     return [
         (f"every output parses: {parsed}/{n}{note}", n > 0 and parsed == n),
-        (f"tokens correct: {matched}/{slots} = {matched / slots if slots else 0:.3f} (>= 90%){note}",
-         slots > 0 and matched * 10 >= slots * 9),
+        (f"tokens correct: {matched}/{slots} = {matched / slots if slots else 0:.3f} (>= {TOKEN_BAR:.0%}){note}",
+         slots > 0 and matched * 100 >= slots * round(TOKEN_BAR * 100)),
         (f"phrases passing within 3 tries: {passed}/{len(judged)} over phrases whose true string passes (>= 95%); "
          f"over all phrases {passed_all}/{n}{note}", bool(judged) and passed * 100 >= len(judged) * 95),
     ]
