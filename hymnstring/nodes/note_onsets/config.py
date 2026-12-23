@@ -10,6 +10,22 @@ within the noise of 200 hymns.
 AFTER_BREATH_S and MIN_SPREAD_DB came later, from the final review (rulings R8 and R9), untuned. With
 them the dev figures are 0.929, 0.952 and 0.923; counting only the true breaths inside the text (R4),
 the breath F1 went from 0.979 to 0.972.
+
+The onset fix of 2026-12-23 (made for the interpreter's token bar, then 90% and since set to 85% by the owner;
+zero-call proxy on the interpreter's dev hymns 4000-4049) changed four rules: a slide's end is extrapolated
+(ARRIVE), a breath starts where the voice stops (TAIL_DROP_DB) and the dip depth depends on vibrato (DIP_DB,
+DIP_DB_VIBRATO); a fourth, passing notes too short to hold (PASSING_NOTES), is left off. With them, on dev
+seeds 0-199: F1 inside syllables 0.936 (was 0.929; precision 0.964, recall 0.910), all notes 0.957, breaths
+inside the text 0.978 (was 0.972); re-sung recall 0.885 (was 0.870). In the comments on the settings it added
+or changed, a pair of figures is the F1 inside syllables on dev 0-199, then on 4000-4049, with that one
+setting moved and the rest as now.
+
+The second onset pass of 2026-12-23 (after the pitch node's short-vibrato pass and the pulse node's octave merge;
+the zero-call proxy pooled over the interpreter's 4000-4049 and 5200-5299) added two rules: a dip of 3 to 4 dB
+outside a vibrato span with a dip's shape is a re-sung note (SHAPE_MIN_DB, SHAPE_MEAN_DB, SHAPE_JITTER,
+SHAPE_CONTEXT_S), and the quiet floor is at most MAX_SPREAD_DB below the singing. With them, on dev 0-199: F1
+inside syllables 0.946 (was 0.940; precision 0.967, recall 0.926), all notes 0.964, breaths inside the text 0.978
+(unchanged, 349 of 350); re-sung recall 0.913 (1674 of 1833, was 1622).
 """
 
 RATE_HZ = 16000
@@ -24,9 +40,23 @@ LEVEL_S = 2.0
 FLOOR_PCT = 5
 # a frame is quiet below floor + share x (level - floor); 0.6 and 0.7 give breath F1 0.929 and 0.931
 QUIET_SHARE = 0.5
+# a breath starts at the first of the unvoiced frames just before its quiet run that are at least this far
+# below the local loud level. Under echo the voice's tail stays above the quiet threshold for up to 0.3 s after
+# the voice stops; on 4000-4049's echoed breaths this rule moves the breath start from a median 59 ms late to 23 ms
+# (90th percentile from 219 ms to 41 ms). An unvoiced sound as loud as the singing stays out. Other values, with
+# the F1s unchanged on both seed sets: 0 gives the same breaths as 3; 6 walks back over less of some echo tails,
+# so breaths start later (90th percentile 77 ms late on 4000-4049, against 41 ms at 3)
+TAIL_DROP_DB = 3.0
 # the least level - floor the quiet test uses, so in a long pause, whose local level is the noise
 # itself, the threshold stays above the noise's own spread (ruling R9)
 MIN_SPREAD_DB = 12.0
+# the quiet floor is taken as at most this far below the local loud level, so a frame (1 - QUIET_SHARE) x 40 = 20 dB
+# under the singing is always quiet. A recording with digital silence somewhere has its 5th percentile there, far
+# below any room's noise, and a short rest's echo tail never got down to halfway (5244: a 0.47 s rest whose tail fell
+# 8 to 33 dB was no breath). The five real recordings checked have level - floor of 16 to 39 dB, so none is touched.
+# Second onset pass of 2026-12-23: breath recall on 5200-5299 315 -> 318 of 325; 0-199 and 4000-4049 unchanged; 35 and
+# 50 give the same figures
+MAX_SPREAD_DB = 40.0
 # the shortest breath, under the shortest dev rest of 0.154 s; 0.10 gives breath F1 0.923
 MIN_BREATH_S = 0.12
 # a breath gives no note of its own when a syllable starts inside it or this soon after it (ruling R8)
@@ -38,17 +68,58 @@ MIN_STEADY_S = 0.03
 # the smallest change of level that is a new note, at most 60 so that real semitones stay findable;
 # 50, 55 and 60 give 0.930, 0.931 and 0.932, within the noise, so it stays low
 MIN_CHANGE_CENTS = 45.0
-# a changed note starts once the pitch is within this share of the change from its new level;
-# 0.2 gives 0.927, 0.25 gives 0.930, 0.35 gives 0.929
+# a changed note starts where its slide ends, extrapolated linearly from where the pitch comes within
+# 1 - ARRIVE and ARRIVE of the change from its new level (0.2 gives 0.927, 0.25 0.930, 0.35 0.929 as the
+# share alone, before the fix). The share alone put a linear slide's note 0.3 of the slide early (median
+# -10 ms, 10th percentile -31 ms on 4000-4049); extrapolated, median 0 ms, 10th percentile -7 ms
 ARRIVE = 0.3
-# the least depth of a re-sung note's dip, at least 4; 4.0 and 4.25 give 0.931, within the noise, and
-# 5.0 gives 0.920: echo fills a dip to about 5 dB
-DIP_DB = 4.5
+# the least depth of a re-sung note's dip outside a vibrato span, at least 4 (the plan's bound). Echo fills a
+# dip to 3 to 5 dB, but away from a vibrato so shallow a dip is rarely anything else: on dev 0-199, 6 dips
+# of 4 dB or more are false against 1352 true ones. 4.5 gives 0.931 and 0.948 (4.5 in a vibrato too, as
+# before the fix, 0.930 and 0.946)
+DIP_DB = 4.0
+# the least depth of a dip inside a vibrato span, where a vibrato under echo ripples the loudness by 3 to 6 dB
+# (on dev 0-199 at 4.5 dB: 49 false dips against 222 true). 4.5 gives 0.935 and 0.951, with 1.40 extra
+# notes per hymn on 4000-4049 against 1.06; 5.5 gives 0.936 and 0.951
+DIP_DB_VIBRATO = 5.0
+# outside a vibrato span, a dip from SHAPE_MIN_DB up to DIP_DB deep is a re-sung note when it has a dip's shape:
+# the mean of its lowest frame and that frame's two neighbours is at least SHAPE_MEAN_DB under the reference (the
+# smaller of the median loudness 30 to 60 ms before and after it), and its lowest frame is at least SHAPE_JITTER times the
+# loudness's jitter under the reference (the median change from frame to frame within SHAPE_CONTEXT_S either side,
+# DIP_REACH_S around the dip left out). Echo fills a re-sung note's 30 ms dip to 3 to 4 dB, but the loudness around
+# it stays steady; a false dip that shallow is one low frame, or sits in a loudness that wanders by a dB or more
+# from frame to frame (noise at 0 dB SNR). DIP_DB stays the depth that needs no shape, and no dip under SHAPE_MIN_DB
+# is a note. Second onset pass of 2026-12-23: the shape adds 56 notes on dev 0-199 (52 true) and 30 on the
+# interpreter's 4000-4049 and 5200-5299 (27 true); F1 inside syllables 0.9402 -> 0.9461 on 0-199, 0.9563 -> 0.9589
+# on 4000-4049. A pair of figures is those two F1s with that one setting moved: SHAPE_MIN_DB 2.5 gives 0.9466 and
+# 0.9586, 3.5 gives 0.9439 and 0.9582 (3.0 keeps nearer DIP_DB for a few notes); SHAPE_MEAN_DB 1.0 gives 0.9463 and
+# 0.9592, 2.0 gives 0.9442 and 0.9591; SHAPE_JITTER 3 gives 0.9461 and 0.9595, 5 gives 0.9455 and 0.9591;
+# SHAPE_CONTEXT_S 0.10 gives 0.9458 and 0.9591, 0.20 gives 0.9457 and 0.9595
+SHAPE_MIN_DB = 3.0
+SHAPE_MEAN_DB = 1.5
+SHAPE_JITTER = 4.0
+SHAPE_CONTEXT_S = 0.15
 # how far either side of a dip the loudness is compared; 0.02 gives 0.924, 0.04 gives 0.929. A dip
 # rises within 30 ms, but the loudness ripple of a vibrato under echo rises more slowly
 DIP_REACH_S = 0.03
 # the least time between two kept notes, or between a note and a syllable start, at most 0.06;
-# 0.04 gives 0.931, 0.06 gives 0.927
+# 0.04 gives 0.931, 0.06 gives 0.927 (after the fix, 0.04 gives 0.938 and 0.954, with more extra notes and
+# no gain on the interpreter's proxy)
 MIN_GAP_S = 0.05
+# whether to look for passing notes, too short to hold, inside the move between two held stretches. Off:
+# with it on, on dev 0-199 and 4000-4049 the F1 is 0.937 and 0.952 (extra notes per hymn 0.86 and 1.30,
+# against 0.76 and 1.06), and the interpreter's zero-call proxy
+# on 4000-4049 rises from 0.868 to 0.873, but on the Conclusion of the Doxologies it adds 5 notes in the
+# text, on the wobbles of long glides, and the pulse unit's split-half falls from 0.902 to 0.771, under
+# its bar of 0.8 (on the Midnight Doxology, 0.845 to 0.827, still over it)
+PASSING_NOTES = False
+# a passing note is where the pitch's speed falls to at most this share of its peak within PASS_REACH_S on
+# either side, at least MIN_CHANGE_CENTS from the levels on both sides and between them: a note of a fast
+# run that slides over half its length holds for a frame or two. With PASSING_NOTES on, 0.35 and 0.25 give
+# the same figures within 0.001
+PASS_SPEED_SHARE = 0.5
+# how far either side of a passing note its speed is compared; with PASSING_NOTES on, 0.02 gives the
+# same figures
+PASS_REACH_S = 0.03
 # how far the pitch track may differ in length from the voice, or the syllables run past the track
 SLACK_S = 0.5

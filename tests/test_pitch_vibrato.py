@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from numpy.lib.stride_tricks import sliding_window_view
 
-from hymnstring.contracts.audio import Vibrato
+from hymnstring.contracts.audio import PitchTrack, Vibrato
 from hymnstring.nodes.pitch_contour import vibrato
 from hymnstring.nodes.pitch_contour.vibrato import VibratoScore, find_vibrato, score_vibrato
 
@@ -181,13 +181,25 @@ def test_a_silence_splits_a_vibrato():
     assert covered(found[:1], 0.0, 0.9) >= 0.9 and covered(found[1:], 1.1, 2.0) >= 0.9
 
 
-def test_a_half_too_short_after_a_silence_gives_no_span():
+@pytest.mark.parametrize("short_pass, gap_s", [(False, 0.2), (True, 0.15)])
+def test_a_half_too_short_after_a_silence_gives_no_span(short_pass, gap_s, monkeypatch):
+    # before the silence: 0.2 s is under two cycles, the long pass's least; 0.15 s under one, the short pass's
+    monkeypatch.setattr(vibrato, "SHORT_PASS", short_pass)
     cents = sine(1.4, 5.5, 100.0)
-    cents[frames(0.2) : frames(0.4)] = np.nan  # 0.2 s before it: under two cycles
+    cents[frames(gap_s) : frames(gap_s + 0.2)] = np.nan
     found = find_vibrato(hz(cents), HOP)
     assert len(found) == 1
-    assert found[0].start_s >= 0.4
-    assert covered(found, 0.4, 1.4) >= 0.9
+    assert found[0].start_s >= gap_s + 0.2
+    assert covered(found, gap_s + 0.2, 1.4) >= 0.9
+
+
+def test_a_piece_of_one_to_two_cycles_beside_a_silence_is_found():
+    cents = sine(1.4, 5.5, 100.0)
+    cents[frames(0.2) : frames(0.4)] = np.nan  # 0.2 s before it: 1.1 cycles
+    found = find_vibrato(hz(cents), HOP)
+    assert len(found) == 2
+    assert found[0].end_s <= 0.2 and covered(found[:1], 0.0, 0.2) >= 0.5
+    assert found[1].start_s >= 0.4 and covered(found[1:], 0.4, 1.4) >= 0.9
 
 
 def test_a_gap_of_three_frames_is_bridged():
@@ -256,3 +268,120 @@ def test_spans_are_in_time_order_and_do_not_overlap():
     assert len(found) == 2
     assert all(isinstance(v, Vibrato) for v in found)
     assert found[0].end_s <= found[1].start_s
+
+
+# -- the short pass: vibratos of one to two cycles
+
+
+def short_note(seconds, rate, before=200.0, width=100.0):
+    """A vibrato note `seconds` long between two held notes, the first `before` cents above it."""
+    return np.concatenate([steady(0.5, before), sine(seconds, rate, width), steady(0.5)])
+
+
+@pytest.mark.parametrize("seconds, rate, before", [(0.3, 5.0, 200.0), (0.22, 5.5, 0.0)])
+def test_a_vibrato_of_one_to_two_cycles_between_notes_is_found(seconds, rate, before):
+    found = find_vibrato(hz(short_note(seconds, rate, before)), HOP)
+    planted = span(0.5, 0.5 + seconds, rate=rate)
+    assert covered(found, 0.5, 0.5 + seconds) >= 0.5
+    assert score_vibrato((planted,), found).false_alarms == 0
+    assert len(found) == 1
+    assert found[0].rate_hz == pytest.approx(rate, abs=0.3)
+    assert found[0].width_cents == pytest.approx(100.0, rel=0.15)
+
+
+def test_the_short_pass_can_be_switched_off(monkeypatch):
+    monkeypatch.setattr(vibrato, "SHORT_PASS", False)
+    assert find_vibrato(hz(short_note(0.3, 5.0)), HOP) == ()
+
+
+@pytest.mark.parametrize("cents, spans", [
+    (lambda: np.concatenate([steady(0.6, 200.0), sine(1.0, 5.5, 100.0), steady(0.6)]),
+     [(0.6, 1.71, 5.5379, 94.7254)]),
+    (lambda: np.concatenate([short_note(0.3, 5.0), sine(1.0, 6.0, 120.0), steady(0.5, 300.0)]),
+     [(1.22, 2.29, 6.0609, 115.9925)]),
+    (lambda: np.concatenate([sine(0.8, 6.5, 80.0), silence(0.1), sine(1.2, 4.8, 140.0, cents=300.0)]),
+     [(0.0, 0.8, 6.5517, 78.6283), (0.9, 2.1, 4.7655, 134.4709)]),
+    (lambda: steady(2.0) + np.random.default_rng(0).normal(0, 25.0, frames(2.0)), []),
+])
+def test_with_the_short_pass_off_the_spans_are_the_long_pass_alone(cents, spans, monkeypatch):
+    """With SHORT_PASS off, find_vibrato gives exactly what it gave before the short pass existed: these spans are
+    the detector's at 3d33ce8^ (checked equal there), pinned so an edit to the shared helpers can't move them."""
+    monkeypatch.setattr(vibrato, "SHORT_PASS", False)
+    found = find_vibrato(hz(cents()), HOP)
+    assert len(found) == len(spans)
+    assert [x for v in found for x in (v.start_s, v.end_s)] == pytest.approx([x for a, b, _, _ in spans for x in (a, b)],
+                                                                             abs=1e-9)
+    assert [x for v in found for x in (v.rate_hz, v.width_cents)] == pytest.approx(
+        [x for _, _, r, w in spans for x in (r, w)], abs=1e-4)
+
+
+def test_a_short_candidate_partly_over_a_long_span_is_dropped_whole(monkeypatch):
+    """The short pass only adds where the long pass found nothing: a short candidate that overlaps a long span at
+    all is dropped, not trimmed, and one clear of it is kept."""
+    cents = np.concatenate([steady(0.6, 200.0), sine(1.0, 5.5, 100.0), steady(0.6)])
+    monkeypatch.setattr(vibrato, "SHORT_PASS", False)
+    (long,) = find_vibrato(hz(cents), HOP)
+    partly = Vibrato(start_s=long.end_s - 0.05, end_s=long.end_s + 0.15, rate_hz=6.0, width_cents=90.0)
+    clear = Vibrato(start_s=long.end_s + 0.2, end_s=long.end_s + 0.4, rate_hz=6.0, width_cents=90.0)
+    monkeypatch.setattr(vibrato, "_short_vibratos_in", lambda run, offset, hop_s: [partly, clear])
+    monkeypatch.setattr(vibrato, "SHORT_PASS", True)
+    assert find_vibrato(hz(cents), HOP) == (long, clear)
+
+
+def test_under_one_cycle_is_not_vibrato():
+    assert find_vibrato(hz(short_note(0.13, 5.5)), HOP) == ()
+
+
+def turn(seconds, height):
+    """Up to `height` cents and back over `seconds`, smoothly: one cycle of a cosine from its trough."""
+    t = np.arange(frames(seconds)) * HOP
+    return height * (1 - np.cos(2 * np.pi * t / seconds)) / 2
+
+
+def test_a_quick_turn_wider_than_a_vibrato_is_not_one(monkeypatch):
+    cents = np.concatenate([steady(0.5), turn(0.18, 200.0), steady(0.5)])
+    assert find_vibrato(hz(cents), HOP) == ()
+    monkeypatch.setattr(vibrato, "SHORT_MAX_WIDTH", 300.0)  # one cycle of it is a sine: only the width stops it
+    assert find_vibrato(hz(cents), HOP) != ()
+
+
+def test_a_short_wobble_that_is_not_a_clean_sine_is_left_alone(monkeypatch):
+    t = np.arange(frames(0.3)) * HOP
+    wobble = 50 * (np.sin(2 * np.pi * 5.0 * t) + 0.1 * np.sin(2 * np.pi * 15.0 * t))
+    cents = np.concatenate([steady(0.5, 200.0), wobble, steady(0.5)])
+    assert find_vibrato(hz(cents), HOP) == ()
+    monkeypatch.setattr(vibrato, "SHORT_FIT", 0.97)
+    assert find_vibrato(hz(cents), HOP) != ()
+
+
+@pytest.mark.parametrize("sd", [25.0, 40.0])
+def test_a_rough_pitch_is_not_vibrato(sd):
+    cents = steady(2.0) + np.random.default_rng(0).normal(0, sd, frames(2.0))
+    assert find_vibrato(hz(cents), HOP) == ()
+
+
+@pytest.mark.parametrize(
+    "cents",
+    [sine(2.0, 5.5, 100.0), np.concatenate([steady(0.6, 200.0), sine(1.0, 5.5, 100.0), steady(0.6, 0.0)])],
+)
+def test_the_short_pass_adds_nothing_where_the_long_one_found_a_vibrato(cents, monkeypatch):
+    both = find_vibrato(hz(cents), HOP)
+    monkeypatch.setattr(vibrato, "SHORT_PASS", False)
+    assert both == find_vibrato(hz(cents), HOP)
+
+
+def test_short_and_long_vibratos_together_are_in_time_order_and_valid():
+    cents = np.concatenate([short_note(0.3, 5.0), sine(1.0, 6.0, 120.0), steady(0.5, 300.0)])
+    found = find_vibrato(hz(cents), HOP)
+    assert len(found) == 2
+    assert found[0].end_s <= 0.9 and found[1].start_s >= 1.2
+    PitchTrack(hop_s=HOP, f0_hz=tuple(hz(cents)), confidence=(1.0,) * len(cents), vibrato=found)
+
+
+def test_a_hop_too_coarse_for_the_short_window_skips_the_short_pass(monkeypatch):
+    hop = 0.03  # 0.18 s is 6 frames, too few to fit a line and a sine
+    t = np.arange(round(1.5 / hop)) * hop
+    f0 = hz(np.where((t >= 0.5) & (t < 0.8), 50 * np.sin(2 * np.pi * 5.0 * (t - 0.5)), 0.0))
+    found = find_vibrato(f0, hop)
+    monkeypatch.setattr(vibrato, "SHORT_PASS", False)
+    assert found == find_vibrato(f0, hop)

@@ -1,6 +1,7 @@
 """The graph drawn in CONTEXT.md section 4, checked against what nodes declare."""
 
 import importlib
+import os
 import graphlib
 import re
 import subprocess
@@ -139,15 +140,17 @@ def test_node_rejects_bad_input_from_the_command_line(name):
     assert done.stdout == ""
 
 
-def test_unbuilt_node_stops_after_checking_its_input():
+def test_interpreter_node_without_recordings_stops_with_a_record_hint(tmp_path):
     example = ROOT / "fixtures" / "contracts" / "interpreter_input.json"
+    env = os.environ | {"HYMNSTRING_LLM": "replay", "HYMNSTRING_LLM_STORE": str(tmp_path)}
 
     done = subprocess.run(
         [sys.executable, "-m", "hymnstring.nodes.hazzat_interpreter", "--in", str(example)],
         capture_output=True,
         text=True,
         encoding="utf-8",
+        env=env,
     )
 
-    assert done.returncode == 1
-    assert "NotImplementedError" in done.stderr
+    assert done.returncode == 2
+    assert "HYMNSTRING_LLM=record" in done.stderr

@@ -114,3 +114,33 @@ HELD_OUT_5152 = (0.50, 0.46, 0.50, 0.50, 0.55, 0.45, 0.55, 0.44, 0.50, 0.50, 0.5
                  1.95, 0.25, 0.28, 0.25, 0.25, 1.92, 1.07, 1.00, 2.02, 2.98, 4.01, 1.92, 4.08, 1.92, 4.08, 1.99)
 
 UNITS.update({"HELD_OUT_5115": 0.311, "HELD_OUT_5152": 0.282})
+
+# The interpreter hymns 5200-5299 (one tempo, four phrases; run once as the onset fix's held-out, so spent) left an
+# extra section at an octave in these three, all from inner cuts, onset notes. The durations at the indices in the
+# matching *_RESTS are breaths. The faster piece's durations, scored with a flat length prior as
+# `sections.merge_octaves` does, fit twice their unit better than their own by 0.146 per note in 5242 and 0.133 in
+# 5276, and worse by 0.037 in 5232. Rounding to 0.01 moves those to 0.157, 0.065 and -0.038: in 5276 the faster
+# piece's own best unit shifts by 6%, so its fixture has the least margin over OCTAVE_EVIDENCE (0.05).
+# 5232: the last 33 durations, mostly 1/2 notes, cut off at x0.51 (one 0.17 split favours the faster unit)
+SPLIT_5232 = (0.92, 2.10, 2.04, 0.60, 0.69, 0.69, 3.20, 4.21, 0.23, 0.25, 0.25, 0.24, 1.15, 0.97, 0.85, 2.06, 1.01,
+              1.95, 1.98, 1.84, 2.05, 1.98, 1.95, 1.98, 1.88, 0.49, 0.49, 0.49, 0.52, 0.49, 0.52, 0.52, 0.45, 1.98,
+              1.08, 1.88, 2.19, 3.79, 0.45, 0.52, 0.48, 0.53, 1.06, 1.75, 0.17, 0.56, 0.52, 0.51, 0.48, 1.10, 0.52,
+              0.52, 0.52, 0.52, 0.97, 0.94, 2.19, 2.12, 0.49, 0.54, 0.47, 0.52, 1.01)
+SPLIT_5232_RESTS = ()
+# 5242: the first 47 durations, mostly 1/2 notes with a 3.47 (out of range at half the unit), cut off at x0.50; the
+# true notes split the same way
+SPLIT_5242 = (0.44, 0.53, 0.46, 0.53, 0.55, 0.46, 1.92, 1.12, 0.48, 0.49, 0.52, 0.48, 3.47, 2.12, 0.33, 0.32, 0.29,
+              2.06, 2.10, 2.19, 1.05, 1.01, 1.01, 0.86, 0.53, 0.55, 2.06, 0.86, 0.19, 0.42, 0.49, 0.52, 0.52, 0.43,
+              0.45, 0.55, 0.55, 0.57, 0.53, 0.46, 0.48, 0.46, 0.44, 0.55, 0.48, 0.55, 0.54, 3.09, 2.26, 3.35, 1.98,
+              4.08, 3.24, 1.14, 0.95, 0.88, 0.58, 0.66, 0.65, 1.92, 0.51, 0.50, 0.97, 1.03, 1.19, 0.84, 2.77, 2.84,
+              2.66, 0.49, 0.55, 2.18, 0.53, 0.46, 2.20, 1.73, 0.99, 3.51, 0.97, 2.28, 2.73, 2.36, 2.82, 0.90, 3.82)
+SPLIT_5242_RESTS = (12, 19, 49, 51, 65)
+# 5276: the last 37 durations, fast notes with 2/3s (4/3 at half the unit, off its comb), cut off at x0.49
+SPLIT_5276 = (2.81, 2.72, 3.48, 1.07, 1.80, 0.84, 2.12, 1.05, 1.84, 2.01, 2.39, 1.70, 2.00, 2.26, 1.84, 2.33, 0.25,
+              0.73, 0.59, 0.34, 0.61, 0.76, 0.69, 0.94, 0.16, 0.34, 0.61, 1.17, 1.84, 0.92, 0.65, 0.43, 0.47, 0.54,
+              1.15, 0.34, 0.40, 2.22, 1.84, 2.05, 3.83, 3.79, 0.86, 0.13, 0.44, 0.33, 1.12, 0.36, 0.31, 0.38, 0.13,
+              0.86, 0.21, 0.25, 0.61, 0.34, 0.34, 0.61, 0.57, 0.21, 0.94, 1.10, 0.94, 0.88, 0.34, 0.70, 0.43, 0.55,
+              0.53, 0.45, 1.76, 0.46, 0.57, 0.54, 0.42, 2.16, 0.46, 0.52, 0.71, 0.31)
+SPLIT_5276_RESTS = (16, 18, 20, 25, 28, 30, 44, 51, 53, 58)
+
+UNITS.update({"SPLIT_5232": 0.288, "SPLIT_5242": 0.475, "SPLIT_5276": 0.477})

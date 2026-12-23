@@ -92,3 +92,25 @@ CONFIDENCE_RULE = "fit"
 # 0.0 gave 0.733 but pinned a third of B's sections at 0
 FQ_LOW = -1.5
 FQ_HIGH = 0.5
+# The octave merge (2026-12-23) drops an inner cut whose two pieces fit units about 2:1 apart when the faster piece's
+# own durations, without the length prior, fit twice its unit better than its own (`sections.merge_octaves`). Cuts at
+# verse starts and long pauses are never merged: on dev a true change of pace at a verse start can show that evidence
+# too (B, true notes, seed 2: +0.241 per note). Measured with the onset node at the note-onset fix (a0efc84), which
+# alone moved A to 392/399 = 0.982 within 10% (octave 0.010, 367 sections found) and B to 323/399 = 0.810 (within 20%
+# 0.942, octave 0.013, 349 found, hymns with extra sections 13). The merge leaves A as it is, and B too except one
+# hymn's extra section (348 found, 12 hymns); on the interpreter's hymns 4000-4049 still 50/50 one section within
+# 10%, and on 5200-5299 99/100 (was 97: 5242 and 5276 merged, 5232 kept); the x2 and x1.5 inner changes in the node
+# tests miss as before (seeds 4 and 10 of x2).
+
+# pieces are an octave apart when one unit is within this share of twice the other (the gap analysis's 12%); 0.08
+# and 0.16 give the same figures
+OCTAVE_TOLERANCE = 0.12
+# the least mean log-likelihood gain per note, with a flat length prior, of the faster piece near twice its unit over
+# near its own (each the best within half of OCTAVE_TOLERANCE), for its cut to go; float("inf") turns the merge off.
+# On A, B and the interpreter's hymns every value from 0 to 0.1 gives the figures above. 0 also merges a true x0.5
+# change in the node tests whose faster verse fits both units (seed 4, +0.0006 per note), so x2 and x0.5 miss 3 of
+# 40; 0.02 to 0.05 miss no more x2 or x0.5 inner changes than no merge in the node tests' generator at 40 notes a
+# side and wobble 0.10 (seeds 0-299; on the tests' seeds 0-19 the largest true-change evidence is that 0.0006); at 30
+# notes a side and wobble 0.15 true changes reach 0.034, and 0.03 misses 2 more of seeds 0-99 there (0.05 none);
+# from 0.065 the 5276 fixture keeps its split (its hymn has 0.133), and from 0.08 the 5152 fixture (0.071)
+OCTAVE_EVIDENCE = 0.05

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, pydantic 2.14.2, numpy 1.26.4, the existing `hymnstring.llm.Recorder` (Claude Code `claude -p` on the owner's Pro login, `claude-opus-5-5`, effort high), the round-trip check node, the pattern miner node, the synthesiser and the Phase 2 audio nodes. No new dependencies.
 
-**Spec:** PLAN.md Phase 3 item 3 and its Done-when, "Testing and metrics", and Phase 4 Slice B (which consumes this node); CONTEXT.md sections 2 and 4; `hymnstring/notation/SPEC.md`; and the controller's decisions of 2026-12-22, written out below under "Decisions". The Done-when, verbatim: "on synthetic hymns: every output parses, at least 90% of tokens are correct, and at least 95% of phrases pass within 3 tries."
+**Spec:** PLAN.md Phase 3 item 3 and its Done-when, "Testing and metrics", and Phase 4 Slice B (which consumes this node); CONTEXT.md sections 2 and 4; `hymnstring/notation/SPEC.md`; and the controller's decisions of 2026-12-22, written out below under "Decisions". The Done-when, verbatim: "on synthetic hymns: every output parses, at least 85% of tokens are correct (owner's decision, 2026-12-23: 90% is revisited once hand-tapped real notes exist; the remaining errors are upstream onset errors that can't be fixed safely on synthetic audio alone), and at least 95% of phrases pass within 3 tries."
 
 ## Global Constraints
 
@@ -18,7 +18,7 @@
 - Tests never call Claude. `tests/conftest.py` already guards `anthropic.Anthropic` and `claude`. No test sets `HYMNSTRING_LLM=record`.
 - **Subagents never record.** Only the controller runs a command with `HYMNSTRING_LLM=record`, one batch at a time, after writing down that batch's estimate. Implementer subagents never set `HYMNSTRING_LLM`.
 - **Budget: about 500 live calls for the whole milestone**, tuning and held-out included (Decision D1).
-- **Seeds:** dev 4000–4049; held-out 4100–4149, run once on the final code after review. Never use seeds below 4000. Seeds 1000–2399 and 3000–3499 are spent by other milestones.
+- **Seeds:** dev 4000–4049; DEV2 5200–5299 (a second dev range, ruled 2026-12-23); CHECK 5600–5699; held-out 4100–4149, run once on the final code after review. Never use seeds below 4000. Seeds 1000–2399 and 3000–3499 are spent by other milestones. Spent elsewhere (the node fixes on this branch): 5000–5599, 5700–5999 (5600–5699 reserved as the check range) and 6000–6799.
 - "Hazzat steps and lengths are relative. Never quantise to semitones, absolute pitches or BPM." Pitch reaches the model in steps relative to the phrase, from the given step size, and length in half notes.
 - Model, effort and backend come from `hymnstring/llm/config.py` only (`claude-opus-5-5`, `high`, `claude_code`). Never name a model anywhere else.
 - **No contract change.** `InterpreterInput` and `HymnString` stay as they are. If a task finds it needs one, it stops and reports. The controller checks with the owner, because `HymnString` is used widely.
@@ -43,15 +43,22 @@ These were made by the controller (on the owner's standing instructions) or by t
   | R prompt revisions, at most 2 | ≤ 5 hymns of 4001–4010 each | ≤ 40 | ≤ 54 | 60 in all |
   | B2 dev confirm | 4011–4025 | 60 | 81 | 130 |
   | B3 true step and pulse (only if the budget allows) | 4001–4005 | 20 | 27 | 40 |
-  | B4 held-out, once | 4100–4149 | 200 | 270 | B2's calls per phrase × 200 × 1.3 |
-  | **Total** | | 364 | **492** | |
+  | C1 check (fresh seeds; not a gate, not a tuning set) | 5600–5611 (12 hymns) | 48 | ~52 | 60 |
+  | B4 held-out, once | 4100–4149 | 200 | 270 | min(1.3 × P, 560 − calls spent): see "B4 cap" below |
+  | **Total** (first estimate, before B2b and C1) | | 364 | **492** | |
+
+  B2b (4026–4037, 48 phrases, 52 live calls) ran after B2, on the fixed pulse; 229 calls were spent before C1. The owner's budget for the rest (2026-12-23): 229 + ~52 (C1) + ~210 (B4) = 491 ≤ 500.
 
   Tokens, before any recording: about 6.5k input per call (a system prompt of at most 14,000 characters ≈ 4k tokens, a user message ≈ 1.5k, Claude Code overhead ≈ 1k) and about 4.3k output (≈ 0.3k answer plus an assumed 4k of thinking). At 492 calls that is about 3.2M input and 2.1M output tokens. B0's recorded usage replaces these guesses.
   Stop rules:
   1. Stop after B0 if thinking is off (D15).
-  2. Before B4, if calls spent plus B4's projection exceed 560, stop and ask the owner.
-  3. A usage-limit error ends the batch. Rerunning the same command resumes it, because recorded answers replay free.
-  4. Seeds 4026–4049 stay unused as a dev reserve for one more confirm, if a ruling allows it.
+  2. Before B4, apply the B4 cap rule below: if calls spent plus its projection P exceed 500, ask the owner.
+  3. A usage-limit error, or any other failed call, ends the batch: its hymn is unfinished and not judged, no new hymn starts, and the report gives no verdict. Rerunning the same command resumes it, because recorded answers replay free.
+  4. Seeds 4026–4049 were used (B2b and the zero-call proxy) and are tuned.
+
+  Check C1 go/no-go: C1 does not gate B4 and is not a tuning set. Stop and analyse before B4 only if thinking is off, parse is below 100%, the pass rate is below 90%, or tokens are below 0.80 on C1; otherwise run B4 with no change.
+
+  B4 cap: projection P = (live calls ÷ phrases pooled over B2, B2b and C1) × 200. Cap = min(1.3 × P, 560 − calls spent). If calls spent + P > 500, ask the owner before starting B4.
 - **D2. Hymns are 4 phrases long, with one tempo and step section, and a syllable starts each phrase's first note.** The bar's unit is the phrase. At a fixed budget, more short hymns cover more tempi, steps, noise levels and node errors (which are per hymn) than fewer long ones, and short hymns keep the "hymn so far" in each prompt small. Task 7 checks the node inputs on these short hymns at no cost. If the step or pulse node lands within 10% in fewer than 90% of dev hymns, the controller switches to 6 phrases and cuts each batch's hymn count so its phrase count stays within 10% (B4 becomes 4100–4133).
 - **D3. A phrase is a text line.** Phrase `p{k+1}` is `PreparedText.lines[k]`. Its window runs from its first syllable's start to the next line's first syllable start, or, for the last line, to the later of the track's end and its last syllable's end. A phrase is always `ltr` (Coptic). Direction comes from the text, is not scored, and so the synthesiser's random `rtl` phrases don't matter.
 - **D4. "Token correct" (definition).** Each phrase is reduced to its **audible tokens**:
@@ -503,7 +510,7 @@ These were made by the controller (on the owner's standing instructions) or by t
 - [ ] **Step 1: Write the failing tests:**
   - `test_bars_hold_and_fail`, on hand-built `Summary` rows:
     - all parsed → PASS; one `parsed=False` → the parse bar FAILs;
-    - tokens 900/1000 → PASS; 899/1000 → FAIL;
+    - tokens 850/1000 → PASS; 849/1000 → FAIL (the 85% bar of 2026-12-23);
     - passes 95/100 over `true_passes` rows → PASS; 94/100 → FAIL;
     - rows with `true_passes=False` are left out of that bar but appear in its "over all" text.
   - `test_unfinished_hymns_are_not_judged`: one `HymnRow` with status `limit` makes every bar FAIL, with "not judged" in its label.
@@ -534,7 +541,7 @@ These were made by the controller (on the owner's standing instructions) or by t
     - `ReplayMiss` → `unrecorded`; an `LLMError` whose text contains "limit" → `limit`; any other exception → `crash`, with the message.
   - `bars`:
     1. `every output parses: n/N` holds iff n == N > 0;
-    2. `tokens correct: M/S = x (>= 90%)`;
+    2. `tokens correct: M/S = x (>= 85%)` (owner's decision, 2026-12-23: 90% is revisited once hand-tapped real notes exist; the remaining errors are upstream onset errors that can't be fixed safely on synthetic audio alone);
     3. `phrases passing within 3 tries: p/q over phrases whose true string passes (>= 95%); over all phrases p'/N`.
 
     Any unfinished hymn makes every bar `… not judged: k hymns unfinished` and False. The label notes "reference, not the gate" when `writer == "baseline"` or `inputs == "true"`.
@@ -624,7 +631,7 @@ Each batch follows the same steps:
 ### Task 10: Review, held-out run and docs
 
 - [ ] **Step 1: Whole-branch review** (the controller dispatches it, per subagent-driven development). Fixes run in replay. **After B2, a fix may not change any request's text** (`SYSTEM`, `SCHEMA`, `user_message`, `evidence_text`), because that would make the dev figures stale and need new calls. Such a fix needs a controller ruling.
-- [ ] **Step 2: B4 projection.** B4's calls = B2's calls per phrase × 200. If calls spent plus 1.15 × that projection exceed 560, **STOP** and ask the owner. Otherwise set the cap to 1.3 × the projection.
+- [ ] **Step 2: B4 projection.** B4 cap: projection P = (live calls ÷ phrases pooled over B2, B2b and C1) × 200. Cap = min(1.3 × P, 560 − calls spent). If calls spent + P > 500, ask the owner before starting B4.
 - [ ] **Step 3: CONTROLLER ONLY: the held-out run, once**: `HYMNSTRING_LLM=record .venv/bin/python -m hymnstring.nodes.hazzat_interpreter.evaluate --first-seed 4100 --count 50 --held-out --max-calls <cap> --store … --dump …/work/interp-eval-logs/b4.jsonl`, teed to `b4.txt`. A usage-limit stop is resumed by the same command; never delete a held-out recording. Then run `usage --since` and the replay check.
 - [ ] **Step 4: Docs.**
   - In PLAN.md, below Phase 3 item 3, add "Held-out result (date, seeds 4100–4149, node inputs, code <sha>)" with:
@@ -639,14 +646,35 @@ Each batch follows the same steps:
   - Fill in the batch log.
 - [ ] **Step 5: Run the whole suite**: `.venv/bin/python -m pytest -q` → all pass. Then commit: "Interpreter: held-out result and docs", plus the attribution lines.
 
-## Batch log (filled in during Tasks 9–10)
+## Batch log
 
-| Batch | Date | Seeds | Estimate (calls, in/out tokens) | Live calls | Thinking tokens (mean/min) | Parse | Tokens | Pass (judged / all) |
+Dates are 2026-12-22 except C1 and B4 (2026-12-23). Code commits are the code each batch was recorded on (B0's is the Task 8 commit, inferred from the ledger order; B3 shares B2's code). "Baseline" is the zero-call baseline on the same seeds, on node inputs unless marked true. Tokens are correct/slots.
+
+| Batch | Seeds | Code | Live calls | Parse | Tokens | Pass (judged/all) | Baseline, same seeds | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B0 | | 4000 | | | | | | |
-| B1 | | 4001–4010 | | | | | | |
-| R | | | | | | | | |
-| B2 | | 4011–4025 | | | | | | |
-| B3 | | 4001–4005 (true) | | | | | | |
-| B4 | | 4100–4149 | | | | | | |
-| Total | | | | | | | | |
+| B0 | 4000 | f392f93 | 4 | 4/4 | 93/98 = 0.949 | 4/4 | — | smoke run; thinking on (mean 704) |
+| B1 | 4001–4010 | 6713486 | 44 | 40/40 | 706/814 = 0.867 | 39/40 | 702/826 = 0.850 | below 90%; Claude +1.7; analysis led to R1, R2 |
+| R1 | 4002–4003, 4005–4006, 4009 | 582000c | 24 | — | 335/391 = 0.857 (B1, same seeds: 320/391 = 0.818) | 20/20 | — | slope glide and expect; revision cap 60 |
+| R2 | 4002, 4004–4006, 4010 | e96386d | 23 | — | 347/414 = 0.838 (B1, same seeds: 330/414 = 0.797) | 20/20 | — | voiced-to and gap lines; contour-inside removed (precision 1/3); 47 of 60 revision calls used |
+| B2 | 4011–4025 | e96386d | 62 | 60/60 | 1042/1315 = 0.792 | 60/60 | 1019/1329 = 0.767 (true 1125/1329 = 0.847) | dev, below 90%; node losses 212 of 273 (pulse 125, onsets 58, pitch 29); led to the pulse fix |
+| B3 | 4011–4015, true inputs | e96386d | 20 | 20/20 | 373/445 = 0.838 | 20/20 | true 348/452 = 0.770 | measures the interpreter without step/pulse errors; B2 on the same seeds 326/445 = 0.733 |
+| B2b | 4026–4037 | dc1d200 | 52 | 48/48 | 815/975 = 0.836 | 47/48 | node 0.793, true 0.805 | dev with the fixed pulse; Claude +4.3; stop for the owner |
+| C1 | 5600–5611 | 800dc93 | 49 | 48/48 | 948/1053 = 0.900 | 48/48 | 934/1067 = 0.875 | check, not the gate; go |
+| B4 | 4100–4149 (held-out, once) | 800dc93 | 214 | 200/200 | 3695/4193 = 0.881 | 196/196 (199/200) | node 3605/4247 = 0.849 (true 0.866) | the gate; all bars hold at 85% |
+
+Total live calls: 492 of 500 (4 + 44 + 24 + 23 + 62 + 20 + 52 + 49 + 214). The replay checks of B1, B2, B3, B2b, C1 and B4 were identical with 0 live calls at the time. The later request-text change (M4) means B0–B2b recordings replay only at facd7b3.
+
+### Evidence push (node fixes, after B2b)
+
+Owner decision 2026-12-22 ("Keep 90%, fix nodes"): the Done-when stayed at 90% and the nodes were fixed. The proxy was the zero-call baseline's token accuracy on node inputs, pooled over 150 hymns (dev 4000–4049 plus dev set 2, 5200–5299), 0.8317 at the start of the push. The glide, pulse octave and short vibrato figures were each measured alone against that 0.8317.
+
+| Fix | Commit | Pooled proxy |
+| --- | --- | --- |
+| Note onsets: slide arrival, breath under echo, DIP_DB 4.0 | a0efc84 | dev 4000–4049 0.842 → 0.868 (pooled 0.832 after, with 5200–5299) |
+| Glide timing below the 10 ms hop | e93c07e | 0.8317 → 0.8391 (mostly proxy-only for the baseline's 15 ms rule) |
+| Pulse octave merge | 8b628a3 | 0.8317 → 0.8363 |
+| Short vibrato (sine-fit pass) | 3d33ce8 | 0.8317 → 0.8451 |
+| Note onsets, second pass: shaped dips | 40bf99b | stacked 0.8570 → 0.8625 |
+| Step/evidence crash fix (no step found) | 9924016, d35661d | fresh 5700–5799 pool 0.8242 → 0.8396 |
+
+The stacked proxy (0.8625) missed the raised gate of 0.876, and fresh seeds read about 0.82–0.84, so the work stopped for the owner. Owner decision 2026-12-23 ("85% now, 90% later"): the Done-when is 85% of tokens; 90% is revisited once hand-tapped real notes exist. Slice B's 90% bar (PLAN.md Phase 4) is untouched and goes to the owner at the Phase 3→4 gate.

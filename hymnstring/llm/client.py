@@ -5,7 +5,8 @@ make real calls and save them. A call goes through Claude Code's scripted mode
 (`claude -p`) by default, which needs Claude Code signed in (run `claude`, then
 `/login`); with config.BACKEND = "api" it goes to the API with ANTHROPIC_API_KEY. Record mode never replaces a recording: when the
 file for a call already exists, its answer is returned and no call is made. To
-re-record a call, delete its file. A caller's `check` refuses an answer by raising LLMError:
+re-record a call, delete its file. A recording is written whole or not at all (a temporary file, then a rename).
+A caller's `check` refuses an answer by raising LLMError:
 a new answer that fails it is not saved, and a stored one that fails it is reported with its path. A saved recording holds the hashes of the
 system prompt and the schema, not their text; the key is over the full request.
 """
@@ -41,6 +42,19 @@ class ReplayMiss(LLMError):
 
 def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _write_whole(path: Path, text: str) -> None:
+    """Writes `text` to `path` whole or not at all: into a temporary file in the same directory, then renamed over
+    `path`. A kill during the write leaves no truncated recording, which every rerun would then fail to read."""
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}-", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            file.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 class Recorder:
@@ -109,7 +123,7 @@ class Recorder:
         request["system_sha256"] = hashlib.sha256(_canonical(request.pop("system")).encode("utf-8")).hexdigest()
         request["schema_sha256"] = hashlib.sha256(_canonical(request.pop("schema")).encode("utf-8")).hexdigest()
         recording = {"key": key, "request": request, "response": response}
-        path.write_text(json.dumps(recording, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        _write_whole(path, json.dumps(recording, ensure_ascii=False, indent=2) + "\n")
         return parsed
 
     def _call(self, system: str, user: str, schema: dict) -> dict:

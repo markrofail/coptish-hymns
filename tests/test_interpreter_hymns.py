@@ -103,10 +103,42 @@ def test_case_inputs(monkeypatch, tmp_path):
         assert c.data.library is None and c.data.last_try is None and c.data.last_report is None
 
 
-@pytest.mark.parametrize("seed", (3999, 4050, 4099))
+@pytest.mark.parametrize("seed", (3999, 4050, 4099, 4150, 5199, 5300, 5599, 5700))
 def test_seeds_outside_the_ranges_are_refused(seed, tmp_path):
     with pytest.raises(ValueError):
         case(seed, "node", tmp_path)
+
+
+def test_the_check_range_is_5600_to_5699():
+    assert hymns.CHECK == range(5600, 5700)
+    for other in (DEV, hymns.DEV2, HELD_OUT):
+        assert not set(hymns.CHECK) & set(other)
+
+
+class Built(Exception):
+    pass
+
+
+@pytest.mark.parametrize("seed", (5600, 5699))
+def test_a_check_seed_passes_the_guard(seed, monkeypatch, tmp_path):
+    """The guard lets a check seed through; the hymn is not built here (the range is kept for a Claude check)."""
+    def refuse(seed):
+        raise Built(seed)
+
+    monkeypatch.setattr(hymns, "interpreter_hymn", refuse)
+    with pytest.raises(Built):
+        case(seed, "node", tmp_path)
+
+
+def test_the_second_dev_range_is_5200_to_5299():
+    assert hymns.DEV2 == range(5200, 5300)
+    assert not set(hymns.DEV2) & set(HELD_OUT) and not set(hymns.DEV2) & set(DEV)
+
+
+def test_a_second_range_dev_seed_has_a_case(monkeypatch, tmp_path):
+    _stub(monkeypatch)
+    got = case(5200, "true", tmp_path)
+    assert got.seed == 5200 and got.data.syllable_times == got.truth.syllable_times
 
 
 def test_heard_reads_the_file_the_second_time(monkeypatch, tmp_path):
@@ -150,3 +182,20 @@ def test_synthetic_sounds_names_a_syllable_count_mismatch():
     short = text.model_copy(update={"syllables": text.syllables + (text.syllables[-1],)})
     with pytest.raises(ValueError, match="syllables"):
         synthetic_sounds(string, short)
+
+
+def test_a_version_1_entry_is_ignored(monkeypatch, tmp_path):
+    calls = _stub(monkeypatch)
+    monkeypatch.setattr(hymns, "CACHE_VERSION", 1)
+    heard(4000, tmp_path)
+    assert calls == [4000]
+    monkeypatch.setattr(hymns, "CACHE_VERSION", 2)
+    heard(4000, tmp_path)
+    assert calls == [4000, 4000]  # the version-1 file is not read
+
+
+def test_cache_version_is_at_least_4():
+    # version 1 entries hold the pulse node's old outputs, version 2 the note-onset node's (before 2026-12-23),
+    # version 3 the pitch node's vibrato spans, the pulse node's sections and the onsets before the short-vibrato
+    # pass and the octave merge
+    assert hymns.CACHE_VERSION >= 4

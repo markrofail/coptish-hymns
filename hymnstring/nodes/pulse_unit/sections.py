@@ -6,6 +6,7 @@ import numpy as np
 
 from hymnstring.nodes.cuts import best, inner_cuts, prefix
 from hymnstring.nodes.pulse_unit import config
+from hymnstring.nodes.pulse_unit.unit import table, units
 
 
 def _gain(c: np.ndarray, i: int, k: int, j: int) -> float:
@@ -66,3 +67,47 @@ def cut(starts: np.ndarray, rows: np.ndarray, candidates: Sequence[float]) -> li
         out.extend(inner_cuts(c, a, b, max(min_notes, config.INNER_MIN_NOTES), config.INNER_GAIN_PER_NOTE,
                               config.MAX_INNER_CUTS))
     return [k for k in out if k > 0]
+
+
+def merge_octaves(d: np.ndarray, rows: np.ndarray, firsts: list[int], keep: set[int]) -> list[int]:
+    """`firsts` without the cuts that split one pace into pieces an octave apart.
+
+    `rows` is the duration table at config.SIG, as sections are fitted; cuts in `keep` (the verse starts and long
+    pauses) are left alone, so only inner cuts can go. A cut goes when the units its two pieces fit are within
+    config.OCTAVE_TOLERANCE of 2:1, the faster piece's durations, scored with a flat length prior, fit best near
+    twice its unit better than best near its own unit by at least config.OCTAVE_EVIDENCE per note ("near" is within
+    half of config.OCTAVE_TOLERANCE, so both units are refitted alike, not one fitted and one fixed), and the two
+    pieces fitted together land within config.OCTAVE_TOLERANCE of the slower piece's unit. Such a split rests on the
+    length prior alone, which finds a run of fast notes unlikely, against the evidence of the durations. The cut
+    with the most evidence goes first, then the rest are judged again, until none qualifies."""
+    if all(k in keep for k in firsts):
+        return list(firsts)
+    grid = units()
+    step = np.log(grid[1] / grid[0])
+    shift = int(round(np.log(2) / step))
+    tolerance = np.log(1 + config.OCTAVE_TOLERANCE)
+    near = int(round(np.log(1 + config.OCTAVE_TOLERANCE / 2) / step))
+    c = prefix(rows)
+    flat = prefix(table(d, prior=np.ones(len(config.LENGTHS))))
+    edges = [0, *firsts, len(d)]
+    while True:
+        found = []
+        for m in range(1, len(edges) - 1):
+            a, k, b = edges[m - 1], edges[m], edges[m + 1]
+            # `keep` holds every candidate as `cut` snaps them, including any that `cut` merged away, so an inner
+            # cut that lands on one of those indices is kept too (rare, and harmless: it stays as `cut` made it)
+            if k in keep:
+                continue
+            left, right = int(np.argmax(c[k] - c[a])), int(np.argmax(c[b] - c[k]))
+            (i, j, fast), slow = ((a, k, left), right) if left < right else ((k, b, right), left)
+            if fast + shift >= len(grid) or abs(np.log(grid[slow] / grid[fast] / 2)) > tolerance:
+                continue
+            ll = flat[j] - flat[i]
+            evidence = (ll[fast + shift - near : fast + shift + near + 1].max()
+                        - ll[max(0, fast - near) : fast + near + 1].max()) / (j - i)
+            joined = int(np.argmax(c[b] - c[a]))
+            if evidence >= config.OCTAVE_EVIDENCE and abs(np.log(grid[joined] / grid[slow])) <= tolerance:
+                found.append((evidence, m))
+        if not found:
+            return edges[1:-1]
+        del edges[max(found)[1]]

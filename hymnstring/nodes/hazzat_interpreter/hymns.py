@@ -1,9 +1,11 @@
 """The synthetic hymns the interpreter is developed and scored on, their sounds, and cached node inputs.
 
 A hymn is four phrases, each one text line (a syllable starts every phrase), sung with one tempo and step
-section. Seeds 4000-4049 are the dev range, 4100-4149 the held-out range. The audio chain is slow, so what the
-pitch, onset, pulse, step and miner nodes find is cached as JSON under `work/interp-eval-cache/plain/<seed>.json`
-(delete it when an audio node changes).
+section. Seeds 4000-4049 are the dev range, 4100-4149 the held-out range. Seeds 5200-5299 are a second dev range:
+the first onset fix's held-out run, spent since, and used with the first to measure upstream node fixes. Seeds
+5600-5699 are a check range, never tuned on: kept for a check of the stacked code with Claude. The audio chain is
+slow, so what the pitch, onset, pulse, step and miner nodes find is cached as JSON under
+`work/interp-eval-cache/plain/<seed>.json` (delete it when an audio node changes).
 """
 
 import hashlib
@@ -50,9 +52,11 @@ from hymnstring.synth import random_hymn, random_settings, synthesise, true_valu
 
 PHRASES = 4
 DEV = range(4000, 4050)
+DEV2 = range(5200, 5300)  # a second dev range, spent as the first onset fix's held-out
+CHECK = range(5600, 5700)  # a check range, not tuned on: kept for a check of the stacked code with Claude
 HELD_OUT = range(4100, 4150)
 DEFAULT_CACHE = work_dir() / "interp-eval-cache"
-CACHE_VERSION = 1  # bump by hand when the audio chain (a node, or `_sing_and_hear`) changes what it finds
+CACHE_VERSION = 4  # bump by hand when the audio chain (a node, or `_sing_and_hear`) changes what it finds
 
 
 def interpreter_hymn(seed: int) -> tuple[HymnString, SynthSettings]:
@@ -169,8 +173,9 @@ class Case:
 def case(seed: int, inputs: Literal["node", "true"], cache: Path) -> Case:
     """One hymn with the interpreter's input. Syllable times are always true; the step and pulse are the nodes'
     (`node`) or the truth (`true`)."""
-    if seed not in DEV and seed not in HELD_OUT:
-        raise ValueError(f"seed {seed} is neither a dev seed (4000-4049) nor a held-out seed (4100-4149)")
+    if not any(seed in seeds for seeds in (DEV, DEV2, CHECK, HELD_OUT)):
+        raise ValueError(f"seed {seed} is not a dev seed (4000-4049, 5200-5299), a check seed (5600-5699) or a "
+                         "held-out seed (4100-4149)")
     string, settings = interpreter_hymn(seed)
     truth = true_values(string, settings)
     text = synthetic_text(string, settings)

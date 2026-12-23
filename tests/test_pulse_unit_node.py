@@ -186,11 +186,12 @@ _SECOND_HELD_OUT = "known limit, held-out 5100-5199 at the final code: "
     pytest.param("HELD_OUT_5115", "HELD_OUT_5115_REST", marks=pytest.mark.xfail(strict=True, reason=(
         _SECOND_HELD_OUT + "a long rest makes a candidate cut, and the 30 mostly fast notes after it fit at x0.51; "
         "cuts at long pauses and verse starts are not held to INNER_MIN_NOTES"))),
-    pytest.param("HELD_OUT_5152", None, marks=pytest.mark.xfail(strict=True, reason=(
-        _SECOND_HELD_OUT + "a run of exactly 30 fast notes is cut off at x0.50; INNER_MIN_NOTES stops only shorter "
-        "runs"))),
+    ("HELD_OUT_5152", None),
 ])
 def test_second_held_out_shapes_give_one_section(name, rests):
+    """5152, a run of exactly 30 fast notes cut off at x0.50 by an inner cut (INNER_MIN_NOTES stops only shorter
+    runs), was a known limit until the octave merge: the run's own durations favour twice its unit by 0.071 per note
+    without the length prior, so the cut goes."""
     from tests import pulse_unit_cases as cases
 
     unit = cases.UNITS[name]
@@ -198,3 +199,33 @@ def test_second_held_out_shapes_give_one_section(name, rests):
                                                       rests=(getattr(cases, rests),) if rests else ())))
 
     assert [s.half_note_s / unit for s in got.sections] == [pytest.approx(1.0, abs=0.10)]
+
+
+_OCTAVE_SPLIT = ("known limit: without the length prior the faster piece's durations fit its own unit better than "
+                 "twice it (by 0.037 per note), so nothing in them speaks for one pace; a gate loose enough to merge "
+                 "it would also merge a true x0.5 change whose notes all sit on both units' combs (seed 4 of the "
+                 "inner changes: +0.0006 per note toward twice its unit)")
+
+
+@pytest.mark.parametrize("name", [
+    "SPLIT_5242",
+    "SPLIT_5276",
+    pytest.param("SPLIT_5232", marks=pytest.mark.xfail(strict=True, reason=_OCTAVE_SPLIT)),
+])
+def test_an_octave_split_of_one_pace_is_merged(name):
+    """Interpreter hymns 5200-5299: an inner cut split one pace into pieces at x1 and x0.5. Where the faster piece's
+    own durations favour twice its unit, the split rests on the length prior alone, and the pieces are merged."""
+    from tests import pulse_unit_cases as cases
+
+    unit = cases.UNITS[name]
+    got = run(PulseInput.model_validate(from_durations([x * unit for x in getattr(cases, name)],
+                                                      rests=getattr(cases, name + "_RESTS"))))
+
+    assert [s.half_note_s / unit for s in got.sections] == [pytest.approx(1.0, abs=0.10)]
+
+
+def test_a_true_change_of_x0_5_whose_notes_fit_both_units_still_splits():
+    """Seed 4 of the x0.5 inner changes: the faster verse has no 1/4, 1/3 or 3 notes, so its durations fit twice its
+    unit as well as its own (0.0006 per note apart, without the length prior), as a run of fast notes in one pace
+    would. The octave merge must leave it: OCTAVE_EVIDENCE 0 would merge it."""
+    assert _splits(0.5, seeds=[4]) == []  # `_splits` gives the seeds that miss the split: seed 4 does not

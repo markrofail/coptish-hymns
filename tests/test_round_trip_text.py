@@ -153,10 +153,11 @@ def test_new_fields_default_empty():
 
 
 # Recorded on the base commit, before synthetic_text left out added letters: the per-section ratios the pulse and
-# step evaluates give on seeds 0 and 1.
+# step evaluates give on seeds 0 and 1. Pinned again after the note-onset fix of 2026-12-23, which moves the notes
+# these evaluates time (it was pulse 0: 0.99363, 1: 0.98403 and 0.99718; step 1: 0.99743 and 1.00152).
 PINNED = {
-    "pulse": {0: [0.9936282948071399], 1: [0.9840346526591013, 0.9971827067898936]},
-    "step": {0: [0.9986853510926533], 1: [0.9974256520796297, 1.001519103581467]},
+    "pulse": {0: [0.999035328757523], 1: [1.0001867139283707, 0.9971827067898936]},
+    "step": {0: [0.9986853510926533], 1: [0.9974256520796297, 0.9960986268083807]},
 }
 
 

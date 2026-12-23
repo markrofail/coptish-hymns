@@ -257,6 +257,22 @@ def test_estimate_falls_back_without_clusters():
     assert estimate(d, one_level).step_cents == got.step_cents
 
 
+def test_a_guess_off_the_grid_is_no_guess():
+    """Fresh hymn 5764: most held notes sit on two levels one step apart and five steps above a third, so only those
+    three density peaks count and the guess is the median of gaps of 5 and 1 steps, beyond every candidate step.
+    Such a guess is no guess: the fit runs on the whole grid, as it does with none, and finds the step. It used to
+    give None."""
+    rng = np.random.default_rng(5)
+    step = 230.0
+    held = np.concatenate([0 + rng.normal(0, 2, 7), 5 * step + rng.normal(0, 2, 12), 6 * step + rng.normal(0, 2, 25),
+                           [2 * step, 3 * step, 4 * step]])
+    assert cluster_spacing(held) > config.STEP_MAX_CENTS * config.CLUSTER_WINDOW
+    d = np.concatenate([step + rng.normal(0, 3, 24), 2 * step + rng.normal(0, 3, 6), [5 * step], np.zeros(20)])
+    got = estimate(d, held)
+    assert got is not None and abs(got.step_cents / step - 1) <= 0.03
+    assert got == estimate(d, NOCENTS)
+
+
 def test_a_guess_confines_the_fit_to_its_window():
     """Moves of 300 fit best at 300 (or 150), but a guess of 400 allows only steps in [400/1.15, 400*1.15]."""
     rng = np.random.default_rng(2)

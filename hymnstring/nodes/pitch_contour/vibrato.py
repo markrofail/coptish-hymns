@@ -19,12 +19,25 @@ slow one. On clean sines, rates of 4.4 to 8.6 Hz are measured to within 0.1 Hz; 
 4.3 Hz is found but reported at 4.0 to 4.4 Hz; one of 3 Hz, or of 8.7 Hz and over, is not found (the
 peaks looked at are the whole lags 12 to 33 frames, which lie inside 3 to 9 Hz).
 
+A short pass (SHORT_PASS) then looks for vibratos of one to two cycles, which the window cannot fit
+inside: there the finder above marks only 70 of the 217 on dev hymns 0 to 199. A window of 0.18 s
+slides through each voiced run; once its line is taken away, the best of a set of sines from 3.5 to
+8.5 Hz must explain almost all of what is left (SHORT_FIT), with a vibrato's width, swinging both
+ways. Overlapping accepted windows make a span, kept when it lasts a cycle of its rate, and only
+where the finder above found nothing. On dev hymns 0 to 199 it finds 135 of the 217 short ones and
+adds no false alarm (measurable recall 0.994, 4 false of 603). One cycle of a turn, up and back,
+is a sine too, so only its width tells it from a vibrato: a turn narrower than SHORT_MAX_WIDTH is
+reported as one. The pass is strict for real singing, whose vibrato is rarely a clean sine.
+
 On real recordings. Nothing here has been scored on real singing; the figures above are synthetic.
 On the doxology conclusion (183 s) the detector reports 76 spans covering 34% of the voiced time,
 with widths of 109 to 274 cents (5th to 95th percentile) against the 60 to 140 planted. The widest
 spans, read frame by frame, are a melodic run, a minor-third trill and the overshoot after a leap.
-The Psalm 150 lesson gives 8%. So a span on real audio is a candidate that may include trills and
-runs, and stays unvalidated until `find_vibrato` is scored on a hand-labelled real excerpt.
+The Psalm 150 lesson gives 2.2% (measured with this detector, with or without the short pass;
+an earlier note said 8%). So a span on real audio is a candidate that may include trills and
+runs, and stays unvalidated until `find_vibrato` is scored on a hand-labelled real excerpt. The
+short pass adds 5 spans on the conclusion (33.8% to 34.4% of the voiced time), and at most 2.7
+points on any of 12 real recordings.
 """
 
 import math
@@ -62,6 +75,39 @@ MAX_STEEP = 0.07
 # 0.4: 0.985, 0.009; 0.6: 0.979, 0.008.
 MIN_BALANCE = 0.5
 
+# The short pass, for vibratos of one to two cycles (see the module docstring). Each comment gives, with that one
+# setting moved: on the node's dev hymns 0 to 199, short vibratos found (of 217), measurable recall (of 618) and
+# false alarms (of the spans reported); the most the share of voiced time marked vibrato rises on any of 12 real
+# recordings ("real", the bar is 3 points); and the interpreter's baseline tokens on its dev hymns 4000-4049 and
+# 5200-5299 pooled, onsets, pulse and step re-run ("tokens"). As set: 135 (0.622), 0.994, 4/603 = 0.007; real
+# +2.7; tokens 0.845. With the pass off: 70 (0.323), 0.985, 4/531 = 0.008; tokens 0.832. The window, fit and
+# balance were first picked on those hymns' span scores and tokens (fit 0.97, widths 40 to 250: 153, 1.000,
+# 10/629; tokens 0.848); that fit and width let the pass mark up to 14.5 more points of real singing, and the
+# onset node lost re-sung notes (1622 to 1616 of 1833) to the wider dip it wants inside a span, so both were
+# tightened, on those dev hymns and the real recordings.
+SHORT_PASS = True
+# 0.18 s holds one cycle at 5.6 Hz. 0.15 s: 117, 0.994, 4/584; real +2.7; tokens 0.842. 0.22 s: 117, 0.994,
+# 4/583; real +1.2; tokens 0.843.
+SHORT_WINDOW_S = 0.18
+SHORT_RATES_HZ = tuple(3.5 + 0.25 * i for i in range(21))  # 3.5 to 8.5 Hz, the sines fitted to each window
+# The share of a window's movement about its own line that the best sine explains. The planted vibratos are
+# pure sines; a wobble with a tenth of its third harmonic falls under 0.995.
+# 0.99: 143, 1.000, 4/613; real +4.9; tokens 0.847. 0.97: 154, 1.000, 6/626; real +9.9; tokens 0.847, and
+# re-sung notes 1619. 0.998: 109, 0.990, 4/573; real +0.9; tokens 0.840.
+SHORT_FIT = 0.995
+# The fitted sine's width, peak to peak, in cents. The planted widths are 60 to 140; one cycle wider than that
+# is more likely a turn, two quick notes up and back, than vibrato. Min 30: 135, 0.995, 4/603; 50: 133, 0.994,
+# 4/600; both real and tokens as set. Max 120: 128, 0.994, 4/596; real +1.8; tokens 0.844. Max 160: 136, 0.994,
+# 4/604; real +3.7; tokens 0.845.
+SHORT_MIN_WIDTH, SHORT_MAX_WIDTH = 40.0, 140.0
+# As MIN_BALANCE. 0.3: 144, 0.994, 4/608; real +4.3; tokens 0.846. 0.7: 118, 0.994, 4/586; real +1.3; tokens 0.843.
+SHORT_MIN_BALANCE = 0.5
+# A span must last a cycle of its rate. 1.2: 117, 0.994, 4/583; real +1.6; tokens 0.842.
+SHORT_MIN_CYCLES = 1.0
+# A line and a sine are four numbers, so a window needs at least twice as many frames: the pass runs at hops up
+# to 0.0225 s, and is skipped beyond.
+SHORT_MIN_FRAMES = 8
+
 _TOLERANCE = 1e-9  # seconds; so that "at least half" holds at exactly half despite float rounding
 
 
@@ -80,7 +126,10 @@ def find_vibrato(f0_hz: np.ndarray, hop_s: float) -> tuple[Vibrato, ...]:
     cents = _bridged(cents)
     spans: list[Vibrato] = []
     for lo, hi in _runs(cents):
-        spans.extend(_vibratos_in(cents[lo:hi], lo, hop_s))
+        found = _vibratos_in(cents[lo:hi], lo, hop_s)
+        if SHORT_PASS:
+            found += [v for v in _short_vibratos_in(cents[lo:hi], lo, hop_s) if not _overlaps(v, found)]
+        spans.extend(sorted(found, key=lambda v: v.start_s))
     return tuple(spans)
 
 
@@ -158,14 +207,77 @@ def _vibratos_in(run: np.ndarray, offset: int, hop_s: float) -> list[Vibrato]:
     size = round(WINDOW_S / hop_s)
     if len(run) < size or size < 3:
         return []
-    step = max(1, round(STEP_S / hop_s))
-    starts = list(range(0, len(run) - size + 1, step))
-    if starts[-1] != len(run) - size:
-        starts.append(len(run) - size)  # so the window reaches the end of the run
-    starts = np.array(starts)
+    starts = _window_starts(len(run), size, hop_s)
     rate, rho, width, speed, balance = _features(sliding_window_view(run, size)[starts], hop_s)
     accepted = _accepted(rho, width, speed, balance)
     return _spans(starts[accepted], rate[accepted], width[accepted], size, offset, hop_s)
+
+
+def _short_vibratos_in(run: np.ndarray, offset: int, hop_s: float) -> list[Vibrato]:
+    """The short pass over one voiced run: windows of SHORT_WINDOW_S whose movement, once the line is taken
+    away, a single sine explains (SHORT_FIT), of a vibrato's width and swinging both ways. Overlapping
+    accepted windows make a span, kept when it lasts SHORT_MIN_CYCLES of its rate."""
+    size = round(SHORT_WINDOW_S / hop_s)
+    if len(run) < size or size < SHORT_MIN_FRAMES:
+        return []
+    starts = _window_starts(len(run), size, hop_s)
+    windows = sliding_window_view(run, size)[starts]
+    rate, fit, width = _sine_fit(windows, hop_s)
+    accepted = (
+        (fit >= SHORT_FIT)
+        & (width >= SHORT_MIN_WIDTH)
+        & (width <= SHORT_MAX_WIDTH)
+        & (_balance(windows) >= SHORT_MIN_BALANCE)
+    )
+    return _spans(starts[accepted], rate[accepted], width[accepted], size, offset, hop_s,
+                  min_cycles=SHORT_MIN_CYCLES, merge=False)
+
+
+def _window_starts(length: int, size: int, hop_s: float) -> np.ndarray:
+    """Window starts every STEP_S through a run of `length` frames, the last one reaching its end."""
+    step = max(1, round(STEP_S / hop_s))
+    starts = list(range(0, length - size + 1, step))
+    if starts[-1] != length - size:
+        starts.append(length - size)  # so the window reaches the end of the run
+    return np.array(starts)
+
+
+def _overlaps(span: Vibrato, others: list[Vibrato]) -> bool:
+    return any(min(span.end_s, o.end_s) > max(span.start_s, o.start_s) for o in others)
+
+
+def _sine_fit(windows: np.ndarray, hop_s: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per window, the best of the sines at SHORT_RATES_HZ fitted together with a line: its rate (Hz), the
+    share of the window's movement about its own line that it explains, and its width (cents, peak to peak).
+    The sine and cosine are fitted to what the line leaves, after their own line is taken away too, which
+    gives the same sine as fitting all four together."""
+    count, size = windows.shape
+    t = (np.arange(size) - (size - 1) / 2) * hop_s
+    line = np.stack([np.ones(size), t], axis=1)
+    unline = np.eye(size) - line @ np.linalg.pinv(line)  # takes a least-squares line away
+    residual = windows @ unline.T
+    energy = (residual * residual).sum(axis=1)
+    best_fit, best_rate, best_width = np.zeros(count), np.zeros(count), np.zeros(count)
+    for rate in SHORT_RATES_HZ:
+        sines = unline @ np.stack([np.sin(2 * np.pi * rate * t), np.cos(2 * np.pi * rate * t)], axis=1)
+        coefficients = residual @ np.linalg.pinv(sines).T
+        left = residual - coefficients @ sines.T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            fit = np.where(energy > 0, 1 - (left * left).sum(axis=1) / energy, 0.0)
+        better = fit > best_fit
+        best_fit = np.where(better, fit, best_fit)
+        best_rate = np.where(better, rate, best_rate)
+        best_width = np.where(better, 2 * np.hypot(coefficients[:, 0], coefficients[:, 1]), best_width)
+    return best_rate, best_fit, best_width
+
+
+def _balance(windows: np.ndarray) -> np.ndarray:
+    """How far each window's pitch falls over how far it rises, or the other way round, whichever is
+    under 1; 0 for a flat window."""
+    moves = np.diff(windows, axis=1)
+    rises, falls = np.maximum(moves, 0).sum(axis=1), np.maximum(-moves, 0).sum(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.nan_to_num(np.minimum(rises, falls) / np.maximum(rises, falls))
 
 
 def _accepted(rho: np.ndarray, width: np.ndarray, speed: np.ndarray, balance: np.ndarray) -> np.ndarray:
@@ -193,12 +305,9 @@ def _features(windows: np.ndarray, hop_s: float) -> tuple[np.ndarray, ...]:
     width = 2 * np.sqrt(2) * residual.std(axis=1)
     rate, rho = _periodicity(residual, hop_s)
     steepest = width * np.pi * rate * hop_s  # cents per frame: a sine of this width at this rate
-    moves = np.diff(windows, axis=1)
-    rises, falls = np.maximum(moves, 0).sum(axis=1), np.maximum(-moves, 0).sum(axis=1)
     with np.errstate(divide="ignore", invalid="ignore"):
         speed = np.abs(np.diff(residual, axis=1)) / steepest[:, None]
-        balance = np.minimum(rises, falls) / np.maximum(rises, falls)
-    return rate, rho, width, np.nan_to_num(speed, nan=0.0, posinf=np.inf), np.nan_to_num(balance)
+    return rate, rho, width, np.nan_to_num(speed, nan=0.0, posinf=np.inf), _balance(windows)
 
 
 def _periodicity(residual: np.ndarray, hop_s: float) -> tuple[np.ndarray, np.ndarray]:
@@ -256,9 +365,11 @@ def _climb(curve: np.ndarray, start: np.ndarray) -> np.ndarray:
 
 
 def _spans(
-    starts: np.ndarray, rates: np.ndarray, widths: np.ndarray, size: int, offset: int, hop_s: float
+    starts: np.ndarray, rates: np.ndarray, widths: np.ndarray, size: int, offset: int, hop_s: float,
+    min_cycles: float = 2.0, merge: bool = True,
 ) -> list[Vibrato]:
-    """Accepted windows' frames as spans. Spans under a cycle apart merge; one under two cycles goes."""
+    """Accepted windows' frames as spans. With `merge`, spans under a cycle apart merge; one under
+    `min_cycles` cycles goes."""
     groups: list[tuple[int, int, list[int]]] = []  # first frame, end frame, the windows in it
     for i, start in enumerate(starts.tolist()):
         if groups and start <= groups[-1][1]:
@@ -269,7 +380,7 @@ def _spans(
 
     merged: list[tuple[int, int, list[int]]] = []
     for lo, hi, members in groups:
-        if merged:
+        if merge and merged:
             first, end, before = merged[-1]
             cycle = 1 / float(np.median(rates[before + members]))
             if (lo - end) * hop_s < cycle:
@@ -280,7 +391,7 @@ def _spans(
     spans = []
     for lo, hi, members in merged:
         rate = float(np.median(rates[members]))
-        if (hi - lo) * hop_s < 2 / rate:
+        if (hi - lo) * hop_s < min_cycles / rate:
             continue
         spans.append(
             Vibrato(
