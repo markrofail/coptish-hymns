@@ -11,7 +11,7 @@ from hymnstring.contracts.audio import NoteStart, SyllableTime, Vibrato
 from hymnstring.contracts.base import TimeSpan
 from hymnstring.nodes.note_onsets import config
 from hymnstring.nodes.note_onsets.config import RATE_HZ
-from hymnstring.nodes.note_onsets.detect import note_starts
+from hymnstring.nodes.note_onsets.detect import _has_cue, note_starts
 from hymnstring.nodes.note_onsets.evaluate import score_breaths
 from hymnstring.nodes.note_onsets.features import band_energy_db, cents, steady
 from hymnstring.slice_b.hymns import aligner_like
@@ -470,6 +470,47 @@ def test_a_start_on_its_own_cue_stays():
     assert _firsts(got)[1] == 1.0
     [change] = [n for n in got.notes if abs(n.start_s - 0.8) <= 0.02]
     assert (change.cause, change.syllable_index) == ("pitch_change", 0)
+
+
+def _one_cue(move_cents=0.0, dip_db=0.0):
+    """A hand-built 2 s track at a 0.01 hop, voiced throughout at a flat loudness: 200 Hz, then 100 cents up from
+    1.0 (the node's only onset, a pitch change). Around a syllable start given at 1.12, the only possible cue: a
+    steady-pitch move of `move_cents` over frames 110 to 114, or a one-frame loudness dip of `dip_db` at frame
+    112, too shallow to be a re-sung note itself. The syllables (0, 1.12) and (1.12, 2.0); returns the node's
+    output and whether the start at 1.12 has a cue."""
+    up = np.r_[np.zeros(100), np.full(100, 100.0)]
+    up[110:115] += np.linspace(move_cents / 5, move_cents, 5)
+    up[115:] += move_cents
+    track = _track(200.0 * 2 ** (up / 1200))
+    energy = np.full(200, -20.0)
+    energy[112] -= dip_db
+    voiced = np.ones(200, dtype=bool)
+    cued = _has_cue(1.12, voiced, energy, steady(cents(track.f0_hz), (), HOP), HOP)
+    return note_starts(track, energy, _syllables((0.0, 1.12), (1.12, 2.0))), cued
+
+
+def test_a_start_whose_only_cue_is_a_pitch_move_stays(monkeypatch):
+    # a 35-cent move inside the start's cue window: no new note (under MIN_CHANGE_CENTS), but the start's own cue
+    got, cued = _one_cue(move_cents=35.0)
+    assert cued and _firsts(got)[1] == 1.12
+    assert [n.cause for n in got.notes if abs(n.start_s - 1.0) <= 0.02] == ["pitch_change"]
+    flat, cued = _one_cue(move_cents=0.0)  # no move: the start is cue-free and moves to the change
+    assert not cued and _firsts(flat)[1] == pytest.approx(1.0, abs=0.02)
+    monkeypatch.setattr(config, "CUE_CENTS", 40.0)  # the move is now under the threshold
+    under, cued = _one_cue(move_cents=35.0)
+    assert not cued and _firsts(under)[1] == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_start_whose_only_cue_is_a_loudness_dip_stays(monkeypatch):
+    # a 2.5 dB dip at the start: under SHAPE_MIN_DB, so no re-sung note of its own, but over CUE_DB, so a cue
+    got, cued = _one_cue(dip_db=2.5)
+    assert cued and _firsts(got)[1] == 1.12
+    assert [n.cause for n in got.notes if n.cause == "resung"] == []
+    flat, cued = _one_cue(dip_db=0.0)
+    assert not cued and _firsts(flat)[1] == pytest.approx(1.0, abs=0.02)
+    monkeypatch.setattr(config, "CUE_DB", 3.0)  # the dip is now under the threshold
+    under, cued = _one_cue(dip_db=2.5)
+    assert not cued and _firsts(under)[1] == pytest.approx(1.0, abs=0.02)
 
 
 def test_a_start_beyond_the_radius_stays():
