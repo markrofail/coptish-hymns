@@ -1,10 +1,13 @@
 """The interpreter's evaluation: bars, report, per-seed scoring, and the command line. No audio, no Claude."""
 
+import dataclasses
 import json
 import re
 import subprocess
 
 import pytest
+
+from hymnstring.contracts import StepSize
 
 from hymnstring.llm import LLMError, Recorder, ReplayMiss
 from hymnstring.llm import config as llm_config
@@ -162,6 +165,22 @@ def test_a_crash_lowers_the_bars_and_does_not_stop_the_run(monkeypatch, tmp_path
     assert result[0][0].startswith(f"every output parses: {hymns.PHRASES}/{2 * hymns.PHRASES}")
     assert not result[0][1]
     assert any("CRASH" in line and "disk" in line for line in report_lines(summ))
+
+
+def test_a_hymn_with_no_step_in_any_section_is_scored_not_crashed(monkeypatch, tmp_path):
+    """Fresh hymn 5732 crashed here: its step node gave no step in any section, and the evidence raised. The evidence
+    now takes a rough step from the hymn's own moves, so the hymn is interpreted and scored."""
+    def stepless(seed, cache):
+        found = true_heard(seed)
+        sections = tuple(s.model_copy(update={"step_cents": None, "confidence": 0.0}) for s in found.step.sections)
+        return dataclasses.replace(found, step=StepSize(sections=sections))
+
+    monkeypatch.setattr(hymns, "heard", stepless)
+    row = evaluate_seed(SEED, "node", BaselineWriter(), 1, tmp_path)
+    assert row.status == "done", row.message
+    assert len(row.phrases) == hymns.PHRASES and all(p.parsed for p in row.phrases)
+    assert sum(p.matched for p in row.phrases) > 0
+    assert row.step_ratio is None  # no step found, scored as a miss
 
 
 def test_one_crashed_hymn_among_good_ones_is_counted_by_its_phrases():

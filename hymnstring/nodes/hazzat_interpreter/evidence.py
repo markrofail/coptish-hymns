@@ -2,6 +2,8 @@
 
 Pitch is only ever shown in steps above the phrase's lowest note, lengths in half notes. Hz, cents of absolute
 pitch, note names and BPM never reach the text. The glide time is a duration of the recording, in milliseconds.
+When the step node measured no step in any section, the steps are those of a rough fit to the hymn's own moves
+(`hymn_rough_step`), and the text says so.
 """
 
 import math
@@ -10,10 +12,16 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
+import numpy as np
+
 from hymnstring.contracts import InterpreterInput
 from hymnstring.harness import ContractError
 from hymnstring.nodes.hazzat_interpreter import config
 from hymnstring.nodes.hazzat_interpreter.lyrics import lyric_form
+from hymnstring.nodes.step_size import config as step_config
+from hymnstring.nodes.step_size.held import held_pitches, intervals
+from hymnstring.nodes.step_size.step import steps as candidate_steps
+from hymnstring.nodes.step_size.step import table as step_table
 
 _NODE = "hazzat_interpreter"
 TIME_TOLERANCE_S = 0.05  # a note whose syllable is in no line belongs to a window within this much of its start
@@ -81,6 +89,7 @@ class PhraseEvidence:
     patterns: tuple[str, ...]
     slope_glide_ms: int | None = None  # the hymn's slope glide G
     join_expect_ms: int | None = None  # min(G, previous phrase's last note length in ms / 4)
+    step_rough: bool = False  # the step node measured none in any section: step_cents is `hymn_rough_step`
 
 
 def _times(data: InterpreterInput) -> dict[int, object]:
@@ -118,14 +127,35 @@ def _section_at(sections, t: float, usable=lambda s: True):
     return min(usable_sections, key=lambda s: max(s.start_s - t, t - s.end_s, 0.0)) if usable_sections else None
 
 
-def _lookups(data: InterpreterInput, window: PhraseWindow) -> tuple[float, float]:
+def hymn_rough_step(data: InterpreterInput) -> float | None:
+    """A rough step, for a hymn whose step node measured none in any section: the step node's own likelihood
+    (`step_size.step.table`) over every interval between adjacent held notes of the hymn, at its best candidate on
+    the whole grid, without the node's guards (the fewest moves, the cluster guess, the grid's edge, the median
+    move). It is fitted to the hymn's own moves, so it stays relative. None when no interval is a move (at least
+    `MOVE_MIN_CENTS`), as in a hymn sung on one level: nothing then can put its pitch in steps.
+
+    Fresh hymn 5732 has 6 moves, too few for the node (8), and this gives 177.9 c for a true 177.2. As if the node
+    had measured nothing, it is within 10% of the true step on 249 of the 250 cached synthetic hymns 4000-4049,
+    5200-5299 and 5700-5799 (the node itself: 243); the one miss, 4029, is twice the step."""
+    starts, cents = held_pitches(data.pitch_track, data.note_starts)
+    d = intervals(starts, cents, -math.inf, math.inf)
+    if not (d >= step_config.MOVE_MIN_CENTS).any():
+        return None
+    return float(candidate_steps()[int(np.argmax(step_table(d).sum(axis=0)))])
+
+
+def _lookups(data: InterpreterInput, window: PhraseWindow, rough: float | None = None) -> tuple[float, float]:
+    """The window's half note and step: the step of the step section it sits in, or of the nearest one with a step,
+    or `rough` when no section has one."""
     middle = (window.start_s + window.end_s) / 2
     unit = _section_at(data.pulse_unit.sections, middle)
     if unit is None:
         raise _error("no pulse section")
     step = _section_at(data.step_size.sections, middle, lambda s: s.step_cents is not None)
     if step is None:
-        raise _error("no step size in any section")
+        if rough is None:
+            raise _error("no step size in any section")
+        return unit.half_note_s, rough
     containing = _section_at(data.step_size.sections, middle)
     if containing is not None and containing.step_cents is not None:
         step = containing
@@ -336,8 +366,11 @@ def add_annotations(cands: Sequence[Candidate], syllables: Sequence[SyllableView
 
 
 def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
+    rough = None
     if all(s.step_cents is None for s in data.step_size.sections):
-        raise _error("no step size in any section")
+        rough = hymn_rough_step(data)
+        if rough is None:
+            raise _error("no step size in any section, and no move between held notes to fit a rough one from")
     windows = phrase_windows(data)
     sounds = {s.syllable_index: s for s in data.sounds.syllables}
     for line in data.text.lines:
@@ -349,7 +382,7 @@ def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
 
     built = []  # (window, hn, step, raws, reference)
     for window in windows:
-        hn, step = _lookups(data, window)
+        hn, step = _lookups(data, window, rough)
         raws = _raw_candidates(data, window)
         for r in raws:
             if r.kind == "note":
@@ -440,7 +473,8 @@ def hymn_evidence(data: InterpreterInput) -> tuple[PhraseEvidence, ...]:
         result.append(PhraseEvidence(
             k, window.phrase_id, line.text, len(windows), window.start_s, window.end_s, hn, step,
             tuple(views), tuple(cands), join_steps, join_glide, join_gap,
-            tuple(text for touched, text in pattern_lines if window.phrase_id in touched), slope_glide, join_expect))
+            tuple(text for touched, text in pattern_lines if window.phrase_id in touched), slope_glide, join_expect,
+            rough is not None))
     return tuple(result)
 
 
@@ -452,6 +486,8 @@ def evidence_text(ev: PhraseEvidence) -> str:
     out = [f"Phrase {ev.phrase_id}, line {ev.index + 1} of {ev.phrase_count}: {ev.line_text}",
            "Lengths and offsets are in half notes; pitch is in steps above this phrase's lowest note; "
            "glide is the milliseconds a move spends in its middle half.",
+           *(["Step: the step node measured none in this hymn; one step here is a rough fit to the hymn's own "
+              "moves, so weigh move sizes with care."] if ev.step_rough else []),
            "Syllables:"]
     for s in ev.syllables:
         out.append(f"  s{s.index} {s.lyric}: sounds {s.sounds}; at {_f(s.start_hn)}, length {_f(s.length_hn)}")

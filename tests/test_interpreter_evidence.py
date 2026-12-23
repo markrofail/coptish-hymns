@@ -95,11 +95,34 @@ def test_patterns_are_named_by_phrase_and_candidate():
         assert ev.patterns == ("pattern x (exact, audio, score 0.90): p1 n1–n2; p2 n1–n2",)
 
 
-def test_no_step_anywhere_is_a_contract_error():
-    data = given(["ⲁ:2 ^ 2"])
-    sections = tuple(s.model_copy(update={"step_cents": None}) for s in data.step_size.sections)
-    with pytest.raises(ContractError, match="step"):
-        hymn_evidence(data.model_copy(update={"step_size": StepSize(sections=sections)}))
+def no_step(data):
+    sections = tuple(s.model_copy(update={"step_cents": None, "confidence": 0.0}) for s in data.step_size.sections)
+    return data.model_copy(update={"step_size": StepSize(sections=sections)})
+
+
+def test_no_step_anywhere_uses_a_rough_step_from_the_hymns_own_moves():
+    """Fresh hymn 5732: too few moves for the step node, so no section has a step. The evidence is still built, in
+    steps of a rough fit to the hymn's own moves between held notes, and says so. It used to raise."""
+    data = given(["ⲁ:2 ^ 2 ^ 2 v2 ⲉ:2", "^ ⲟ:2 v 2"], step_cents=180.0)
+    measured = hymn_evidence(data)
+    rough = hymn_evidence(no_step(data))
+    assert all(ev.step_rough for ev in rough) and not any(ev.step_rough for ev in measured)
+    assert [ev.step_cents for ev in rough] == pytest.approx([180.0, 180.0], rel=0.03)
+    for a, b in zip(measured, rough):
+        assert [c.steps is None for c in a.candidates] == [c.steps is None for c in b.candidates]
+        assert [c.steps for c in b.candidates if c.steps is not None] == pytest.approx(
+            [c.steps for c in a.candidates if c.steps is not None], abs=0.1)
+    assert rough[1].join_steps == pytest.approx(1.0, abs=0.15)
+    text = evidence_text(rough[0])
+    assert "Step: the step node measured none in this hymn" in text
+    assert not re.search(r"(?i)\b(hz|cents?|bpm|semitones?)\b", text)
+    assert "Step:" not in evidence_text(measured[0])
+
+
+def test_no_step_and_no_move_is_still_a_contract_error():
+    """A hymn sung on one level has no move to fit a rough step from, and nothing can put it in steps."""
+    with pytest.raises(ContractError, match="no move"):
+        hymn_evidence(no_step(given(["ⲁ:2 2 ⲉ:2"])))
 
 
 def test_missing_syllable_time_is_a_contract_error():
