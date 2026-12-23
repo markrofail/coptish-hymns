@@ -18,7 +18,7 @@
 - Tests never call Claude. `tests/conftest.py` already guards `anthropic.Anthropic` and `claude`. No test sets `HYMNSTRING_LLM=record`.
 - **Subagents never record.** Only the controller runs a command with `HYMNSTRING_LLM=record`, one batch at a time, after writing down that batch's estimate. Implementer subagents never set `HYMNSTRING_LLM`.
 - **Budget: about 500 live calls for the whole milestone**, tuning and held-out included (Decision D1).
-- **Seeds:** dev 4000–4049; held-out 4100–4149, run once on the final code after review. Never use seeds below 4000. Seeds 1000–2399 and 3000–3499 are spent by other milestones.
+- **Seeds:** dev 4000–4049; DEV2 5200–5299 (a second dev range, ruled 2026-12-23); CHECK 5600–5699; held-out 4100–4149, run once on the final code after review. Never use seeds below 4000. Seeds 1000–2399 and 3000–3499 are spent by other milestones. Spent elsewhere (the node fixes on this branch): 5000–5599, 5700–5999 (5600–5699 reserved as the check range) and 6000–6799.
 - "Hazzat steps and lengths are relative. Never quantise to semitones, absolute pitches or BPM." Pitch reaches the model in steps relative to the phrase, from the given step size, and length in half notes.
 - Model, effort and backend come from `hymnstring/llm/config.py` only (`claude-opus-5-5`, `high`, `claude_code`). Never name a model anywhere else.
 - **No contract change.** `InterpreterInput` and `HymnString` stay as they are. If a task finds it needs one, it stops and reports. The controller checks with the owner, because `HymnString` is used widely.
@@ -43,15 +43,22 @@ These were made by the controller (on the owner's standing instructions) or by t
   | R prompt revisions, at most 2 | ≤ 5 hymns of 4001–4010 each | ≤ 40 | ≤ 54 | 60 in all |
   | B2 dev confirm | 4011–4025 | 60 | 81 | 130 |
   | B3 true step and pulse (only if the budget allows) | 4001–4005 | 20 | 27 | 40 |
-  | B4 held-out, once | 4100–4149 | 200 | 270 | B2's calls per phrase × 200 × 1.3 |
-  | **Total** | | 364 | **492** | |
+  | C1 check (fresh seeds; not a gate, not a tuning set) | 5600–5611 (12 hymns) | 48 | ~52 | 60 |
+  | B4 held-out, once | 4100–4149 | 200 | 270 | min(1.3 × P, 560 − calls spent): see "B4 cap" below |
+  | **Total** (first estimate, before B2b and C1) | | 364 | **492** | |
+
+  B2b (4026–4037, 48 phrases, 52 live calls) ran after B2, on the fixed pulse; 229 calls were spent before C1. The owner's budget for the rest (2026-12-23): 229 + ~52 (C1) + ~210 (B4) = 491 ≤ 500.
 
   Tokens, before any recording: about 6.5k input per call (a system prompt of at most 14,000 characters ≈ 4k tokens, a user message ≈ 1.5k, Claude Code overhead ≈ 1k) and about 4.3k output (≈ 0.3k answer plus an assumed 4k of thinking). At 492 calls that is about 3.2M input and 2.1M output tokens. B0's recorded usage replaces these guesses.
   Stop rules:
   1. Stop after B0 if thinking is off (D15).
-  2. Before B4, if calls spent plus B4's projection exceed 560, stop and ask the owner.
-  3. A usage-limit error ends the batch. Rerunning the same command resumes it, because recorded answers replay free.
-  4. Seeds 4026–4049 stay unused as a dev reserve for one more confirm, if a ruling allows it.
+  2. Before B4, apply the B4 cap rule below: if calls spent plus its projection P exceed 500, ask the owner.
+  3. A usage-limit error, or any other failed call, ends the batch: its hymn is unfinished and not judged, no new hymn starts, and the report gives no verdict. Rerunning the same command resumes it, because recorded answers replay free.
+  4. Seeds 4026–4049 were used (B2b and the zero-call proxy) and are tuned.
+
+  Check C1 go/no-go: C1 does not gate B4 and is not a tuning set. Stop and analyse before B4 only if thinking is off, parse is below 100%, the pass rate is below 90%, or tokens are below 0.80 on C1; otherwise run B4 with no change.
+
+  B4 cap: projection P = (live calls ÷ phrases pooled over B2, B2b and C1) × 200. Cap = min(1.3 × P, 560 − calls spent). If calls spent + P > 500, ask the owner before starting B4.
 - **D2. Hymns are 4 phrases long, with one tempo and step section, and a syllable starts each phrase's first note.** The bar's unit is the phrase. At a fixed budget, more short hymns cover more tempi, steps, noise levels and node errors (which are per hymn) than fewer long ones, and short hymns keep the "hymn so far" in each prompt small. Task 7 checks the node inputs on these short hymns at no cost. If the step or pulse node lands within 10% in fewer than 90% of dev hymns, the controller switches to 6 phrases and cuts each batch's hymn count so its phrase count stays within 10% (B4 becomes 4100–4133).
 - **D3. A phrase is a text line.** Phrase `p{k+1}` is `PreparedText.lines[k]`. Its window runs from its first syllable's start to the next line's first syllable start, or, for the last line, to the later of the track's end and its last syllable's end. A phrase is always `ltr` (Coptic). Direction comes from the text, is not scored, and so the synthesiser's random `rtl` phrases don't matter.
 - **D4. "Token correct" (definition).** Each phrase is reduced to its **audible tokens**:
@@ -624,7 +631,7 @@ Each batch follows the same steps:
 ### Task 10: Review, held-out run and docs
 
 - [ ] **Step 1: Whole-branch review** (the controller dispatches it, per subagent-driven development). Fixes run in replay. **After B2, a fix may not change any request's text** (`SYSTEM`, `SCHEMA`, `user_message`, `evidence_text`), because that would make the dev figures stale and need new calls. Such a fix needs a controller ruling.
-- [ ] **Step 2: B4 projection.** B4's calls = B2's calls per phrase × 200. If calls spent plus 1.15 × that projection exceed 560, **STOP** and ask the owner. Otherwise set the cap to 1.3 × the projection.
+- [ ] **Step 2: B4 projection.** B4 cap: projection P = (live calls ÷ phrases pooled over B2, B2b and C1) × 200. Cap = min(1.3 × P, 560 − calls spent). If calls spent + P > 500, ask the owner before starting B4.
 - [ ] **Step 3: CONTROLLER ONLY: the held-out run, once**: `HYMNSTRING_LLM=record .venv/bin/python -m hymnstring.nodes.hazzat_interpreter.evaluate --first-seed 4100 --count 50 --held-out --max-calls <cap> --store … --dump …/work/interp-eval-logs/b4.jsonl`, teed to `b4.txt`. A usage-limit stop is resumed by the same command; never delete a held-out recording. Then run `usage --since` and the replay check.
 - [ ] **Step 4: Docs.**
   - In PLAN.md, below Phase 3 item 3, add "Held-out result (date, seeds 4100–4149, node inputs, code <sha>)" with:
