@@ -9,6 +9,7 @@ with files under `<folder>/<interpreter>`. A phrase is a text line (D4).
 import re
 import shlex
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
@@ -34,6 +35,7 @@ from hymnstring.contracts import (
 from hymnstring.contracts.judgement import Patterns
 from hymnstring.harness import ContractError
 from hymnstring.library import Library, LibraryError
+from hymnstring.llm import LLMError
 from hymnstring.nodes import (
     lyric_aligner,
     note_onsets,
@@ -113,18 +115,26 @@ class Heard:
     patterns: Patterns
 
 
-def hear(audio: Path, hymn_text: HymnText, folder: Path, *, store: Path, library: Path | None = None,
-         fresh: bool = False) -> Heard:
-    """Runs the stages in order, with files under `folder`. Once a stage runs, every later stage runs too (its input
-    JSON may not show the change: a Voice holds only a path and a duration). Separation also reruns when the
-    recording's digest differs from `audio.sha256`. The recording is probed first, so a bad one leaves no file."""
-    audio, folder = Path(audio), Path(folder)
+def check_audio(audio: Path) -> None:
+    """InputError unless `audio` is a file ffmpeg can read."""
+    audio = Path(audio)
     if not audio.is_file():
         raise InputError(f"no audio file at {audio}")
     try:
         probe(audio)
     except AudioError as error:
         raise InputError(str(error)) from error
+
+
+def hear(audio: Path, hymn_text: HymnText, folder: Path, *, store: Path, library: Path | None = None,
+         fresh: bool = False, after_text: Callable[[PreparedText], None] | None = None) -> Heard:
+    """Runs the stages in order, with files under `folder`. Once a stage runs, every later stage runs too (its input
+    JSON may not show the change: a Voice holds only a path and a duration). Separation also reruns when the
+    recording's digest differs from `audio.sha256`. The recording is probed first, so a bad one leaves no file.
+    `after_text`, if given, sees the prepared text after text prep and before any later stage; what it raises
+    passes through, so the command's guards can stop the run there."""
+    audio, folder = Path(audio), Path(folder)
+    check_audio(audio)
     folder.mkdir(parents=True, exist_ok=True)
     write_json(folder / "hymn_text.json", hymn_text.model_dump(mode="json"))
     dirty = fresh
@@ -136,6 +146,9 @@ def hear(audio: Path, hymn_text: HymnText, folder: Path, *, store: Path, library
         return output
 
     prepared = stage("text_prep", text_prep.NODE, hymn_text.model_dump(mode="json"))
+    text = PreparedText.model_validate(prepared)
+    if after_text is not None:
+        after_text(text)
     with _store(Path(store)):
         sounds = stage("pronunciation", pronunciation.NODE, prepared)
 
@@ -152,7 +165,6 @@ def hear(audio: Path, hymn_text: HymnText, folder: Path, *, store: Path, library
                   {"voice": voice, "text": prepared, "syllable_times": times, "note_starts": notes})
     step = stage("step_size", step_size.NODE, {"pitch_track": track, "note_starts": notes, "pulse_unit": pulse})
 
-    text = PreparedText.model_validate(prepared)
     try:
         entry = Library(library).lookup(text) if library is not None else None
     except LibraryError as error:
@@ -249,12 +261,18 @@ def flagged_phrases(html: str) -> dict[str, tuple[str, ...]]:
 
 def judge(heard: Heard, writer: Writer, max_tries: int, folder: Path) -> Judged:
     """The interpreter writes the string; then the round trip, the review page and the syllable check, with files
-    under `folder`. The interpreter is never reused: replay makes it free."""
+    under `folder`. The interpreter is never reused: replay makes it free. A call's LLMError passes through; anything
+    else the interpreter raises becomes StageFailed naming it (it is the one node not run through `run_stage`)."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     given = interpreter_input(heard).model_dump(mode="json")
     write_json(folder / "hazzat_interpreter.in.json", given)
-    interpretation = interpret(InterpreterInput.model_validate(given), writer, max_tries)
+    try:
+        interpretation = interpret(InterpreterInput.model_validate(given), writer, max_tries)
+    except LLMError:
+        raise
+    except Exception as error:
+        raise stages.StageFailed("hazzat_interpreter", error) from error
     try:
         string = HymnString.model_validate(interpretation.string.model_dump(mode="json"))
     except ValueError as error:

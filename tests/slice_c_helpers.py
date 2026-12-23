@@ -5,15 +5,19 @@ import json
 import math
 import struct
 import wave
+from dataclasses import dataclass
 from pathlib import Path
 
 from hymnstring.contracts import HymnString, HymnText, PreparedText, Sounds, SyllableTimes, SynthSettings
 from hymnstring.contracts.base import TimeSpan
 from hymnstring.contracts.synth import SynthSection
 from hymnstring.harness import Node
+from hymnstring.llm import Recorder
 from hymnstring.nodes import lyric_aligner, note_onsets, pitch_contour, pulse_unit, step_size
 from hymnstring.nodes.hazzat_interpreter.lyrics import lyric_form
+from hymnstring.pronounce import pronounce
 from hymnstring.synth import true_values
+from hymnstring.text import prepare
 
 from tests import pronounce_helpers
 
@@ -110,3 +114,41 @@ def stage_files(folder: Path) -> list[str]:
 
 def read_json(path: Path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+@dataclass
+class Case:
+    hymn: HymnText
+    prepared: PreparedText
+    sounds: Sounds
+    string: HymnString
+    store: Path
+    wav: Path
+    seconds: float
+    text_path: Path
+    out: Path
+    calls: dict
+
+
+def make_case(monkeypatch, tmp_path, *, catch_all=None) -> Case:
+    """The fixture text with a recorded store, its string's true audio values from stubbed nodes, and a tiny WAV
+    as long as the string plus a second. `catch_all(string, seconds)` gives extra aligner spans."""
+    hymn = fixture_text()
+    prepared = prepare(hymn)
+    store = recorded_store(tmp_path, prepared)
+    sounds = pronounce(prepared, Recorder(store, mode="replay"))
+    string = fixture_string(prepared, sounds)
+    seconds = truth_seconds(string) + 1.0
+    if catch_all is not None:
+        catch_all = catch_all(string, seconds)
+    calls = stub_audio_nodes(monkeypatch, string, catch_all=catch_all or ())
+    wav = tiny_wav(tmp_path / "hymn.wav", seconds)
+    text_path = tmp_path / "hymn_text.json"
+    text_path.write_text(hymn.model_dump_json(), encoding="utf-8")
+    return Case(hymn, prepared, sounds, string, store, wav, seconds, text_path, tmp_path / "out", calls)
+
+
+def cli(case: Case, *more: str) -> list[str]:
+    """The command's arguments for the case; a later `--store` or `--out` in `more` wins."""
+    return ["--audio", str(case.wav), "--text", str(case.text_path), "--out", str(case.out),
+            "--store", str(case.store), *more]

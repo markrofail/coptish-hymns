@@ -4,25 +4,15 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from hymnstring.contracts import (
-    HymnString,
-    HymnText,
-    InterpreterInput,
-    PreparedText,
-    Recording,
-    RoundTripReport,
-    Sounds,
-)
+from hymnstring.contracts import HymnString, HymnText, InterpreterInput, Recording, RoundTripReport
 from hymnstring.contracts.judgement import PhraseCheck
 from hymnstring.llm import Recorder
 from hymnstring.llm import config as llm_config
 from hymnstring.nodes.hazzat_interpreter.loop import ClaudeWriter
-from hymnstring.pronounce import pronounce
 from hymnstring.review.page import build_page
 from hymnstring.slice_c import chain, command, stages
 from hymnstring.slice_c.chain import InputError, flagged_phrases, hear, judge, read_text
@@ -33,49 +23,18 @@ from tests.interpreter_helpers import FakeWriter
 from tests.slice_b_helpers import hymn_of
 from tests.slice_c_helpers import (
     SETTINGS,
-    fixture_string,
+    Case,
+    cli,
     fixture_text,
+    make_case,
     phrase_notation,
     read_json,
-    recorded_store,
     stage_files,
-    stub_audio_nodes,
     tiny_wav,
-    truth_seconds,
 )
 
 STAGES = ("text_prep", "pronunciation", "separation", "pitch_contour", "lyric_aligner", "note_onsets", "pulse_unit",
           "step_size", "pattern_miner")
-
-
-@dataclass
-class Case:
-    hymn: HymnText
-    prepared: PreparedText
-    sounds: Sounds
-    string: HymnString
-    store: Path
-    wav: Path
-    seconds: float
-    text_path: Path
-    out: Path
-    calls: dict
-
-
-def make_case(monkeypatch, tmp_path, *, catch_all=None) -> Case:
-    hymn = fixture_text()
-    prepared = prepare(hymn)
-    store = recorded_store(tmp_path, prepared)
-    sounds = pronounce(prepared, Recorder(store, mode="replay"))
-    string = fixture_string(prepared, sounds)
-    seconds = truth_seconds(string) + 1.0
-    if catch_all is not None:
-        catch_all = catch_all(string, seconds)
-    calls = stub_audio_nodes(monkeypatch, string, catch_all=catch_all or ())
-    wav = tiny_wav(tmp_path / "hymn.wav", seconds)
-    text_path = tmp_path / "hymn_text.json"
-    text_path.write_text(hymn.model_dump_json(), encoding="utf-8")
-    return Case(hymn, prepared, sounds, string, store, wav, seconds, text_path, tmp_path / "out", calls)
 
 
 @pytest.fixture
@@ -98,11 +57,6 @@ def spy_runs(monkeypatch) -> list[str]:
 
 def true_writer(string: HymnString) -> FakeWriter:
     return FakeWriter({p.phrase_id: [p.notation] for p in string.phrases})
-
-
-def cli(case: Case, *more: str) -> list[str]:
-    return ["--audio", str(case.wav), "--text", str(case.text_path), "--out", str(case.out),
-            "--store", str(case.store), *more]
 
 
 def test_read_text_reads_plain_text_and_json(tmp_path):
@@ -366,19 +320,11 @@ def test_cli_bad_inputs_exit_2_before_any_stage(case, capsys):
     assert case.calls["pitch_contour"] == 0
 
 
-def test_cli_claude_without_recordings_exits_2_with_no_call(case, capsys):
+def test_cli_claude_without_recordings_is_unfinished_with_no_call(case, capsys):
     code = command.main(cli(case))
-    err = capsys.readouterr().err
-    assert code == 2, err
-    assert "Traceback" not in err and err.strip()
+    printed = capsys.readouterr().out
+    assert code == 3, printed
+    assert "unfinished: unrecorded: " in printed and "Traceback" not in printed
     assert (case.out / "claude" / "hazzat_interpreter.in.json").is_file()
-    assert not (case.out / "claude" / "summary.json").exists()
-
-
-def test_cli_refuses_record_mode_for_now(case, monkeypatch, capsys):
-    monkeypatch.setattr(command, "recording", lambda: True)
-    code = command.main(cli(case, "--interpreter", "baseline"))
-    assert code == 2
-    assert "--max-calls" in capsys.readouterr().err
-    assert all(n == 0 for n in case.calls.values())
-    assert stage_files(case.out) == []
+    assert not (case.out / "claude" / "page.html").exists()
+    assert read_json(case.out / "claude" / "summary.json")["status"] == "unrecorded"
