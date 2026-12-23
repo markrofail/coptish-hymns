@@ -11,13 +11,14 @@ AFTER_BREATH_S and MIN_SPREAD_DB came later, from the final review (rulings R8 a
 them the dev figures are 0.929, 0.952 and 0.923; counting only the true breaths inside the text (R4),
 the breath F1 went from 0.979 to 0.972.
 
-The onset fix of 2026-12-23 (the interpreter's 90% token bar; zero-call proxy on the interpreter's dev hymns
-4000-4049) changed four rules: a slide's end is extrapolated (ARRIVE), a breath starts where the voice stops
-(TAIL_DROP_DB) and the dip depth depends on vibrato (DIP_DB, DIP_DB_VIBRATO); a fourth, passing notes too
-short to hold (PASSING_NOTES), is left off. With them, on dev seeds 0-199: F1 inside syllables 0.936 (was
-0.929; precision 0.964, recall 0.910), all notes 0.957, breaths inside the text 0.978 (was 0.972); re-sung
-recall 0.885 (was 0.870). In the comments on the settings it added or changed, a pair of figures is
-the F1 inside syllables on dev 0-199, then on 4000-4049, with that one setting moved and the rest as now.
+The onset fix of 2026-12-23 (made for the interpreter's token bar, then 90% and since set to 85% by the owner;
+zero-call proxy on the interpreter's dev hymns 4000-4049) changed four rules: a slide's end is extrapolated
+(ARRIVE), a breath starts where the voice stops (TAIL_DROP_DB) and the dip depth depends on vibrato (DIP_DB,
+DIP_DB_VIBRATO); a fourth, passing notes too short to hold (PASSING_NOTES), is left off. With them, on dev
+seeds 0-199: F1 inside syllables 0.936 (was 0.929; precision 0.964, recall 0.910), all notes 0.957, breaths
+inside the text 0.978 (was 0.972); re-sung recall 0.885 (was 0.870). In the comments on the settings it added
+or changed, a pair of figures is the F1 inside syllables on dev 0-199, then on 4000-4049, with that one
+setting moved and the rest as now.
 
 The second onset pass of 2026-12-23 (after the pitch node's short-vibrato pass and the pulse node's octave merge;
 the zero-call proxy pooled over the interpreter's 4000-4049 and 5200-5299) added two rules: a dip of 3 to 4 dB
@@ -40,10 +41,11 @@ FLOOR_PCT = 5
 # a frame is quiet below floor + share x (level - floor); 0.6 and 0.7 give breath F1 0.929 and 0.931
 QUIET_SHARE = 0.5
 # a breath starts at the first of the unvoiced frames just before its quiet run that are at least this far
-# below the local loud level: under echo the voice's tail stays above the quiet threshold for up to 0.3 s
-# after the voice stops (median 59 ms late on 4000-4049's echoed breaths, 23 ms after), but an
-# unvoiced sound as loud as the singing stays out. 0 and 6 give the same F1s; 0 gives the same breaths,
-# and 6 cuts some echo tails short (90th percentile 41 ms late against 77 ms on 4000-4049)
+# below the local loud level. Under echo the voice's tail stays above the quiet threshold for up to 0.3 s after
+# the voice stops; on 4000-4049's echoed breaths this rule moves the breath start from a median 59 ms late to 23 ms
+# (90th percentile from 219 ms to 41 ms). An unvoiced sound as loud as the singing stays out. Other values, with
+# the F1s unchanged on both seed sets: 0 gives the same breaths as 3; 6 walks back over less of some echo tails,
+# so breaths start later (90th percentile 77 ms late on 4000-4049, against 41 ms at 3)
 TAIL_DROP_DB = 3.0
 # the least level - floor the quiet test uses, so in a long pause, whose local level is the noise
 # itself, the threshold stays above the noise's own spread (ruling R9)

@@ -94,6 +94,8 @@ def merge_octaves(d: np.ndarray, rows: np.ndarray, firsts: list[int], keep: set[
         found = []
         for m in range(1, len(edges) - 1):
             a, k, b = edges[m - 1], edges[m], edges[m + 1]
+            # `keep` holds every candidate as `cut` snaps them, including any that `cut` merged away, so an inner
+            # cut that lands on one of those indices is kept too (rare, and harmless: it stays as `cut` made it)
             if k in keep:
                 continue
             left, right = int(np.argmax(c[k] - c[a])), int(np.argmax(c[b] - c[k]))

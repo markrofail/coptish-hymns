@@ -107,7 +107,7 @@ def estimate(d: np.ndarray, held_cents: np.ndarray) -> StepFit | None:
 
     The comb is fitted only on grid steps within CLUSTER_WINDOW of the guess from the held pitches'
     clusters, or on the whole grid when there is no guess or no candidate step lies within the window (a guess
-    beyond the grid spaced peaks that are not adjacent levels). When the best step near half the windowed one has a
+    outside the grid spaced peaks that are not adjacent levels). When the best step near half the windowed one has a
     hit share more than HALF_MARGIN higher, it wins: with close levels only some density peaks merge, and the
     guess comes out about twice the step. `confidence` is the share of moves that are hits on the fitted step,
     mapped from [0.5, 0.9] to [0, 1]: uniform moves hit about half the time by chance. On dev with realism it ranks

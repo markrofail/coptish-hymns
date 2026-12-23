@@ -101,6 +101,7 @@ FQ_HIGH = 0.5
 # hymn's extra section (348 found, 12 hymns); on the interpreter's hymns 4000-4049 still 50/50 one section within
 # 10%, and on 5200-5299 99/100 (was 97: 5242 and 5276 merged, 5232 kept); the x2 and x1.5 inner changes in the node
 # tests miss as before (seeds 4 and 10 of x2).
+
 # pieces are an octave apart when one unit is within this share of twice the other (the gap analysis's 12%); 0.08
 # and 0.16 give the same figures
 OCTAVE_TOLERANCE = 0.12

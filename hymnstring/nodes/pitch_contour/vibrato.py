@@ -33,7 +33,8 @@ On real recordings. Nothing here has been scored on real singing; the figures ab
 On the doxology conclusion (183 s) the detector reports 76 spans covering 34% of the voiced time,
 with widths of 109 to 274 cents (5th to 95th percentile) against the 60 to 140 planted. The widest
 spans, read frame by frame, are a melodic run, a minor-third trill and the overshoot after a leap.
-The Psalm 150 lesson gives 8%. So a span on real audio is a candidate that may include trills and
+The Psalm 150 lesson gives 2.2% (measured with this detector, with or without the short pass;
+an earlier note said 8%). So a span on real audio is a candidate that may include trills and
 runs, and stays unvalidated until `find_vibrato` is scored on a hand-labelled real excerpt. The
 short pass adds 5 spans on the conclusion (33.8% to 34.4% of the voiced time), and at most 2.7
 points on any of 12 real recordings.
