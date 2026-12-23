@@ -138,3 +138,32 @@ def test_a_move_with_no_glide_or_expect_is_a_slope_in_the_baseline():
     cands = [_fast(1, 0.0, 2.0, lyric="ⲁ", syllable=0), _fast(2, 2.0, 2.0, move_steps=1.0, glide_ms=None, expect_ms=None)]
     out = baseline_phrase(_evidence(cands))
     assert "!" not in out and "^" in out
+
+
+def test_a_syllable_with_no_candidate_gets_a_placeholder():
+    (ev,) = hymn_evidence(given(["ⲁ:2 ⲉ:2 ⲟ:2"]))
+    out = baseline_phrase(replace(ev, candidates=tuple(c for c in ev.candidates if c.syllable != 1)))
+    hymn = parse_hymn(f"p1 ltr: {out}")
+    assert validate(hymn) == []
+    lyrics = ["".join(part.text for part in n.lyric.parts) for n in hymn.phrases[0].items
+              if hasattr(n, "lyric") and n.lyric is not None]
+    assert lyrics == ["ⲁ", "ⲉ", "ⲟ"]
+    assert "ⲉ:1" in out
+
+
+def test_a_missing_last_syllable_goes_at_the_end():
+    (ev,) = hymn_evidence(given(["ⲁ:2 ⲉ:2 ⲟ:2"]))
+    out = baseline_phrase(replace(ev, candidates=tuple(c for c in ev.candidates if c.syllable != 2)))
+    assert validate(parse_hymn(f"p1 ltr: {out}")) == []
+    assert out.endswith("ⲟ:1")
+
+
+def test_placeholders_change_nothing_when_every_syllable_has_a_note():
+    pinned = {
+        "ⲁ:2 ^ ⲉ:2 v 1 .2 ⲟ:4": "ⲁ:2 ^ ⲉ:2 v 1 .2 ⲟ:4",
+        "ⲁ:2 ^2 ~2 !v 2": "ⲁ:2 ^2 ~2 !v 2",
+        "ⲁ:1 1 ^ ⲉ:2": "ⲁ:1 1 ^ ⲉ:2",
+    }
+    for text, want in pinned.items():
+        (ev,) = hymn_evidence(given([text]))
+        assert baseline_phrase(ev) == want

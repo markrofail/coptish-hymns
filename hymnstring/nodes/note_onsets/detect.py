@@ -28,9 +28,23 @@
 - The frame after each breath starts a note, unless a syllable starts inside the breath or within
   AFTER_BREATH_S after it: that syllable's start is the note.
 
-Every syllable's first note is at its start. The other notes are kept only inside a syllable's window,
-away from its start, so nothing is reported in `catch_all` or before the first syllable. No threshold
-uses the tempo or the step size, which are measured after this node.
+Every syllable's first note is at its start, but a start with no onset cue of its own is re-timed first (the soft
+syllable start, for the aligner's error on real singing). A start has a cue when, within CUE_S of it, a frame is
+unvoiced, the loudness falls CUE_DB under its median within CUE_LEVEL_S, or the steady pitch moves CUE_CENTS from the
+window's first frame to its last. A start with a cue stays. A cue-free start may move to one of the onsets the node
+finds (a pitch change, passing note or dip, or the frame after a breath, whatever syllable starts near it) within
+HINT_RADIUS_S, strictly between its neighbours' given starts. A dynamic programme picks the moves jointly: each onset
+is taken at most once, in order, and two neighbouring starts are at least MIN_GAP_S apart whenever either moved (two
+that both stay are kept as given). A move costs its distance and a cue-free start that stays costs HINT_RADIUS_S;
+ties go to staying, then to the earlier onset, the earlier syllables first. A moved syllable keeps its index and
+confidence; a syllable that ended where the next began ends where the next now begins, and any other keeps its end,
+but never before its new start plus one frame. Breaths are found on the text as given; the rest runs on the re-timed
+syllables. With HINT_RADIUS_S at 0, or when nothing moves, the output is the node's as before the rule. Exact
+syllable times sit on cues almost always, so the synthesiser's are left as they are.
+
+The other notes are kept only inside a syllable's (re-timed) window, away from its start, so nothing is reported
+before the first syllable's start; a start moved earlier than its given time takes its window with it, so it may
+reach into `catch_all`. No threshold uses the tempo or the step size, which are measured after this node.
 
 Known limits: the quiet floor is a percentile of the loudness over the text, so a text with no real
 silence can't set it, and long unvoiced consonants there could be called breaths. MIN_SPREAD_DB widens
@@ -52,9 +66,28 @@ Known limits of the 2026-12-23 fix, on the interpreter's dev hymns 4000-4049:
   is digital silence (a real recording's floor is its room noise, 16 to 39 dB under the singing in those checked).
 - An unvoiced sound just before a breath and at least TAIL_DROP_DB below the loud level, such as a word's
   last consonant, is taken into the breath: the breath starts where the voice stops.
+
+Known limits of the soft syllable start (2026-12-23):
+- On real singing the node's onsets mostly don't mark syllable starts (the nearest onset to a Claude-read start is a
+  median 131 ms away on the Conclusion of the Doxologies), so there the rule is held back by the cue test, and its
+  effect on real audio is unmeasured beyond the Claude-read starts (their median error stays 50 ms and 60 ms).
+- Exact syllable times sit on cues almost always, not always: 2 of 3651 synthesiser starts on 8000-8099 and 1 on the
+  interpreter's proxy hymns move (0.12 s once), changing one phrase by 4 tokens.
+- On the five real recordings, with the rule on, total notes fall 0.6% to 5.4%; counted over the notes detected
+  inside syllables they fall 0.7% to 26%, about one note per moved start (the sliver note between a detected onset and a
+  late aligner start), and the Conclusion's pulse unit moves from 0.164 s to 0.178 s. The Litany's pulse check newly fails
+  (verse-4 median 1.993 -> 2.065, notes -5.4%), by the controller's ruling Q1 (the owner never answered it and may
+  overrule it; the strict setting R 0.10, CUE_DB 3.0, CUE_CENTS 30 newly fails no real check, at +5.43 against +8.43); the Midnight Doxology's verse-3 median is 1.997
+  against 2.0.
+- Figures: aligner-like tokens, matched/slots, +8.43 points on dev 8000-8099 and +8.99 on the held-out 8100-8199 (on
+  the rule-off slots, +3.8 and +5.07); synthesiser times unchanged within 0.0002; the node's F1 inside syllables is
+  identical on and off (0.9461 on seeds 0-199, 0.9592 on 8100-8199).
+- A start whose real onset was missed can move to a neighbouring note within the radius.
+- A start with no frame within CUE_S of it (past the track's end) counts as having a cue, so it stays.
 """
 
 import math
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 
 import numpy as np
@@ -98,16 +131,107 @@ def note_starts(track: PitchTrack, energy_db: np.ndarray, times: SyllableTimes) 
     voiced = ~np.isnan(raw)  # from the track itself: the steady pitch fills gaps inside a vibrato
     pitch = steady(raw, track.vibrato, hop)
     spikeless = steady(raw, (), hop)  # vibrato left in: a period's mean would smear an arrival
-    breaths = _breaths(voiced, energy, hop, syllables[0].start_s, syllables[-1].end_s)
+    breaths = _breaths(voiced, energy, hop, syllables[0].start_s, syllables[-1].end_s)  # on the text as given
     held = _held(voiced, pitch, hop)
-    candidates = [*_changes(held, breaths, voiced, spikeless),
-                  *_passing(held, breaths, voiced, pitch, spikeless, hop),
-                  *_dips(voiced, pitch, energy, hop, _in_vibrato(track)),
-                  *_after_breaths(held, breaths, len(energy), syllables, hop)]
+    found = [*_changes(held, breaths, voiced, spikeless),
+             *_passing(held, breaths, voiced, pitch, spikeless, hop),
+             *_dips(voiced, pitch, energy, hop, _in_vibrato(track))]
+    onsets = [*found, *_after_breaths(held, breaths, len(energy), (), hop)]  # every breath's, for the re-timing
+    cued = [_has_cue(s.start_s, voiced, energy, pitch, hop) for s in syllables]
+    retimed = _retime(syllables, onsets, cued, hop)
+    candidates = [*found, *_after_breaths(held, breaths, len(energy), retimed, hop)]
     return NoteStarts(
-        notes=_assemble(candidates, syllables, hop),
+        notes=_assemble(candidates, retimed, hop),
         breaths=tuple(TimeSpan(start_s=first * hop, end_s=(last + 1) * hop) for first, last in breaths),
     )
+
+
+def _has_cue(t: float, voiced: np.ndarray, energy: np.ndarray, pitch: np.ndarray, hop: float) -> bool:
+    """Whether a syllable start at `t` has an onset cue of its own: within CUE_S of it a frame is unvoiced, the
+    lowest loudness is at least CUE_DB under the median within CUE_LEVEL_S, or the steady pitch `pitch` moves by at
+    least CUE_CENTS from the window's first frame to its last. A start with no frame within CUE_S (past the track)
+    counts as having one: nothing there could re-time it."""
+    n = len(voiced)
+    centre = round(t / hop)
+    reach = max(1, round(config.CUE_S / hop))
+    lo, hi = max(0, centre - reach), min(n, centre + reach + 1)
+    if lo >= hi:
+        return True
+    if not voiced[lo:hi].all():
+        return True
+    if abs(pitch[hi - 1] - pitch[lo]) >= config.CUE_CENTS:  # False if either is NaN
+        return True
+    level = max(1, round(config.CUE_LEVEL_S / hop))
+    around = energy[max(0, centre - level) : min(n, centre + level + 1)]
+    return bool(np.median(around) - energy[lo:hi].min() >= config.CUE_DB)
+
+
+def _ns(seconds: float) -> int:
+    """A cost in whole nanoseconds, so that sums of costs tie exactly."""
+    return round(seconds * 1e9)
+
+
+def _fits(before: tuple[float, int], after: tuple[float, int]) -> bool:
+    """Whether two neighbouring syllables' options, (time, onset index or -1 to stay), may go together: two that
+    stay always may; otherwise they are at least MIN_GAP_S apart, and two moves take onsets in order."""
+    (t, i), (u, j) = before, after
+    if i < 0 and j < 0:
+        return True
+    return u - t >= config.MIN_GAP_S - _EPS and (i < 0 or j < 0 or j > i)
+
+
+def _retime(syllables: tuple[SyllableTime, ...], candidates: list[_Candidate], cued: list[bool], hop: float
+            ) -> tuple[SyllableTime, ...]:
+    """The syllables with each cue-free start moved to at most one onset within HINT_RADIUS_S, strictly between its
+    neighbours' given starts, chosen jointly (see the module docstring). `syllables` itself when HINT_RADIUS_S <= 0
+    or when no start moves."""
+    radius = config.HINT_RADIUS_S
+    if radius <= 0 or not syllables:
+        return syllables
+    times = [c.frame * hop for c in sorted(candidates, key=lambda c: (c.frame, c.rank))]
+    starts = [s.start_s for s in syllables]
+    n = len(starts)
+    # each syllable's options, (time, onset index or -1, cost): staying first, then the onsets in time order
+    options: list[list[tuple[float, int, int]]] = []
+    for k, s in enumerate(starts):
+        if cued[k]:
+            options.append([(s, -1, 0)])
+            continue
+        lo = starts[k - 1] if k else -math.inf
+        hi = starts[k + 1] if k + 1 < n else math.inf
+        first = bisect_left(times, s - radius - _EPS)
+        last = bisect_right(times, s + radius + _EPS)
+        options.append([(s, -1, _ns(radius)), *((times[i], i, _ns(abs(times[i] - s))) for i in range(first, last)
+                                                 if lo < times[i] < hi and abs(times[i] - s) <= radius + _EPS)])
+    # the least cost from each option to the last syllable (None: no way on); staying throughout always fits
+    ahead: list[list[int | None]] = [[] for _ in range(n)]
+    ahead[-1] = [cost for _, _, cost in options[-1]]
+    for k in range(n - 2, -1, -1):
+        for t, i, cost in options[k]:
+            onward = [rest for (u, j, _), rest in zip(options[k + 1], ahead[k + 1])
+                      if rest is not None and _fits((t, i), (u, j))]
+            ahead[k].append(cost + min(onward) if onward else None)
+    # forward, the earliest best option of each syllable that fits the one before
+    chosen: list[float] = []
+    previous: tuple[float, int] | None = None
+    for k in range(n):
+        allowed = [m for m, (t, i, _) in enumerate(options[k])
+                   if ahead[k][m] is not None and (previous is None or _fits(previous, (t, i)))]
+        best = min(allowed, key=lambda m: ahead[k][m])  # the first of equal costs: the earlier option
+        t, i, _ = options[k][best]
+        chosen.append(t)
+        previous = (t, i)
+    if chosen == starts:
+        return syllables
+    out = []
+    for k, s in enumerate(syllables):
+        if k + 1 < n and abs(starts[k + 1] - s.end_s) <= _EPS:
+            end = chosen[k + 1]
+        else:
+            end = max(s.end_s, chosen[k] + hop)
+        out.append(SyllableTime(start_s=chosen[k], end_s=end, syllable_index=s.syllable_index,
+                                confidence=s.confidence))
+    return tuple(out)
 
 
 def _in_vibrato(track: PitchTrack) -> np.ndarray:

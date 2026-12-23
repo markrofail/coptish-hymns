@@ -47,7 +47,9 @@ The Doxologies' Conclusion (2026-12-23), with Claude:
 - 16 phrases: 13 pass the round-trip check and 3 are flagged on the page (with the rule-based writer alone, 5 pass and 11 are flagged); none fell back to the rule-based writer.
 - Every syllable appears once, in order (158).
 - 28 live calls: the first run stopped after 2 on a Pro usage limit, and the same command with `--max-calls 46` finished it. Claude needed 1 try on 8 phrases, 2 on 5 and 3 on 3.
-- Replaying the recorded run costs nothing and gives the same page.
+- Replaying the recorded run cost nothing and gave the same page — until the onset fix below.
+
+**Note (2026-12-24): the onset fix changed these figures.** The note-onset node now moves a syllable start that has no onset cue of its own to the nearest onset it finds, and the fallback always writes every syllable. Because the onset node changed, the onset, pulse, step and pattern-miner stages rerun on any recording the next time you run the command. Claude then sees different evidence, so Claude runs recorded before this date (the Conclusion run above, and any you made on your own recordings) no longer replay: a replay reports `unrecorded`, and running with Claude again costs new calls (use `--estimate` first). With the rule-based writer alone, the Conclusion now passes 6 phrases and flags 10 (it was 5 and 11). Slice C's second Claude run will update the figures above.
 
 These strings are written by the chain and have not been reviewed by a cantor. Slice C's review is done by a stand-in (Claude readers), never counted as a cantor's approval.
 

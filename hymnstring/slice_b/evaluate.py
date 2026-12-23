@@ -19,6 +19,10 @@ it again: recorded answers replay free and the stage files are reused. A resume 
 that is 0 or less), because the cap counts per run; each run writes its own log and dump (h.txt, h-resume1.txt;
 h.jsonl, h-resume1.jsonl). Never pass `--fresh` on the held-out run, its resume or its replay check: audio stages
 are not bit-reproducible, so the recorded answers would miss.
+
+`--onset-hint-radius S` sets the onset node's HINT_RADIUS_S (0 turns the soft syllable start off) here and in every
+audio worker. Stage files are reused by their inputs alone, so it needs its own `--out-root`, never the default
+root; the root is marked with onset-hint.txt, and a marked root runs only with the radius written there.
 """
 
 import argparse
@@ -50,15 +54,17 @@ from hymnstring.nodes.hazzat_interpreter.evaluate import (
 )
 from hymnstring.nodes.hazzat_interpreter.loop import BaselineWriter, ClaudeWriter, Writer
 from hymnstring.nodes.hazzat_interpreter.score import phrase_tokens
+from hymnstring.nodes.note_onsets import config as onset_config
 from hymnstring.nodes.pulse_unit.evaluate import score as pulse_score
 from hymnstring.nodes.step_size.evaluate import score as step_score
 from hymnstring.notation import parse_hymn
 from hymnstring.slice_b.chain import Inputs, Times, _interpreter_input, default_root, hear, judge, recording
-from hymnstring.slice_b.hymns import DEV, HELD_OUT, slice_b_hymn
+from hymnstring.slice_b.hymns import DEV, HELD_OUT, ONSET_DEV, ONSET_HELD_OUT, slice_b_hymn
 from hymnstring.slice_b.score import start_error
 
 TOKEN_BAR = 0.85  # owner's decision of 2026-12-23, the same bar as the interpreter
 TOLERANCE = 0.10  # pulse and step within 10% of the true section's
+HINT_FILE = "onset-hint.txt"  # in an out-root made with --onset-hint-radius: that radius
 REFERENCE = " (reference, not the gate)"
 DEV_FIGURES = " (dev figures, not the gate)"
 
@@ -169,24 +175,31 @@ def evaluate_seed(seed: int, times: Times, inputs: Inputs, writer: Writer, write
                        (), (), None, None)
 
 
-def _prepare_one(seed: int, times: str, inputs: str, root: str, fresh: bool) -> int:
+def _prepare_one(seed: int, times: str, inputs: str, root: str, fresh: bool, hint_radius: float | None = None
+                 ) -> int:
+    """One seed's audio stages. A `spawn` worker starts with the node's settings as written, so `hint_radius`
+    (`--onset-hint-radius`) is set here; None leaves the setting alone."""
+    if hint_radius is not None:
+        onset_config.HINT_RADIUS_S = hint_radius
     string, settings = slice_b_hymn(seed)
     hear(string, settings, Path(root) / str(seed), times=times, inputs=inputs, fresh=fresh)  # type: ignore[arg-type]
     return seed
 
 
-def prepare(seeds: Sequence[int], times: Times, inputs: Inputs, root: Path, jobs: int, fresh: bool = False) -> None:
+def prepare(seeds: Sequence[int], times: Times, inputs: Inputs, root: Path, jobs: int, fresh: bool = False,
+            hint_radius: float | None = None) -> None:
     """Runs the audio half of the chain for each seed, so the stage files are there. In a `spawn` pool when
-    `jobs > 1`, else in this process. A seed that fails is left for `evaluate_seed`, which records it."""
+    `jobs > 1`, else in this process. A seed that fails is left for `evaluate_seed`, which records it.
+    `hint_radius`, if given, is the onset node's HINT_RADIUS_S in every worker."""
     if jobs <= 1:
         for seed in seeds:
             try:
-                _prepare_one(seed, times, inputs, str(root), fresh)
+                _prepare_one(seed, times, inputs, str(root), fresh, hint_radius)
             except Exception:  # noqa: BLE001
                 pass
         return
     with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
-        for future in [pool.submit(_prepare_one, s, times, inputs, str(root), fresh) for s in seeds]:
+        for future in [pool.submit(_prepare_one, s, times, inputs, str(root), fresh, hint_radius) for s in seeds]:
             try:
                 future.result()
             except Exception:  # noqa: BLE001
@@ -195,7 +208,7 @@ def prepare(seeds: Sequence[int], times: Times, inputs: Inputs, root: Path, jobs
 
 def evaluate(seeds: Sequence[int], times: Times, inputs: Inputs, writer_name: str, workers: int, root: Path,
              recorder: Recorder | None, jobs: int = 1, held_out: bool = False, dump: list | None = None,
-             fresh: bool = False) -> Summary:
+             fresh: bool = False, hint_radius: float | None = None) -> Summary:
     if writer_name == "baseline":
         writer, max_tries = BaselineWriter(), 1
     elif writer_name == "claude":
@@ -204,7 +217,7 @@ def evaluate(seeds: Sequence[int], times: Times, inputs: Inputs, writer_name: st
         writer, max_tries = ClaudeWriter(recorder), interpreter_config.MAX_TRIES
     else:
         raise ValueError(f"the interpreter is 'claude' or 'baseline', not {writer_name!r}")
-    prepare(seeds, times, inputs, root, jobs, fresh)
+    prepare(seeds, times, inputs, root, jobs, fresh, hint_radius=hint_radius)
     stopped = threading.Event()  # set by the first hymn that stops on a usage limit or a failed call
     with ThreadPoolExecutor(max(1, workers)) as pool:
         def one(seed: int) -> HymnRow:
@@ -294,11 +307,21 @@ def _hymn_line(h: HymnRow, synth_times: bool) -> str:
     return f"seed {h.seed}: done, {figures}"
 
 
+def _seed_set(summary: Summary) -> str:
+    """The header's name for the seeds: the onset sets (8000-8099 dev, 8100-8199 held-out) by their range."""
+    seeds = [h.seed for h in summary.hymns]
+    if seeds and all(s in ONSET_HELD_OUT for s in seeds):
+        return "onset held-out"
+    if seeds and all(s in ONSET_DEV for s in seeds):
+        return "onset dev"
+    return "held-out" if summary.held_out else "dev"
+
+
 def report_lines(summary: Summary) -> list[str]:
     """The report. While any hymn is unfinished, the bars are not judged and there is no verdict."""
     synth_times = summary.times == "synth"
     lines = [f"times: {summary.times}; inputs: {summary.inputs}; interpreter: {summary.writer}; "
-             f"seeds: {'held-out' if summary.held_out else 'dev'}"]
+             f"seeds: {_seed_set(summary)}"]
     lines.extend(_hymn_line(h, synth_times) for h in summary.hymns)
     rows = _phrases(summary)
     hist = {1: 0, 2: 0, 3: 0}
@@ -364,10 +387,34 @@ def report_lines(summary: Summary) -> list[str]:
     return lines
 
 
-def _seeds_allowed(seeds: list[int], held_out: bool) -> bool:
+def _seeds_allowed(seeds: list[int], held_out: bool, onset_held_out: bool = False) -> bool:
+    if held_out and onset_held_out:
+        return False
     if held_out:
         return seeds == list(HELD_OUT)
-    return all(s in DEV for s in seeds)
+    if onset_held_out:
+        return all(s in ONSET_HELD_OUT for s in seeds)
+    return all(s in DEV for s in seeds) or all(s in ONSET_DEV for s in seeds)
+
+
+def _hint_refusal(hint: float | None, out_root: Path | None) -> str | None:
+    """Why the run's onset hint radius can't go with its out-root, or None. Stage files are reused by their inputs
+    alone, so a root made with one radius must never be run with another: `--onset-hint-radius` needs its own
+    `--out-root` (never the default root, which holds the default radius's runs), and a root that holds
+    HINT_FILE is run only with the radius written there."""
+    if hint is not None and not (math.isfinite(hint) and hint >= 0):
+        return f"--onset-hint-radius must be at least 0, not {hint}"
+    if hint is not None and (out_root is None or out_root.resolve() == default_root().resolve()):
+        return "--onset-hint-radius needs its own --out-root, not the default root"
+    marker = out_root / HINT_FILE if out_root is not None else None
+    if marker is None or not marker.is_file():
+        return None
+    made = marker.read_text(encoding="utf-8").strip()
+    try:
+        same = hint is not None and float(made) == hint
+    except ValueError:
+        same = False
+    return None if same else f"this out-root was made with --onset-hint-radius {made}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -378,6 +425,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--inputs", choices=("node", "true"), default="node")
     parser.add_argument("--interpreter", choices=("claude", "baseline"), default="claude")
     parser.add_argument("--held-out", action="store_true", help="the held-out run: exactly seeds 7500-7519")
+    parser.add_argument("--onset-held-out", action="store_true",
+                        help="the onset milestone's held-out run: seeds inside 8100-8199, zero calls")
     parser.add_argument("--workers", type=int, default=4, help="hymns interpreted at once")
     parser.add_argument("--jobs", type=int, default=1, help="processes for the audio half of the chain")
     parser.add_argument("--out-root", type=Path, default=None, help="default: <work>/slice-b")
@@ -385,6 +434,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="recordings folder; default HYMNSTRING_LLM_STORE, else <work>/llm")
     parser.add_argument("--dump", type=Path, default=None, help="JSON lines, one per phrase")
     parser.add_argument("--fresh", action="store_true", help="run every audio stage again")
+    parser.add_argument("--onset-hint-radius", type=float, default=None, metavar="S",
+                        help="the onset node's HINT_RADIUS_S (0: the soft syllable start off); needs --out-root, "
+                             "which then holds only runs with this radius")
     parser.add_argument("--max-calls", type=int, default=None,
                         help="cap on live Claude calls; required to record with --interpreter claude")
     parser.add_argument("--estimate", action="store_true",
@@ -400,8 +452,16 @@ def main(argv: list[str] | None = None) -> int:
         print("--count must be at least 1", file=sys.stderr)
         return 2
     seeds = list(range(args.first_seed, args.first_seed + args.count))
-    if not _seeds_allowed(seeds, args.held_out):
-        if args.held_out:
+    if args.interpreter == "claude" and any(s in ONSET_DEV or s in ONSET_HELD_OUT for s in seeds):
+        print("seeds 8000-8199 are zero-call ranges: use --interpreter baseline", file=sys.stderr)
+        return 2
+    if not _seeds_allowed(seeds, args.held_out, args.onset_held_out):
+        if args.held_out and args.onset_held_out:
+            print("--held-out and --onset-held-out cannot be used together", file=sys.stderr)
+        elif args.onset_held_out:
+            print(f"an onset held-out run needs seeds inside {ONSET_HELD_OUT.start}-{ONSET_HELD_OUT.stop - 1}, "
+                  f"not {seeds[0]}..{seeds[-1]}", file=sys.stderr)
+        elif args.held_out:
             print(f"a held-out run names exactly seeds {HELD_OUT.start}-{HELD_OUT.stop - 1} "
                   f"(--first-seed {HELD_OUT.start} --count {len(HELD_OUT)} --held-out), "
                   f"not {seeds[0]}..{seeds[-1]}", file=sys.stderr)
@@ -413,8 +473,17 @@ def main(argv: list[str] | None = None) -> int:
         print("recording with --interpreter claude needs --max-calls N", file=sys.stderr)
         return 2
     root = args.out_root or default_root()
+    refused = _hint_refusal(args.onset_hint_radius, args.out_root)
+    if refused:
+        print(refused, file=sys.stderr)
+        return 2
+    hint = args.onset_hint_radius
+    if hint is not None:
+        root.mkdir(parents=True, exist_ok=True)
+        (root / HINT_FILE).write_text(f"{hint}\n", encoding="utf-8")
+        onset_config.HINT_RADIUS_S = hint
     if args.estimate:
-        prepare(seeds, args.times, args.inputs, root, args.jobs, args.fresh)
+        prepare(seeds, args.times, args.inputs, root, args.jobs, args.fresh, hint_radius=hint)
         datas = []
         for seed in seeds:
             string, settings = slice_b_hymn(seed)
@@ -431,7 +500,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.time()
     dump: list = []
     summary = evaluate(seeds, args.times, args.inputs, args.interpreter, args.workers, root, recorder, args.jobs,
-                       args.held_out, dump, fresh=args.fresh)
+                       args.held_out, dump, fresh=args.fresh, hint_radius=hint)
     for line in report_lines(summary):
         print(line)
     print(f"wall time: {time.time() - started:.0f} s")

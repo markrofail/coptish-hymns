@@ -56,7 +56,9 @@ DEV2 = range(5200, 5300)  # a second dev range, spent as the first onset fix's h
 CHECK = range(5600, 5700)  # a check range, not tuned on: kept for a check of the stacked code with Claude
 HELD_OUT = range(4100, 4150)
 DEFAULT_CACHE = work_dir() / "interp-eval-cache"
-CACHE_VERSION = 4  # bump by hand when the audio chain (a node, or `_sing_and_hear`) changes what it finds
+# bump by hand when the audio chain (a node, or `_sing_and_hear`) changes what it finds. 5: the onset node's soft
+# syllable start (2026-12-23); its syllable times are exact here, so only the cue-free starts could differ
+CACHE_VERSION = 5
 
 
 def interpreter_hymn(seed: int) -> tuple[HymnString, SynthSettings]:

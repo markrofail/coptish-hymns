@@ -26,6 +26,29 @@ outside a vibrato span with a dip's shape is a re-sung note (SHAPE_MIN_DB, SHAPE
 SHAPE_CONTEXT_S), and the quiet floor is at most MAX_SPREAD_DB below the singing. With them, on dev 0-199: F1
 inside syllables 0.946 (was 0.940; precision 0.967, recall 0.926), all notes 0.964, breaths inside the text 0.978
 (unchanged, 349 of 350); re-sung recall 0.913 (1674 of 1833, was 1622).
+
+The soft syllable start of 2026-12-23 (the onset-robustness plan, D1-D3) added HINT_RADIUS_S and the CUE_ settings:
+a syllable start with no onset cue of its own moves to the nearest onset the node already finds within
+HINT_RADIUS_S, the moves chosen jointly. Figures from the planning spike on Slice B's dev hymns 8000-8049 (node
+inputs, baseline writer, tokens): with aligner-like times 0.6890 -> 0.7712; with synthesiser times 0.8626, identical,
+because exact starts sit on cues (cue-free: 0 of 953 starts on 4000-4049, 2 of 1813 on 5200-5299, 2 of 2103 on 0-199,
+none on 8000-8049; 4% to 27% on the five real recordings with aligner times). They are tuned only on dev 8000-8099,
+within the bounds given in their comments; the settings above, DIP_DB included, are left as they were.
+
+Results of the soft syllable start (HINT_RADIUS_S 0.25 and the CUE_ settings above). Aligner-like tokens, node inputs,
+baseline writer, matched/slots: dev 8000-8099 0.6843 -> 0.7686, +8.43 points; held-out 8100-8199 (run once) 0.6535 ->
+0.7435, +8.99. The same gain on a fixed denominator (the rule-off slots, so matched tokens only): dev +3.8 points,
+held-out +5.07 (949 more matched of 18727). The two differ because with the rule on the interpreter writes fewer extra
+tokens, so the slots shrink. The bar (+5.0 points) is the official figure. Synthesiser times: dev 0.8573 -> 0.8576,
+held-out 0.8335 -> 0.8334 (14432 -> 14431 of 17315). The node alone, synthetic seeds 0-199 and the fresh 8100-8199: F1
+inside syllables 0.9461 and 0.9592, identical with the rule off. Real recordings (cached tracks, aligner times): notes
+-0.6% to -5.4% in total, breaths unchanged, the Litany's pulse check newly fails (verse-4 median 1.993 -> 2.065; the
+controller's ruling Q1, within 2.10 and -6%; the owner never answered it and may overrule it), the Midnight Doxology's
+verse-3 median sits at 1.997 against 2.0. Counted over the notes detected inside syllables the drop is 0.7% to 26%
+(Conclusion 140 -> 131, Midnight 119 -> 108, Litany 84 -> 74, Introduction 46 -> 34, May 274 -> 272): about one note
+per moved start, the sliver note between a detected onset and a late aligner start. On the Doxologies' Conclusion the
+pulse unit moves from 0.164 s to 0.178 s. The strict alternative R 0.10, CUE_DB 3.0, CUE_CENTS 30 newly fails no real
+check and needs no exception, at +5.43 on dev against +8.43; the owner can weigh it.
 """
 
 RATE_HZ = 16000
@@ -123,3 +146,21 @@ PASS_SPEED_SHARE = 0.5
 PASS_REACH_S = 0.03
 # how far the pitch track may differ in length from the voice, or the syllables run past the track
 SLACK_S = 0.5
+# how far a cue-free syllable start may move to a detected onset, in seconds; 0 turns the rule off and gives the
+# node as it was before the rule. The strict alternative (R 0.10, CUE_DB 3.0, CUE_CENTS 30: no real check newly
+# fails, +5.43 dev) is not the default: its margin over the +5.0 bar was thin. Spike, aligner-like tokens: 0.7712 at 0.25, 0.7554 at 0.15 (where the
+# Introduction's real step check also newly fails). Bound 0.10 to 0.30
+HINT_RADIUS_S = 0.25
+# a start has a cue when, within this either side of it, a frame is unvoiced, the loudness dips by CUE_DB or the
+# steady pitch moves by CUE_CENTS. With the unvoiced test alone (R 0.25) the spike gave aligner-like 0.8158 but
+# synth 0.8490 and 3% to 14% fewer real notes, with three real pulse checks newly failing; with all three tests,
+# synth unchanged and 0.6% to 5.4% fewer real notes. Bound 0.02 to 0.05
+CUE_S = 0.03
+# the loudness dip that is a cue: the lowest frame within CUE_S of the start at least this far under the median
+# loudness within CUE_LEVEL_S of it. The spike's value; bound 1.5 to 3.0
+CUE_DB = 2.0
+# the move that is a cue: the steady pitch (vibrato taken out) at the cue window's last frame at least this far from
+# its first. The spike's value; bound 15 to 40
+CUE_CENTS = 25.0
+# how far either side of a start the median loudness for CUE_DB is taken. The spike's value; fixed
+CUE_LEVEL_S = 0.10
