@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from hymnstring.nodes.pulse_unit import config
-from hymnstring.nodes.pulse_unit.sections import cut
+from hymnstring.nodes.pulse_unit.sections import cut, merge_octaves
 from hymnstring.nodes.pulse_unit.unit import table
 
 MIX = [1] * 6 + [2] * 6 + [3] * 3 + [4] * 3 + [1 / 3] * 3
@@ -135,3 +135,52 @@ def test_an_inner_cut_leaves_inner_min_notes_on_each_side(monkeypatch):
             m.setattr(config, "INNER_MIN_NOTES", config.MIN_NOTES)
             old = _run(d, [])[1]
         assert len(old) == 1 and abs(old[0] - 26) <= 3, (seed, old)
+
+
+def _merge(d, firsts, keep=()):
+    d = np.asarray(d)
+    return merge_octaves(d, table(d), list(firsts), set(keep))
+
+
+def test_an_octave_cut_whose_faster_piece_favours_twice_its_unit_is_dropped():
+    """5242: one pace cut at x0.50 by an inner cut. Without the length prior the faster piece's durations fit twice
+    its unit better than its own (a 3.47 is out of range at half the unit), so the split rests on the prior alone."""
+    d = _case("SPLIT_5242")
+    starts, got = _run(d, [])
+    assert got == [47]
+
+    assert _merge(d, got) == []
+
+
+def test_a_cut_at_a_verse_start_or_long_pause_is_never_merged():
+    d = _case("SPLIT_5242")
+
+    assert _merge(d, [47], keep=[47]) == [47]
+
+
+def test_an_octave_cut_whose_faster_piece_fits_both_units_is_kept():
+    """A true change of pace x0.5 inside a verse, the faster verse of 1, 2 and 4 notes only: they sit on both units'
+    combs, so the durations can't tell its unit from twice it, and the cut stays."""
+    rng = np.random.default_rng(16)
+    slow = _verse(rng, 0.30, 60, 0.05)
+    fast = rng.choice([1, 1, 2, 2, 4], size=60) * 0.15 * rng.uniform(0.95, 1.05, size=60)
+    d = np.concatenate([slow, fast])
+    starts, got = _run(d, [])
+    assert len(got) == 1 and abs(got[0] - 60) <= 3
+
+    assert _merge(d, got) == got
+
+
+def test_a_cut_between_paces_not_an_octave_apart_is_kept():
+    rng = np.random.default_rng(12)
+    d = np.concatenate([_verse(rng, 0.2, 50, 0.05), _verse(rng, 0.3, 50, 0.05)])
+    starts, got = _run(d, [])
+    assert len(got) == 1
+
+    assert _merge(d, got) == got
+
+
+def test_the_octave_merge_can_be_turned_off(monkeypatch):
+    monkeypatch.setattr(config, "OCTAVE_EVIDENCE", float("inf"))
+
+    assert _merge(_case("SPLIT_5242"), [47]) == [47]

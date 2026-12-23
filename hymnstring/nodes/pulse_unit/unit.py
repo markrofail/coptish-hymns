@@ -1,6 +1,7 @@
 """The half-note unit from note durations: a maximum-likelihood fit over a log grid of units."""
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -40,9 +41,10 @@ def units() -> np.ndarray:
     return np.geomspace(config.UNIT_MIN_S, config.UNIT_MAX_S, config.GRID)
 
 
-def table(d: np.ndarray, sig: float | None = None) -> np.ndarray:
+def table(d: np.ndarray, sig: float | None = None, prior: Sequence[float] | None = None) -> np.ndarray:
     """Log-likelihood of each duration under each candidate unit, shape [len(d), GRID], with spread
-    `sig` in natural-log units (config.SIG, read at call time, when None).
+    `sig` in natural-log units (config.SIG, read at call time, when None) and weights `prior` over the lengths
+    (config.PRIOR when None; normalised here).
 
     A duration shorter than the shortest length or longer than the longest, at a candidate unit, never scores
     below config.TAIL_FLOOR there: a merged note, a long rest or a spurious split then costs a bounded amount, so
@@ -50,7 +52,7 @@ def table(d: np.ndarray, sig: float | None = None) -> np.ndarray:
     sig = config.SIG if sig is None else sig
     d = np.asarray(d, dtype=np.float64)
     lengths = np.array(config.LENGTHS, dtype=np.float64)
-    prior = np.array(config.PRIOR, dtype=np.float64)
+    prior = np.array(config.PRIOR if prior is None else prior, dtype=np.float64)
     prior /= prior.sum()
     shortest, longest = int(np.argmin(lengths)), int(np.argmax(lengths))
     log_len = np.log(lengths)[None, None, :]

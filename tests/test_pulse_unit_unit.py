@@ -157,3 +157,12 @@ def test_a_duration_outside_the_comb_scores_at_least_the_floor_and_one_between_t
     assert t[0, j] == pytest.approx(floor)
     assert t[1, j] == pytest.approx(floor)
     assert t[2, j] < floor - 10
+
+
+def test_table_takes_a_prior(monkeypatch):
+    d = _exact()[:20]
+    flat = (1.0,) * len(config.LENGTHS)
+    given = table(d, prior=flat)
+    monkeypatch.setattr(config, "PRIOR", flat)
+
+    assert np.array_equal(given, table(d))
