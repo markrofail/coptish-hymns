@@ -1,7 +1,5 @@
 import hashlib
 
-import numpy as np
-
 from hymnstring.contracts import SyllableTimes
 from hymnstring.contracts.audio import SyllableTime
 from hymnstring.nodes.lyric_aligner.evaluate import score_starts
@@ -56,21 +54,21 @@ def _truth(seed):
 
 
 def test_aligner_like_matches_the_aligner_error():
-    errors = []
-    within = []
+    """Pool the 100 recordings into one SyllableTimes (each laid after the last) and score it once with the
+    evaluator's own score_starts."""
+    pooled, taps, offset = [], [], 0.0
     for seed in range(7000, 7100):
         truth, duration = _truth(seed)
-        taps = [t.start_s for t in truth.syllable_times.syllables]
         got = aligner_like(truth.syllable_times, duration, seed)
-        errors += [abs(g.start_s - t) for g, t in zip(got.syllables, taps)]
-    score_all = np.array(errors)
-    assert 0.040 <= float(np.median(score_all)) <= 0.060
-    assert float(np.mean(score_all <= 0.250)) >= 0.95
-    # the same pooled figures through the evaluator's own scorer
-    truth, duration = _truth(7000)
-    s = score_starts(aligner_like(truth.syllable_times, duration, 7000),
-                     [t.start_s for t in truth.syllable_times.syllables])
-    assert s.count == len(truth.syllable_times.syllables)
+        for g, t in zip(got.syllables, truth.syllable_times.syllables):
+            pooled.append(SyllableTime(start_s=g.start_s + offset, end_s=g.end_s + offset,
+                                       syllable_index=len(pooled), confidence=g.confidence))
+            taps.append(t.start_s + offset)
+        offset += duration
+    score = score_starts(SyllableTimes(syllables=tuple(pooled), catch_all=()), taps)
+    assert score.count == len(taps) > 1000
+    assert 0.040 <= score.median_error_s <= 0.060
+    assert score.within_250 >= 0.95
 
 
 def test_aligner_like_is_a_valid_aligner_output():
