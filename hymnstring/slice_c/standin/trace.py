@@ -25,7 +25,7 @@ from hymnstring.contracts import (
     SyllableTimes,
 )
 from hymnstring.nodes.hazzat_interpreter.score import Token, matched_pairs
-from hymnstring.slice_c.standin.readings import Event, PhraseReading, syllable_tokens
+from hymnstring.slice_c.standin.readings import STAND_IN, Event, PhraseReading, syllable_tokens
 from hymnstring.slice_c.standin.settle import MATCH_S, RATIO, Settled
 
 BLAME_ORDER = ("lyric_aligner", "pitch_contour", "note_onsets", "pulse_unit", "step_size", "hazzat_interpreter")
@@ -83,15 +83,16 @@ class Check:
     chain: object
     reference: object
     tolerance: object
+    skipped: str | None = None  # why the check could not be made (no reference start); it never fires then
 
     def to_json(self) -> dict:
         return {"node": self.node, "fired": self.fired, "stage_file": self.stage_file, "chain": self.chain,
-                "reference": self.reference, "tolerance": self.tolerance}
+                "reference": self.reference, "tolerance": self.tolerance, "skipped": self.skipped}
 
     @staticmethod
     def from_json(data: dict) -> "Check":
         return Check(data["node"], data["fired"], data["stage_file"], data["chain"], data["reference"],
-                     data["tolerance"])
+                     data["tolerance"], data.get("skipped"))
 
 
 @dataclass(frozen=True)
@@ -234,7 +235,11 @@ def _aligner_check(run: RunFiles, starts: Sequence[float | None], s: int) -> Che
         ref.append(r)
         if c is not None and r is not None and abs(c - r) > ALIGNER_S + _EPS:
             fired = True
-    return Check("lyric_aligner", fired, "lyric_aligner.out.json", chain, ref, ALIGNER_S)
+    missing = [i for i, r in zip((s, s + 1), ref) if r is None and (i == s or _time_of(run, i) is not None)]
+    skipped = None if not missing else (
+        f"skipped: no reference start for syllable {', '.join(map(str, missing))} "
+        f"(untapped), so an aligner fault there is not detected")
+    return Check("lyric_aligner", fired, "lyric_aligner.out.json", chain, ref, ALIGNER_S, skipped)
 
 
 def _pitch_check(run: RunFiles, notes: list[tuple[float, float]]) -> Check:
@@ -356,6 +361,11 @@ def settled_from_json(data: dict) -> dict[str, Settled]:
     return {pid: Settled(d["phrase_id"], d["decided_by"],
                          None if d["reference"] is None else reading_from_json(d["reference"]),
                          d["notation"], d["accepted"], d["note"]) for pid, d in data.items()}
+
+
+def labelled(key: str, payload) -> dict:
+    """A review file's wrapper: the stand-in label, then the payload. The label is not part of what is compared."""
+    return {"label": STAND_IN, key: payload}
 
 
 def traces_json(traces: Sequence[Trace]) -> list[dict]:

@@ -44,6 +44,7 @@ from hymnstring.slice_c.standin.settle import (
 from hymnstring.slice_c.standin.trace import (
     BLAME_ORDER,
     TraceError,
+    labelled,
     load_run,
     settled_to_json,
     trace_all,
@@ -159,9 +160,9 @@ def _settle(args) -> int:
     records = with_causes(corrections(chain, settled, text), traces)
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
-    write_json(out / SETTLED, settled_to_json(settled))
+    write_json(out / SETTLED, labelled("phrases", settled_to_json(settled)))
     write_json(out / CORRECTIONS, [r.model_dump(mode="json") for r in records])
-    write_json(out / TRACES, traces_json(traces))
+    write_json(out / TRACES, labelled("traces", traces_json(traces)))
 
     figures = acceptance(chain, settled, text)
     by_how = Counter(s.decided_by for s in settled.values())
@@ -173,6 +174,8 @@ def _settle(args) -> int:
                       f"step ratio {pil.step_ratio:.3f} (bar {RATIO}): {'PASS' if pil.passes else 'FAIL'}")
     except SettleError as error:
         pilot_line = f"not available: {error}"
+    skipped = [f"{t.phrase_id} syllable {y.syllable}" for t in traces for y in t.syllables
+               for c in y.checks if c.skipped]
     sources = Counter()
     for pid, d in decisions.items():
         if d.choice in ("own", "none"):
@@ -190,6 +193,7 @@ def _settle(args) -> int:
         f"Pilot: {pilot_line}",
         "C's choices by source: " + (", ".join(f"{k} {v}" for k, v in sorted(sources.items())) or "none"),
         f"Corrections: {len(records)}",
+        "Skipped aligner checks (no reference start): " + (", ".join(skipped) or "none"),
         "Corrections by node: " + ", ".join(
             f"{node} {len(ids)}" + (f" ({', '.join(ids)})" if ids else "") for node, ids in by_node.items()),
         f"Stand-in string round trip: {_stand_in_round_trip(args.run, args.interpreter, chain, settled)}",

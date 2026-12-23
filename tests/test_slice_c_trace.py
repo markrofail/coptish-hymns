@@ -309,7 +309,9 @@ def test_settle_cli_writes_labelled_files(settled_run, capsys):
     records = read_json(review / "corrections.json")
     assert records and all(r["reviewer"] == STAND_IN and r["caused_by"] in BLAME_ORDER for r in records)
     assert {r["phrase_id"] for r in records} == {"p1"}
-    traces = read_json(review / "traces.json")
+    assert read_json(review / "traces.json")["label"] == STAND_IN
+    assert read_json(review / "settled.json")["label"] == STAND_IN
+    traces = read_json(review / "traces.json")["traces"]
     assert [t["phrase_id"] for t in traces] == ["p1"] and traces[0]["caused_by"] == records[0]["caused_by"]
     report = (review / "review_report.txt").read_text(encoding="utf-8").splitlines()
     assert "stand-in, not a cantor" in report[0]
@@ -317,7 +319,8 @@ def test_settle_cli_writes_labelled_files(settled_run, capsys):
     for needed in ("Acceptance", "Corrections by node", "Pilot", "C's choices by source", "Stand-in string"):
         assert needed in text
     assert "Settled by" in text and "unreviewed" in text
-    assert read_json(review / "settled.json")["p1"]["decided_by"] == "agreement"
+    assert read_json(review / "settled.json")["phrases"]["p1"]["decided_by"] == "agreement"
+    assert "Skipped aligner checks (no reference start): none" in text
     capsys.readouterr()
     assert standin_cli.main(done_args(run, review, reference)) == 0
     out = capsys.readouterr().out
@@ -348,7 +351,7 @@ def test_check_done_holds_and_fails(settled_run, tmp_path):
     # traces.json edited
     r3, v3 = copy_of(run, review, tmp_path, "edited")
     traces = read_json(v3 / "traces.json")
-    traces[0]["syllables"][0]["differing_tokens"] += 5
+    traces["traces"][0]["syllables"][0]["differing_tokens"] += 5
     (v3 / "traces.json").write_text(json.dumps(traces), encoding="utf-8")
     bad = check_done(r3, v3, starts, "baseline")
     assert not bad.holds and any("p1" in p and "traces.json" in p for p in bad.problems)
@@ -375,11 +378,60 @@ def test_check_done_holds_and_fails(settled_run, tmp_path):
 def test_more_than_two_unreviewed_phrases_is_a_problem(settled_run, tmp_path):
     run, review, starts, _ = settled_run
     r, v = copy_of(run, review, tmp_path, "unrev")
-    settled = read_json(v / "settled.json")
+    wrapper = read_json(v / "settled.json")
+    settled = wrapper["phrases"]
     for pid in ("p1", "p2"):
         settled[pid].update(decided_by="unreviewed", accepted=None, notation=None, reference=None)
     extra = dict(settled["p2"], phrase_id="p3")
     settled["p3"] = extra
-    (v / "settled.json").write_text(json.dumps(settled), encoding="utf-8")
+    (v / "settled.json").write_text(json.dumps({**wrapper, "phrases": settled}), encoding="utf-8")
     bad = check_done(r, v, starts, "baseline")
     assert any("unreviewed" in p for p in bad.problems)
+
+
+def test_unlabelled_review_files_are_a_problem(settled_run, tmp_path):
+    run, review, starts, _ = settled_run
+    for name in ("traces.json", "settled.json"):
+        r, v = copy_of(run, review, tmp_path, name)
+        data = read_json(v / name)
+        del data["label"]
+        (v / name).write_text(json.dumps(data), encoding="utf-8")
+        bad = check_done(r, v, starts, "baseline")
+        assert not bad.holds and any(name in p and "label" in p for p in bad.problems)
+        data["label"] = "a cantor"
+        (v / name).write_text(json.dumps(data), encoding="utf-8")
+        assert not check_done(r, v, starts, "baseline").holds
+
+
+def test_moves_only_differing_does_not_blame_the_pulse_unit(tmp_path):
+    # the syllable differs only in a move, so a wrong unit is no reason to blame the pulse
+    run, ref, starts = make_run(tmp_path, moved(P1, 2, 3))
+    trace = trace_phrase(with_half(run, 0.164), "p1", ref, starts)
+    check = checks_of(trace, 2)["pulse_unit"]
+    assert not check.fired and check.chain["lengths_differ"] is False
+    assert node_of(trace, 2) == "hazzat_interpreter"
+
+
+def test_lengths_only_differing_does_not_blame_the_step(tmp_path):
+    run, ref, starts = make_run(tmp_path, longer(P1, 2))
+    for step in (None, 40.0):
+        trace = trace_phrase(with_step(run, step), "p1", ref, starts)
+        check = checks_of(trace, 2)["step_size"]
+        assert not check.fired and check.chain["moves_differ"] is False
+        assert node_of(trace, 2) == "hazzat_interpreter"
+
+
+def test_an_untapped_reference_start_is_a_recorded_skip(tmp_path):
+    run, ref, starts = make_run(tmp_path, longer(P1, 1))
+    shifted = with_time(run, 1, 0.4)
+    gap = [None if i == 1 else t for i, t in enumerate(starts)]
+    trace = trace_phrase(shifted, "p1", ref, gap)
+    check = checks_of(trace, 1)["lyric_aligner"]
+    assert not check.fired and check.skipped and "syllable 1" in check.skipped and check.reference[0] is None
+    assert node_of(trace, 1) == "hazzat_interpreter"
+    # tapped: not skipped
+    assert checks_of(trace_phrase(shifted, "p1", ref, starts), 1)["lyric_aligner"].skipped is None
+    # an untapped next syllable is recorded too
+    nxt = trace_phrase(run, "p1", ref, [None if i == 2 else t for i, t in enumerate(starts)])
+    assert "syllable 2" in checks_of(nxt, 1)["lyric_aligner"].skipped
+    assert Trace.from_json(json.loads(json.dumps(trace.to_json()))) == trace

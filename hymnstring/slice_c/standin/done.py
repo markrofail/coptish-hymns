@@ -54,6 +54,16 @@ def _load(path: Path, problems: list[str], what: str):
         return None
 
 
+def _unwrap(data, key: str, name: str, problems: list[str]):
+    """The payload of a labelled review file; a missing or wrong stand-in label is a problem."""
+    if data is None:
+        return None
+    if not isinstance(data, dict) or data.get("label") != STAND_IN or key not in data:
+        problems.append(f"{name}: not labelled {STAND_IN!r} with a {key!r} field")
+        return data.get(key) if isinstance(data, dict) else None
+    return data[key]
+
+
 def check_done(run: Path, review: Path, starts: Sequence[float | None], interpreter: str = "claude") -> DoneReport:
     run, review = Path(run), Path(review)
     folder = run / interpreter
@@ -81,7 +91,7 @@ def check_done(run: Path, review: Path, starts: Sequence[float | None], interpre
                 problems.append(f"{check.phrase_id}: fails the round trip but the review page does not flag it")
 
     # 2. each correction names a node, and the traces agree
-    raw_traces = _load(review / TRACES, problems, "traces")
+    raw_traces = _unwrap(_load(review / TRACES, problems, "traces"), "traces", TRACES, problems)
     raw_traces = raw_traces if isinstance(raw_traces, list) else []
     by_phrase = {t.get("phrase_id"): t for t in raw_traces if isinstance(t, dict)}
     raw_records = _load(review / CORRECTIONS, problems, "corrections")
@@ -118,7 +128,7 @@ def check_done(run: Path, review: Path, starts: Sequence[float | None], interpre
                 problems.append(f"{pid}: the trace cites the stage file {name}, which is not in {run}")
 
     # 4. the traces recomputed from the files equal traces.json
-    settled_raw = _load(review / SETTLED, problems, "settled")
+    settled_raw = _unwrap(_load(review / SETTLED, problems, "settled"), "phrases", SETTLED, problems)
     settled = None
     if isinstance(settled_raw, dict):
         try:
