@@ -294,6 +294,40 @@ def test_the_short_pass_can_be_switched_off(monkeypatch):
     assert find_vibrato(hz(short_note(0.3, 5.0)), HOP) == ()
 
 
+@pytest.mark.parametrize("cents, spans", [
+    (lambda: np.concatenate([steady(0.6, 200.0), sine(1.0, 5.5, 100.0), steady(0.6)]),
+     [(0.6, 1.71, 5.5379, 94.7254)]),
+    (lambda: np.concatenate([short_note(0.3, 5.0), sine(1.0, 6.0, 120.0), steady(0.5, 300.0)]),
+     [(1.22, 2.29, 6.0609, 115.9925)]),
+    (lambda: np.concatenate([sine(0.8, 6.5, 80.0), silence(0.1), sine(1.2, 4.8, 140.0, cents=300.0)]),
+     [(0.0, 0.8, 6.5517, 78.6283), (0.9, 2.1, 4.7655, 134.4709)]),
+    (lambda: steady(2.0) + np.random.default_rng(0).normal(0, 25.0, frames(2.0)), []),
+])
+def test_with_the_short_pass_off_the_spans_are_the_long_pass_alone(cents, spans, monkeypatch):
+    """With SHORT_PASS off, find_vibrato gives exactly what it gave before the short pass existed: these spans are
+    the detector's at 3d33ce8^ (checked equal there), pinned so an edit to the shared helpers can't move them."""
+    monkeypatch.setattr(vibrato, "SHORT_PASS", False)
+    found = find_vibrato(hz(cents()), HOP)
+    assert len(found) == len(spans)
+    assert [x for v in found for x in (v.start_s, v.end_s)] == pytest.approx([x for a, b, _, _ in spans for x in (a, b)],
+                                                                             abs=1e-9)
+    assert [x for v in found for x in (v.rate_hz, v.width_cents)] == pytest.approx(
+        [x for _, _, r, w in spans for x in (r, w)], abs=1e-4)
+
+
+def test_a_short_candidate_partly_over_a_long_span_is_dropped_whole(monkeypatch):
+    """The short pass only adds where the long pass found nothing: a short candidate that overlaps a long span at
+    all is dropped, not trimmed, and one clear of it is kept."""
+    cents = np.concatenate([steady(0.6, 200.0), sine(1.0, 5.5, 100.0), steady(0.6)])
+    monkeypatch.setattr(vibrato, "SHORT_PASS", False)
+    (long,) = find_vibrato(hz(cents), HOP)
+    partly = Vibrato(start_s=long.end_s - 0.05, end_s=long.end_s + 0.15, rate_hz=6.0, width_cents=90.0)
+    clear = Vibrato(start_s=long.end_s + 0.2, end_s=long.end_s + 0.4, rate_hz=6.0, width_cents=90.0)
+    monkeypatch.setattr(vibrato, "_short_vibratos_in", lambda run, offset, hop_s: [partly, clear])
+    monkeypatch.setattr(vibrato, "SHORT_PASS", True)
+    assert find_vibrato(hz(cents), HOP) == (long, clear)
+
+
 def test_under_one_cycle_is_not_vibrato():
     assert find_vibrato(hz(short_note(0.13, 5.5)), HOP) == ()
 

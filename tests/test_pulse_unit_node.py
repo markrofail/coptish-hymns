@@ -228,4 +228,4 @@ def test_a_true_change_of_x0_5_whose_notes_fit_both_units_still_splits():
     """Seed 4 of the x0.5 inner changes: the faster verse has no 1/4, 1/3 or 3 notes, so its durations fit twice its
     unit as well as its own (0.0006 per note apart, without the length prior), as a run of fast notes in one pace
     would. The octave merge must leave it: OCTAVE_EVIDENCE 0 would merge it."""
-    assert 4 not in _splits(0.5, seeds=[4])
+    assert _splits(0.5, seeds=[4]) == []  # `_splits` gives the seeds that miss the split: seed 4 does not

@@ -243,8 +243,26 @@ def test_a_dip_shaped_notch_under_4_db_outside_a_vibrato_is_a_resung_note(depth_
 def test_a_dip_under_4_db_in_a_wandering_loudness_is_no_note():
     # the loudness jitters by about 1 dB a frame around it, so a 3.8 dB dip is not 4 times deeper than that
     assert _dipped(3.8, jitter_db=1.0) == []
-    [(cause, start)] = _dipped(5.0, jitter_db=1.0)  # DIP_DB's rule alone, as before
+    [(cause, start)] = _dipped(5.0, jitter_db=1.0)  # 5 dB is past DIP_DB: a note with no shape test, as before
     assert cause == "resung" and start == pytest.approx(1.0)
+
+
+def test_the_jitter_rule_rejects_a_dip_that_wanders_by_under_a_db(monkeypatch):
+    # 0.7 to 0.8 dB of jitter (sd) around 3.5 to 3.8 dB dips: each has a dip's shape and depth, and only the jitter
+    # rule (SHAPE_JITTER times the jitter) keeps it out; a looser rule, 3.5 or 3.0, would make both notes
+    cases = ((3.8, 0.8), (3.5, 0.7))
+    assert all(_dipped(depth, jitter_db=jitter) == [] for depth, jitter in cases)
+    for looser in (3.5, 3.0):
+        monkeypatch.setattr(config, "SHAPE_JITTER", looser)
+        assert all(len(_dipped(depth, jitter_db=jitter)) == 1 for depth, jitter in cases), looser
+
+
+def test_a_dip_needs_4_db_to_be_a_note_without_its_shape():
+    # the onset plan's bound: a dip with no shape test is at least 4 dB deep; under it only the shape rule, from
+    # SHAPE_MIN_DB, admits a dip, and SHAPE_MIN_DB = DIP_DB turns that rule off exactly
+    assert config.DIP_DB >= 4.0
+    assert config.DIP_DB_VIBRATO >= config.DIP_DB
+    assert 3.0 <= config.SHAPE_MIN_DB < config.DIP_DB
 
 
 def test_a_one_frame_dip_under_4_db_is_no_note():
@@ -254,6 +272,13 @@ def test_a_one_frame_dip_under_4_db_is_no_note():
 
 def test_a_dip_under_3_db_is_no_note():
     assert _dipped(2.8) == []
+
+
+def test_with_shape_min_db_at_dip_db_the_shape_rule_is_off(monkeypatch):
+    monkeypatch.setattr(config, "SHAPE_MIN_DB", config.DIP_DB)
+    assert _dipped(3.8) == [] and _dipped(3.2) == []
+    [(cause, start)] = _dipped(4.2)  # DIP_DB's own rule is unchanged
+    assert cause == "resung" and start == pytest.approx(1.0)
 
 
 def test_a_shaped_dip_under_4_db_inside_a_vibrato_is_no_note():

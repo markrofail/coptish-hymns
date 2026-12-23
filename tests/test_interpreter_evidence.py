@@ -257,6 +257,10 @@ def test_slope_glide_uses_only_the_moves_the_hymn_specifies():
     # kept: 40, 60, 80 -> the 75th percentile (linear) is 70
     assert hymn_slope_glide([row]) == 70
     assert hymn_slope_glide([row, [_cand(1), _cand(2, move=1.0, glide=100)]]) == 85  # 75th percentile of 40, 60, 80, 100: not rounded to 10 ms
+    # 75th percentile of 13, 22, 35, 42 is 36.75: whole ms, so 37
+    odd = [_cand(1), *(_cand(n, move=1.0, glide=g) for n, g in enumerate((13, 22, 35, 42), 2))]
+    g = hymn_slope_glide([odd])
+    assert g == 37 and isinstance(g, int)
 
 
 def test_slope_glide_is_none_without_a_specified_move():
@@ -471,8 +475,9 @@ def test_glide_time_of_a_slide_is_measured_between_frames(slide_ms, phase_ms):
     start = 0.2 + phase_ms / 1000
     data = _track(start, slide_ms / 1000)
     a, b = _notes(start + slide_ms / 1000)
-    # the glide is the time spent in the middle half of the move: half the slide's own time
-    assert _glide_ms(data, a, b, STEP) == pytest.approx(slide_ms / 2, abs=5)
+    # the glide is the time spent in the middle half of the move: half the slide's own time (12.5, 20 and 30 ms
+    # read 12 to 14, 19 and 29 to 30 at these phases)
+    assert _glide_ms(data, a, b, STEP) == pytest.approx(slide_ms / 2, abs=2)
 
 
 @pytest.mark.parametrize("phase_ms", [0, 2, 5, 8])
@@ -493,7 +498,8 @@ def test_glide_time_is_not_a_multiple_of_the_hop():
 
     data = _track(0.2, 0.025)
     a, b = _notes(0.225)
-    assert _glide_ms(data, a, b, STEP) % 10 != 0
+    glide = _glide_ms(data, a, b, STEP)
+    assert glide % 10 != 0 and glide == pytest.approx(12.5, abs=2)
 
 
 def test_glide_time_survives_an_unvoiced_frame_inside_the_move():
@@ -510,10 +516,10 @@ def test_glide_at_the_start_and_end_of_the_track():
 
     early = _track(0.0, 0.04, n=30)  # the slide starts on the first frame
     a, b = _notes(0.04, end_s=0.3)
-    assert _glide_ms(early, a, b, STEP) == pytest.approx(20, abs=5)
-    late = _track(0.2, 0.04, n=24)  # the track stops 30 ms after the slide
-    a, b = _notes(0.24, end_s=0.24)
-    assert _glide_ms(late, a, b, STEP) == pytest.approx(20, abs=5)
+    assert _glide_ms(early, a, b, STEP) == pytest.approx(20, abs=2)
+    late = _track(0.2, 0.04, n=28)  # the slide ends at 0.24 s and the track's last frame is at 0.27 s, 30 ms later
+    a, b = _notes(0.24, end_s=0.27)
+    assert _glide_ms(late, a, b, STEP) == pytest.approx(20, abs=2)
 
 
 def test_glide_with_one_frame_for_each_note():
