@@ -646,14 +646,35 @@ Each batch follows the same steps:
   - Fill in the batch log.
 - [ ] **Step 5: Run the whole suite**: `.venv/bin/python -m pytest -q` → all pass. Then commit: "Interpreter: held-out result and docs", plus the attribution lines.
 
-## Batch log (filled in during Tasks 9–10)
+## Batch log
 
-| Batch | Date | Seeds | Estimate (calls, in/out tokens) | Live calls | Thinking tokens (mean/min) | Parse | Tokens | Pass (judged / all) |
+Dates are 2026-12-22 except C1 and B4 (2026-12-23). Code commits are the code each batch was recorded on (B0's is the Task 8 commit, inferred from the ledger order; B3 shares B2's code). "Baseline" is the zero-call baseline on the same seeds, on node inputs unless marked true. Tokens are correct/slots.
+
+| Batch | Seeds | Code | Live calls | Parse | Tokens | Pass (judged/all) | Baseline, same seeds | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B0 | | 4000 | | | | | | |
-| B1 | | 4001–4010 | | | | | | |
-| R | | | | | | | | |
-| B2 | | 4011–4025 | | | | | | |
-| B3 | | 4001–4005 (true) | | | | | | |
-| B4 | | 4100–4149 | | | | | | |
-| Total | | | | | | | | |
+| B0 | 4000 | f392f93 | 4 | 4/4 | 93/98 = 0.949 | 4/4 | — | smoke run; thinking on (mean 704) |
+| B1 | 4001–4010 | 6713486 | 44 | 40/40 | 706/814 = 0.867 | 39/40 | 702/826 = 0.850 | below 90%; Claude +1.7; analysis led to R1, R2 |
+| R1 | 4002–4003, 4005–4006, 4009 | 582000c | 24 | — | 335/391 = 0.857 (B1, same seeds: 320/391 = 0.818) | 20/20 | — | slope glide and expect; revision cap 60 |
+| R2 | 4002, 4004–4006, 4010 | e96386d | 23 | — | 347/414 = 0.838 (B1, same seeds: 330/414 = 0.797) | 20/20 | — | voiced-to and gap lines; contour-inside removed (precision 1/3); 47 of 60 revision calls used |
+| B2 | 4011–4025 | e96386d | 62 | 60/60 | 1042/1315 = 0.792 | 60/60 | 1019/1329 = 0.767 (true 1125/1329 = 0.847) | dev, below 90%; node losses 212 of 273 (pulse 125, onsets 58, pitch 29); led to the pulse fix |
+| B3 | 4011–4015, true inputs | e96386d | 20 | 20/20 | 373/445 = 0.838 | 20/20 | true 348/452 = 0.770 | measures the interpreter without step/pulse errors; B2 on the same seeds 326/445 = 0.733 |
+| B2b | 4026–4037 | dc1d200 | 52 | 48/48 | 815/975 = 0.836 | 47/48 | node 0.793, true 0.805 | dev with the fixed pulse; Claude +4.3; stop for the owner |
+| C1 | 5600–5611 | 800dc93 | 49 | 48/48 | 948/1053 = 0.900 | 48/48 | 934/1067 = 0.875 | check, not the gate; go |
+| B4 | 4100–4149 (held-out, once) | 800dc93 | 214 | 200/200 | 3695/4193 = 0.881 | 196/196 (199/200) | node 3605/4247 = 0.849 (true 0.866) | the gate; all bars hold at 85% |
+
+Total live calls: 492 of 500 (4 + 44 + 24 + 23 + 62 + 20 + 52 + 49 + 214). The replay checks of B1, B2, B3, B2b, C1 and B4 were identical with 0 live calls at the time. The later request-text change (M4) means B0–B2b recordings replay only at facd7b3.
+
+### Evidence push (node fixes, after B2b)
+
+Owner decision 2026-12-22 ("Keep 90%, fix nodes"): the Done-when stayed at 90% and the nodes were fixed. The proxy was the zero-call baseline's token accuracy on node inputs, pooled over 150 hymns (dev 4000–4049 plus dev set 2, 5200–5299), 0.8317 at the start of the push. The glide, pulse octave and short vibrato figures were each measured alone against that 0.8317.
+
+| Fix | Commit | Pooled proxy |
+| --- | --- | --- |
+| Note onsets: slide arrival, breath under echo, DIP_DB 4.0 | a0efc84 | dev 4000–4049 0.842 → 0.868 (pooled 0.832 after, with 5200–5299) |
+| Glide timing below the 10 ms hop | e93c07e | 0.8317 → 0.8391 (mostly proxy-only for the baseline's 15 ms rule) |
+| Pulse octave merge | 8b628a3 | 0.8317 → 0.8363 |
+| Short vibrato (sine-fit pass) | 3d33ce8 | 0.8317 → 0.8451 |
+| Note onsets, second pass: shaped dips | 40bf99b | stacked 0.8570 → 0.8625 |
+| Step/evidence crash fix (no step found) | 9924016, d35661d | fresh 5700–5799 pool 0.8242 → 0.8396 |
+
+The stacked proxy (0.8625) missed the raised gate of 0.876, and fresh seeds read about 0.82–0.84, so the work stopped for the owner. Owner decision 2026-12-23 ("85% now, 90% later"): the Done-when is 85% of tokens; 90% is revisited once hand-tapped real notes exist. Slice B's 90% bar (PLAN.md Phase 4) is untouched and goes to the owner at the Phase 3→4 gate.
