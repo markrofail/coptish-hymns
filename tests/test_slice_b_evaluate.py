@@ -312,6 +312,14 @@ def test_rerun_in_replay_makes_no_calls(monkeypatch, tmp_path):
     ["--first-seed", "7500", "--count", "10", "--held-out"],
     ["--first-seed", "7501", "--count", "20", "--held-out"],
     ["--first-seed", "7000", "--count", "0"],
+    ["--first-seed", "8000", "--count", "5"],
+    ["--first-seed", "8000", "--count", "5", "--interpreter", "claude", "--estimate"],
+    ["--first-seed", "8090", "--count", "20", "--interpreter", "baseline"],
+    ["--first-seed", "8100", "--interpreter", "baseline"],
+    ["--first-seed", "8000", "--interpreter", "baseline", "--onset-held-out"],
+    ["--first-seed", "8100", "--interpreter", "baseline", "--onset-held-out", "--held-out"],
+    ["--first-seed", "8200", "--interpreter", "baseline"],
+    ["--first-seed", "8195", "--count", "10", "--interpreter", "baseline", "--onset-held-out"],
 ])
 def test_cli_refuses_seeds_outside_the_ranges(monkeypatch, capsys, argv):
     def never(*a, **kw):
@@ -321,6 +329,19 @@ def test_cli_refuses_seeds_outside_the_ranges(monkeypatch, capsys, argv):
     monkeypatch.setattr(ev, "prepare", never)
     assert main(argv) == 2
     assert capsys.readouterr().err.strip()
+
+
+def test_cli_runs_the_baseline_on_the_onset_ranges(monkeypatch, capsys):
+    seen = []
+
+    def fake(seeds, *a, **kw):
+        seen.append(list(seeds))
+        return Summary(times="synth", inputs="node", writer="baseline", held_out=False, hymns=(), calls=0)
+
+    monkeypatch.setattr(ev, "evaluate", fake)
+    main(["--first-seed", "8000", "--count", "2", "--interpreter", "baseline"])
+    main(["--first-seed", "8100", "--count", "2", "--interpreter", "baseline", "--onset-held-out"])
+    assert seen == [[8000, 8001], [8100, 8101]]
 
 
 def test_cli_bad_arguments_exit_2(capsys):

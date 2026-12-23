@@ -8,12 +8,20 @@ from hymnstring.nodes.pulse_unit.evaluate import WOBBLES, synthetic_text
 from hymnstring.nodes.step_size.evaluate import DRIFTS
 from hymnstring.notation import parse_hymn
 from hymnstring.slice_b.hymns import (
-    DEV, HELD_OUT, MIN_SYLLABLE_S, PHRASES, aligner_like, slice_b_hymn,
+    DEV, HELD_OUT, MIN_SYLLABLE_S, ONSET_DEV, ONSET_HELD_OUT, PHRASES, aligner_like, slice_b_hymn,
 )
 from hymnstring.synth import true_values
 from hymnstring.synth.score import build_score
 
 PINNED_SHA256 = "727531efb03b2ceaf6ef53a7a267f8c54bebe402ec3048b04be02103a79a250a"
+
+
+def test_onset_ranges_are_8000_to_8199():
+    assert ONSET_DEV == range(8000, 8100) and ONSET_HELD_OUT == range(8100, 8200)
+    for r in (ONSET_DEV, ONSET_HELD_OUT):
+        for other in (DEV, HELD_OUT, range(8200, 8300)):
+            assert not set(r) & set(other)
+    assert not set(ONSET_DEV) & set(ONSET_HELD_OUT)
 
 
 def test_every_hymn_has_eight_lines_in_two_verses():

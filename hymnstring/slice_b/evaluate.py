@@ -54,7 +54,7 @@ from hymnstring.nodes.pulse_unit.evaluate import score as pulse_score
 from hymnstring.nodes.step_size.evaluate import score as step_score
 from hymnstring.notation import parse_hymn
 from hymnstring.slice_b.chain import Inputs, Times, _interpreter_input, default_root, hear, judge, recording
-from hymnstring.slice_b.hymns import DEV, HELD_OUT, slice_b_hymn
+from hymnstring.slice_b.hymns import DEV, HELD_OUT, ONSET_DEV, ONSET_HELD_OUT, slice_b_hymn
 from hymnstring.slice_b.score import start_error
 
 TOKEN_BAR = 0.85  # owner's decision of 2026-12-23, the same bar as the interpreter
@@ -364,10 +364,14 @@ def report_lines(summary: Summary) -> list[str]:
     return lines
 
 
-def _seeds_allowed(seeds: list[int], held_out: bool) -> bool:
+def _seeds_allowed(seeds: list[int], held_out: bool, onset_held_out: bool = False) -> bool:
+    if held_out and onset_held_out:
+        return False
     if held_out:
         return seeds == list(HELD_OUT)
-    return all(s in DEV for s in seeds)
+    if onset_held_out:
+        return all(s in ONSET_HELD_OUT for s in seeds)
+    return all(s in DEV for s in seeds) or all(s in ONSET_DEV for s in seeds)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -378,6 +382,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--inputs", choices=("node", "true"), default="node")
     parser.add_argument("--interpreter", choices=("claude", "baseline"), default="claude")
     parser.add_argument("--held-out", action="store_true", help="the held-out run: exactly seeds 7500-7519")
+    parser.add_argument("--onset-held-out", action="store_true",
+                        help="the onset milestone's held-out run: seeds inside 8100-8199, zero calls")
     parser.add_argument("--workers", type=int, default=4, help="hymns interpreted at once")
     parser.add_argument("--jobs", type=int, default=1, help="processes for the audio half of the chain")
     parser.add_argument("--out-root", type=Path, default=None, help="default: <work>/slice-b")
@@ -400,8 +406,16 @@ def main(argv: list[str] | None = None) -> int:
         print("--count must be at least 1", file=sys.stderr)
         return 2
     seeds = list(range(args.first_seed, args.first_seed + args.count))
-    if not _seeds_allowed(seeds, args.held_out):
-        if args.held_out:
+    if args.interpreter == "claude" and any(s in ONSET_DEV or s in ONSET_HELD_OUT for s in seeds):
+        print("seeds 8000-8199 are zero-call ranges: use --interpreter baseline", file=sys.stderr)
+        return 2
+    if not _seeds_allowed(seeds, args.held_out, args.onset_held_out):
+        if args.held_out and args.onset_held_out:
+            print("--held-out and --onset-held-out cannot be used together", file=sys.stderr)
+        elif args.onset_held_out:
+            print(f"an onset held-out run needs seeds inside {ONSET_HELD_OUT.start}-{ONSET_HELD_OUT.stop - 1}, "
+                  f"not {seeds[0]}..{seeds[-1]}", file=sys.stderr)
+        elif args.held_out:
             print(f"a held-out run names exactly seeds {HELD_OUT.start}-{HELD_OUT.stop - 1} "
                   f"(--first-seed {HELD_OUT.start} --count {len(HELD_OUT)} --held-out), "
                   f"not {seeds[0]}..{seeds[-1]}", file=sys.stderr)

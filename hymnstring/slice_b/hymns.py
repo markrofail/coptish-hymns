@@ -1,6 +1,7 @@
 """Slice B's hymns: eight phrases in two tempo-and-step sections, and syllable times made to err like the aligner.
 
 Seeds 7000-7099 are the dev range, 7500-7519 the held-out range.
+Seeds 8000-8099 and 8100-8199 are the onset milestone's dev and held-out ranges (zero Claude calls).
 """
 
 import random
@@ -18,6 +19,8 @@ PHRASES = 8
 SECTION_PHRASES = 4
 DEV = range(7000, 7100)
 HELD_OUT = range(7500, 7520)
+ONSET_DEV = range(8000, 8100)  # the onset milestone's zero-call dev range
+ONSET_HELD_OUT = range(8100, 8200)  # its held-out range (zero-call, run once)
 ALIGNER_SCALE_S = 0.072  # Laplace scale of the aligner's start error (median |error| = scale * ln 2, about 50 ms)
 MIN_SYLLABLE_S = 0.02
 
