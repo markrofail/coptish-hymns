@@ -407,3 +407,69 @@ def test_unknown_backend_is_refused(tmp_path, monkeypatch):
 def test_default_runner_is_guarded(tmp_path, claude_code):
     with pytest.raises(pytest.fail.Exception):
         Recorder(tmp_path, mode="record").ask_json("n", "s", "u", SCHEMA)
+
+
+class DyingFile:
+    """A file that dies after writing a few characters, as a kill during the write would leave it."""
+
+    def __init__(self, real):
+        self.real = real
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.real.close()
+        return False
+
+    def write(self, text):
+        self.real.write(text[:10])
+        self.real.flush()
+        raise OSError("killed during the write")
+
+
+def test_a_write_that_dies_leaves_no_truncated_recording(tmp_path, claude_code, monkeypatch):
+    """Recordings are written whole or not at all (a temporary file in the same directory, then a rename): a
+    recording already at the path is never left truncated, and a call whose write died is asked again."""
+    import os
+    from hymnstring.llm import client
+    recorder = Recorder(tmp_path, mode="record", run=None)
+    path = tmp_path / f"n-{recorder.key('s', 'u', SCHEMA)[:16]}.json"
+    whole = json.dumps({"key": "k", "response": {"text": json.dumps({"greeting": "earlier"})}})
+    good = FakeRun()
+
+    def racing(argv, **kwargs):  # another worker finishes the same call while this one waits
+        path.write_text(whole, encoding="utf-8")
+        return good(argv, **kwargs)
+
+    real_fdopen = os.fdopen
+    monkeypatch.setattr(client.os, "fdopen", lambda fd, *a, **kw: DyingFile(real_fdopen(fd, *a, **kw)))
+    with pytest.raises(OSError, match="killed"):
+        Recorder(tmp_path, mode="record", run=racing).ask_json("n", "s", "u", SCHEMA)
+    assert path.read_text(encoding="utf-8") == whole
+    assert [p.name for p in tmp_path.iterdir()] == [path.name]  # no temporary file left behind
+
+    path.unlink()
+    with pytest.raises(OSError, match="killed"):
+        Recorder(tmp_path, mode="record", run=FakeRun()).ask_json("n", "s", "u", SCHEMA)
+    assert list(tmp_path.iterdir()) == []  # nothing half-written: replay misses, and a record run asks again
+    with pytest.raises(ReplayMiss):
+        Recorder(tmp_path, mode="replay").ask_json("n", "s", "u", SCHEMA)
+
+
+def test_a_recording_is_renamed_into_place(tmp_path, claude_code, monkeypatch):
+    import os
+    from hymnstring.llm import client
+    moves = []
+    real_replace = os.replace
+
+    def spy(src, dst):
+        moves.append((Path(src).parent, Path(dst)))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(client.os, "replace", spy)
+    got = Recorder(tmp_path, mode="record", run=FakeRun()).ask_json("n", "s", "u", SCHEMA)
+    (path,) = tmp_path.glob("n-*.json")
+    assert moves == [(tmp_path, path)]
+    assert got == {"greeting": "hi"} and json.loads(path.read_text(encoding="utf-8"))["key"]
+    assert path.read_text(encoding="utf-8").endswith("\n")
