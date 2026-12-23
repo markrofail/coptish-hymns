@@ -1,0 +1,46 @@
+# Slice B (synthetic audio through the whole chain)
+
+Slice B sings a known eight-phrase string with the synthesiser, runs the audio through pitch, onsets, pulse, step, the pattern miner, the interpreter, the round-trip check and the review page, and scores the output string against the one it started from. Its bar is 85% of tokens correct, judged on synthesiser syllable times, node inputs and the held-out seeds, with Claude as the writer. The plan is `docs/superpowers/plans/2026-12-23-slice-b.md`.
+
+## Commands
+
+One hymn, through the chain:
+
+```
+python -m hymnstring.slice_b.chain --string <string.json> --settings <settings.json> --out <folder> \
+    [--times synth|aligner|aligner-like] [--inputs node|true] [--interpreter baseline|claude] [--max-calls N] [--fresh]
+```
+
+The evaluation over many seeds:
+
+```
+python -m hymnstring.slice_b.evaluate --first-seed 7000 --count 50 --interpreter baseline --jobs 4 \
+    --dump <work>/slice-b-logs/z1.jsonl
+```
+
+`--estimate` prints what a Claude run would cost without calling anything. `--held-out` runs exactly seeds 7500-7519.
+
+## Stages and the gate
+
+- `--times synth`: syllable times from the synthesiser. **This is the gate.**
+- `--times aligner`: the real MMS aligner. The synthesiser sings every syllable on "ah", so this measures wiring, not alignment. No bar.
+- `--times aligner-like`: synthesiser times with Laplace error (scale 0.072 s). No bar; it shows what syllable-time error costs the onset node.
+- `--inputs true` swaps pulse and step for the truth. A reference, never the gate.
+
+The owner's ruling (2026-12-23): the bar is judged on synthesiser times only. Making the onset node tolerate syllable-time error is proposed as a milestone before Slice C.
+
+## Work folder and reuse
+
+Each hymn has a folder `<out-root>/<seed>/` (default `<work>/slice-b`) with one `<stage>.in.json` and `<stage>.out.json` per node. A stage is reused only when its input is byte-identical and the folder's `version.txt` equals `CHAIN_VERSION` (`hymnstring/slice_b/stages.py`). Bump `CHAIN_VERSION` by hand when a node changes what it finds, or pass `--fresh` to rerun every audio stage. `version.txt` is written only when all of a folder's stages finish. The interpreter is never reused: replay makes it free.
+
+## Recording rules
+
+Only the controller records Claude answers, with `HYMNSTRING_LLM=record` and `--max-calls N` (required; the ceiling for Slice B is 300). Calls go through Claude Code on the owner's Pro login. Subagents run zero-call (`--interpreter baseline`) or replay only. Dev seeds are 7000-7099; the held-out run (7500-7519) happens once, on the final code, and a second one needs the owner's ruling.
+
+## Resume after a usage limit
+
+A usage limit marks its hymn `limit`, any other failed call `error`; no new hymn starts after either. The run prints "unfinished" and gives no verdict. Run the same command again: recorded answers replay for free and the stage files are reused. A resumed held-out run is the same run.
+
+## Zero-call figures
+
+See the "Figures" table in the `hymnstring.slice_b` package docstring (Z1-Z5, baseline writer, seeds 7000-7049).
