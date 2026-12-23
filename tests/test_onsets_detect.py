@@ -7,6 +7,7 @@ from onset_helpers import sung
 from hymnstring.contracts import NoteStarts, PitchTrack, SyllableTimes
 from hymnstring.contracts.audio import NoteStart, SyllableTime, Vibrato
 from hymnstring.contracts.base import TimeSpan
+from hymnstring.nodes.note_onsets import config
 from hymnstring.nodes.note_onsets.config import RATE_HZ
 from hymnstring.nodes.note_onsets.detect import note_starts
 from hymnstring.nodes.note_onsets.evaluate import score_breaths
@@ -150,6 +151,108 @@ def test_quick_alternating_notes():
     assert [start for _, start in got] == pytest.approx([0.5, 0.75, 1.0, 1.25], abs=0.04)
 
 
+@pytest.mark.parametrize("slope_s", [0.04, 0.08, 0.12])
+def test_a_slide_is_timed_at_its_end_not_part_way(slope_s):
+    # the pitch is within 0.3 of the move from the new level 0.3 of a linear slide early; the slide's end is
+    # extrapolated from where it is 0.7 and 0.3 of the way
+    [(cause, start)] = _inside(_detect("p1 ltr: a:4 ^ 4", slope_s=slope_s))
+    assert cause == "pitch_change" and start == pytest.approx(1.0, abs=0.012)
+
+
+def _steps(*notes, slide_share=0.5, slide_s=np.inf):
+    """A track of (cents, seconds) notes at 130 Hz, each sliding linearly into the next over its last
+    `slide_share`, or `slide_s` if shorter, so a short note's plateau is shorter than a held stretch."""
+    edges = np.cumsum([0.0] + [seconds for _, seconds in notes])
+    t = np.arange(round(edges[-1] / HOP)) * HOP
+    level = np.zeros(len(t))
+    for k, (c, seconds) in enumerate(notes):
+        inside = (t >= edges[k] - 1e-9) & (t < edges[k + 1] - 1e-9)
+        nxt = notes[k + 1][0] if k + 1 < len(notes) else c
+        glide = min(slide_share * seconds, slide_s) if k + 1 < len(notes) else 0.0
+        along = np.clip((t[inside] - (edges[k + 1] - glide)) / glide, 0.0, 1.0) if glide else 0.0
+        level[inside] = c + (nxt - c) * along
+    return _track(130 * 2 ** (level / 1200))
+
+
+@pytest.fixture
+def passing_notes(monkeypatch):
+    monkeypatch.setattr(config, "PASSING_NOTES", True)
+
+
+def _run():
+    """60 ms notes that slide over their last half hold for one frame, too short for a held stretch."""
+    track = _steps((0, 0.5), (150, 0.06), (300, 0.06), (450, 0.38), slide_s=0.03)
+    return _inside(note_starts(track, np.full(len(track.f0_hz), -10.0), _syllables((0.0, 1.0))))
+
+
+def test_short_passing_notes_inside_a_run_are_found(passing_notes):
+    got = _run()
+    assert [cause for cause, _ in got] == ["pitch_change"] * 3
+    assert [start for _, start in got] == pytest.approx([0.5, 0.56, 0.62], abs=0.015)
+
+
+def test_passing_notes_are_off_by_default():
+    [(cause, start)] = _run()  # only the arrival at the last note's level
+    assert cause == "pitch_change" and start == pytest.approx(0.62, abs=0.015)
+    assert config.PASSING_NOTES is False
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_a_slow_slide_is_one_note(on, monkeypatch):
+    # a 0.3 s slide over three levels, with a little jitter, has no passing note in it
+    monkeypatch.setattr(config, "PASSING_NOTES", on)
+    track = _steps((0, 0.5), (450, 0.5), slide_share=0.6)
+    jitter = np.random.default_rng(1).normal(0.0, 3.0, len(track.f0_hz))
+    track = _track(np.array(track.f0_hz) * 2 ** (jitter / 1200))
+    got = _inside(note_starts(track, np.full(len(track.f0_hz), -10.0), _syllables((0.0, 1.0))))
+    assert [cause for cause, _ in got] == ["pitch_change"]
+    assert got[0][1] == pytest.approx(0.5, abs=0.015)
+
+
+def _dipped(depth_db, vibrato=False):
+    """2 s of one held pitch at a steady -10 dB, with a 30 ms dip of `depth_db` at 1.0 s."""
+    energy = np.full(200, -10.0)
+    energy[98:103] -= depth_db * np.array([0.3, 0.8, 1.0, 0.8, 0.3])
+    spans = [Vibrato(start_s=0.2, end_s=1.8, rate_hz=5.5, width_cents=100.0)] if vibrato else []
+    track = _track([150.0] * 200, vibrato=spans)
+    return _inside(note_starts(track, energy, _syllables((0.0, 2.0))))
+
+
+def test_a_shallow_dip_outside_a_vibrato_is_a_resung_note():
+    # echo fills a re-sung note's dip to 3 to 5 dB; away from a vibrato, so shallow a dip is rarely anything else
+    [(cause, start)] = _dipped(4.2)
+    assert cause == "resung" and start == pytest.approx(1.0)
+
+
+def test_a_vibrato_needs_a_deeper_dip():
+    # a vibrato under echo ripples the loudness by 3 to 6 dB, so a dip inside a vibrato span must be deeper
+    assert _dipped(4.2, vibrato=True) == []
+    [(cause, start)] = _dipped(5.5, vibrato=True)
+    assert cause == "resung" and start == pytest.approx(1.0)
+
+
+def test_a_dip_under_4_db_is_no_note():
+    assert _dipped(3.8) == []
+
+
+def test_under_echo_a_breath_starts_where_the_voice_stops():
+    # the echo's tail stays above the quiet threshold for a while after the voice stops; the track is already
+    # unvoiced there
+    samples, truth = sung("p1 ltr: a:4 .4 4", echo_rt60_s=1.2)
+    track = truth.pitch_track
+    got = note_starts(track, _energy(samples, track), truth.syllable_times)
+    [breath] = got.breaths
+    assert breath.start_s == pytest.approx(1.0, abs=0.02)
+    assert breath.end_s == pytest.approx(2.0, abs=0.02)
+
+
+def test_a_loud_unvoiced_stretch_before_a_breath_stays_out_of_it():
+    # as loud as the singing in the loudness band, so not an echo's tail
+    got = _hand_built(("tone", 1.0), ("loud", 0.15), ("silence", 0.5), ("tone", 1.0))
+    [breath] = got.breaths
+    assert breath.start_s == pytest.approx(1.15, abs=0.02)
+
+
 def test_a_new_syllable_is_its_own_note():
     got = _detect("p1 ltr: a:4 e:4")  # the synthesiser dips at the second syllable
     assert [(n.cause, n.start_s, n.syllable_index) for n in got.notes] == [
@@ -167,15 +270,15 @@ def _tone(seconds):
 
 
 def _hand_built(*parts, syllables=None, noise_db=None):
-    """Stretches of ("tone" | "noise" | "silence", seconds), voiced at 150 Hz only in the tone. One
+    """Stretches of ("tone" | "noise" | "loud" | "silence", seconds), voiced at 150 Hz only in the tone. One
     syllable over all of it unless `syllables` gives (start, end) spans; `noise_db` adds noise throughout."""
     rng = np.random.default_rng(0)
     rms = np.sqrt(np.mean(_tone(1.0) ** 2))
     pieces, f0 = [], []
     for kind, seconds in parts:
         size = round(seconds * RATE_HZ)
-        pieces.append({"tone": _tone(seconds), "noise": rng.normal(0.0, rms, size),
-                       "silence": np.zeros(size)}[kind])
+        noise = rng.normal(0.0, rms, size)  # "loud" is as loud as the tone in the loudness band
+        pieces.append({"tone": _tone(seconds), "noise": noise, "loud": 2.5 * noise, "silence": np.zeros(size)}[kind])
         f0 += [150.0 if kind == "tone" else None] * round(seconds / HOP)
     samples = np.concatenate(pieces)
     if noise_db is not None:
