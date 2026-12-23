@@ -307,11 +307,21 @@ def _hymn_line(h: HymnRow, synth_times: bool) -> str:
     return f"seed {h.seed}: done, {figures}"
 
 
+def _seed_set(summary: Summary) -> str:
+    """The header's name for the seeds: the onset sets (8000-8099 dev, 8100-8199 held-out) by their range."""
+    seeds = [h.seed for h in summary.hymns]
+    if seeds and all(s in ONSET_HELD_OUT for s in seeds):
+        return "onset held-out"
+    if seeds and all(s in ONSET_DEV for s in seeds):
+        return "onset dev"
+    return "held-out" if summary.held_out else "dev"
+
+
 def report_lines(summary: Summary) -> list[str]:
     """The report. While any hymn is unfinished, the bars are not judged and there is no verdict."""
     synth_times = summary.times == "synth"
     lines = [f"times: {summary.times}; inputs: {summary.inputs}; interpreter: {summary.writer}; "
-             f"seeds: {'held-out' if summary.held_out else 'dev'}"]
+             f"seeds: {_seed_set(summary)}"]
     lines.extend(_hymn_line(h, synth_times) for h in summary.hymns)
     rows = _phrases(summary)
     hist = {1: 0, 2: 0, 3: 0}

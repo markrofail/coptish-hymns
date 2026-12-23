@@ -137,6 +137,15 @@ def test_reference_runs_are_labelled():
     assert verdict_line(gate) == "verdict: all bars hold"
 
 
+def test_report_header_names_the_onset_seed_sets():
+    def header(seed, held_out):
+        return report_lines(summary([hymn([phrase(seed=seed)], seed=seed)], held_out=held_out))[0]
+    assert header(7000, False).endswith("seeds: dev")
+    assert header(7500, True).endswith("seeds: held-out")
+    assert header(8000, False).endswith("seeds: onset dev")
+    assert header(8150, False).endswith("seeds: onset held-out")
+
+
 def test_report_lines_name_the_figures():
     rows = [hymn([phrase(), phrase(tries=2, matched=9, join_right=False), phrase(tries=3, parsed=False,
                                                                                 passed=False, join_right=None)]),

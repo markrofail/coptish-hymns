@@ -40,7 +40,7 @@ ties go to staying, then to the earlier onset, the earlier syllables first. A mo
 confidence; a syllable that ended where the next began ends where the next now begins, and any other keeps its end,
 but never before its new start plus one frame. Breaths are found on the text as given; the rest runs on the re-timed
 syllables. With HINT_RADIUS_S at 0, or when nothing moves, the output is the node's as before the rule. Exact
-syllable times sit on cues, so the synthesiser's are left as they are.
+syllable times sit on cues almost always, so the synthesiser's are left as they are.
 
 The other notes are kept only inside a syllable's (re-timed) window, away from its start, so nothing is reported
 before the first syllable's start; a start moved earlier than its given time takes its window with it, so it may
@@ -73,8 +73,11 @@ Known limits of the soft syllable start (2026-12-23):
   effect on real audio is unmeasured beyond the Claude-read starts (their median error stays 50 ms and 60 ms).
 - Exact syllable times sit on cues almost always, not always: 2 of 3651 synthesiser starts on 8000-8099 and 1 on the
   interpreter's proxy hymns move (0.12 s once), changing one phrase by 4 tokens.
-- On the five real recordings, with the rule on, notes fall 0.6% to 5.4%. The Litany's pulse check newly fails
-  (verse-4 median 1.993 -> 2.065, notes -5.4%), allowed by ruling Q1; the Midnight Doxology's verse-3 median is 1.997
+- On the five real recordings, with the rule on, total notes fall 0.6% to 5.4%; counted over the notes detected
+  inside syllables they fall 0.7% to 26%, about one note per moved start (the sliver note between a detected onset and a
+  late aligner start), and the Conclusion's pulse unit moves from 0.164 s to 0.178 s. The Litany's pulse check newly fails
+  (verse-4 median 1.993 -> 2.065, notes -5.4%), by the controller's ruling Q1 (the owner never answered it and may
+  overrule it; the strict setting R 0.10, CUE_DB 3.0, CUE_CENTS 30 newly fails no real check, at +5.43 against +8.43); the Midnight Doxology's verse-3 median is 1.997
   against 2.0.
 - Figures: aligner-like tokens, matched/slots, +8.43 points on dev 8000-8099 and +8.99 on the held-out 8100-8199 (on
   the rule-off slots, +3.8 and +5.07); synthesiser times unchanged within 0.0002; the node's F1 inside syllables is

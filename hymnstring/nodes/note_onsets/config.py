@@ -42,9 +42,13 @@ held-out +5.07 (949 more matched of 18727). The two differ because with the rule
 tokens, so the slots shrink. The bar (+5.0 points) is the official figure. Synthesiser times: dev 0.8573 -> 0.8576,
 held-out 0.8335 -> 0.8334 (14432 -> 14431 of 17315). The node alone, synthetic seeds 0-199 and the fresh 8100-8199: F1
 inside syllables 0.9461 and 0.9592, identical with the rule off. Real recordings (cached tracks, aligner times): notes
--0.6% to -5.4%, breaths unchanged, the Litany's pulse check newly fails (verse-4 median 1.993 -> 2.065; allowed by the
-owner's ruling Q1 within 2.10 and -6%), the Midnight Doxology's verse-3 median sits at 1.997 against 2.0. The stricter
-setting R 0.10, CUE_DB 3.0, CUE_CENTS 30 passes every real check with no exception, at +5.43 on dev.
+-0.6% to -5.4% in total, breaths unchanged, the Litany's pulse check newly fails (verse-4 median 1.993 -> 2.065; the
+controller's ruling Q1, within 2.10 and -6%; the owner never answered it and may overrule it), the Midnight Doxology's
+verse-3 median sits at 1.997 against 2.0. Counted over the notes detected inside syllables the drop is 0.7% to 26%
+(Conclusion 140 -> 131, Midnight 119 -> 108, Litany 84 -> 74, Introduction 46 -> 34, May 274 -> 272): about one note
+per moved start, the sliver note between a detected onset and a late aligner start. On the Doxologies' Conclusion the
+pulse unit moves from 0.164 s to 0.178 s. The strict alternative R 0.10, CUE_DB 3.0, CUE_CENTS 30 newly fails no real
+check and needs no exception, at +5.43 on dev against +8.43; the owner can weigh it.
 """
 
 RATE_HZ = 16000

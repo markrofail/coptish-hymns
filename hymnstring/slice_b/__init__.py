@@ -46,7 +46,8 @@ References from the onset milestone (2026-12-23; zero-call, baseline writer, nod
     held-out, real aligner 8100-8119  on 729/3821 = 0.190; seed 8112 crashes on the evidence ContractError below
 
 The recorded Claude answers for 7500-7519 no longer replay when the stage files are rerun (CHAIN_VERSION 2 changes the
-onset node's output); they replay only from the old stage files. Replaying the held-out batch needs the old files.
+onset node's output); they replay only with the old code (CHAIN_VERSION 1, b565023) and the old stage files. Do not rerun 7500-7519 with
+this code: it overwrites the old stage files, and the recorded answers would no longer match.
 
 Z1 is the go/no-go proxy (go at 0.82 or more). Claude has added +2.5 to +4.3 points over the baseline writer on the
 interpreter's hymns, which projects Z1 to about 86-88%. Z3 has one crash (seed 7008; 8 phrases): the baseline phrase
@@ -66,8 +67,10 @@ Known limits:
   out of scope.
 - The aligner-like stage still loses about 10 points to syllable-time error (0.743 against 0.833 on the held-out
   8100-8199, with the soft syllable start; 0.653 without it). The soft start's real-audio benefit is unmeasured beyond
-  the Claude-read starts, where the median error stays at 50 ms and 60 ms. On real recordings the rule drops 0.6% to
-  5.4% of notes, and the Litany's pulse check newly fails (verse-4 median 1.993 -> 2.065), allowed by ruling Q1.
+  the Claude-read starts, where the median error stays at 50 ms and 60 ms. On real recordings the rule drops total
+  notes by 0.6% to 5.4% (0.7% to 26% counted over the notes detected inside syllables, about one per moved start), the
+  Conclusion's pulse unit moves 0.164 s -> 0.178 s, and the Litany's pulse check newly fails (verse-4 median 1.993 ->
+  2.065), by the controller's ruling Q1 (the owner never answered it; the strict setting newly fails no real check).
 
 Deferred from the Task 6 review: the Z1-Z5 page checks were all ok except Z3 seed 7008 (the crash above). Z1's wall time
 was 120 s, and its unchanged rerun took 35 s with identical figures (stage files reused).
