@@ -328,3 +328,64 @@ def test_cli_claude_without_recordings_is_unfinished_with_no_call(case, capsys):
     assert (case.out / "claude" / "hazzat_interpreter.in.json").is_file()
     assert not (case.out / "claude" / "page.html").exists()
     assert read_json(case.out / "claude" / "summary.json")["status"] == "unrecorded"
+
+
+def test_default_out_gives_an_empty_or_non_ascii_slug_a_digest_suffix(monkeypatch, tmp_path):
+    monkeypatch.setenv("HYMNSTRING_WORK", str(tmp_path / "work"))
+    names = ["ختام.wav", "ⲧⲉⲛⲟⲩⲱϣ.wav", "Ünïcode Hymn.wav"]
+    outs = []
+    for number, name in enumerate(names):
+        audio = tiny_wav(tmp_path / name, 0.5, hz=200.0 + 50 * number)
+        out = chain.default_out(audio)
+        assert out.parent == tmp_path / "work" / "slice-c"
+        assert out.name.endswith("-" + stages.audio_digest(audio)[:8]), out.name
+        assert out.name.startswith("recording-") or out.name.startswith("n-code-hymn-")
+        outs.append(out)
+    assert len(set(outs)) == 3
+    assert chain.default_out(tmp_path / "ختام.wav") == outs[0]  # the same file, the same folder
+    # an ASCII name is unchanged
+    assert chain.default_out(tmp_path / "Plain Name.wav").name == "plain-name"
+
+
+def test_check_default_out_names_another_recording(case, tmp_path):
+    hear(case.wav, case.hymn, case.out, store=case.store)
+    chain.check_default_out(case.out, case.wav)
+    other = tiny_wav(tmp_path / "x" / "hymn.wav", case.seconds, hz=300.0)
+    with pytest.raises(InputError, match="pass --out"):
+        chain.check_default_out(case.out, other)
+    copy = tmp_path / "y" / "copy.wav"
+    copy.parent.mkdir()
+    copy.write_bytes(case.wav.read_bytes())
+    chain.check_default_out(case.out, copy)  # the same content moved is the same recording
+    chain.check_default_out(tmp_path / "nothing-here", other)
+
+
+def test_pronunciation_runs_again_when_the_guard_says_the_store_lacks_recordings(case, monkeypatch, tmp_path):
+    hear(case.wav, case.hymn, case.out, store=case.store)
+    ran = spy_runs(monkeypatch)
+    hear(case.wav, case.hymn, case.out, store=tmp_path / "empty", after_text=lambda text: False)
+    assert ran == []
+    with pytest.raises(Exception):  # an empty store in replay: pronunciation runs, finds no recording
+        hear(case.wav, case.hymn, case.out, store=tmp_path / "empty", after_text=lambda text: True)
+    assert ran == ["pronunciation"]
+
+
+def test_audio_digest_is_written_only_after_the_last_audio_stage(case, monkeypatch):
+    hear(case.wav, case.hymn, case.out, store=case.store)
+    tiny_wav(case.wav, case.seconds, hz=330.0)
+    from hymnstring.nodes import step_size
+    from hymnstring.harness import Node
+    old = step_size.NODE
+
+    def boom(given):
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(step_size, "NODE", Node(old.name, old.input, old.output, boom))
+    with pytest.raises(stages.StageFailed):
+        hear(case.wav, case.hymn, case.out, store=case.store)
+    assert not (case.out / "audio.sha256").exists()
+    monkeypatch.setattr(step_size, "NODE", old)
+    ran = spy_runs(monkeypatch)
+    hear(case.wav, case.hymn, case.out, store=case.store)
+    assert ran == list(STAGES[2:])
+    assert (case.out / "audio.sha256").read_text(encoding="utf-8").strip() == stages.audio_digest(case.wav)

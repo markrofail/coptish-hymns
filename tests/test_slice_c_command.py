@@ -4,6 +4,7 @@ import subprocess
 
 import pytest
 
+from hymnstring.contracts import HymnText
 from hymnstring.harness import ContractError, Node
 from hymnstring.llm import LLMError, ReplayMiss
 from hymnstring.llm import config as llm_config
@@ -129,7 +130,9 @@ def test_unrecorded_pronunciation_is_unfinished_in_replay(case, monkeypatch, cap
     assert code == 3, printed
     assert f"unfinished: unrecorded: pronunciation: {needed} words have no recording" in printed
     assert "HYMNSTRING_LLM=record" in printed and "--max-calls" in printed
-    assert f"{RESUME}; this folder's runs have made 0 live calls, so pass --max-calls with what is left" in printed
+    assert RESUME not in printed
+    assert ("to record the missing answers, run the same command with HYMNSTRING_LLM=record and --max-calls N "
+            "(see --estimate); this folder's runs have made 0 live calls") in printed
     summary = read_json(case.out / "claude" / "summary.json")
     assert summary["status"] == "unrecorded" and summary["live_calls"] == 0 and "page" not in summary
     assert not (case.out / "pronunciation.in.json").exists()
@@ -346,3 +349,44 @@ def test_an_interrupted_run_logs_its_live_calls(case, monkeypatch):
     [run] = runs(case.out)
     assert run["status"] == "crash" and "interrupted" in run["message"] and run["live_calls"] == 2
     assert command.folder_live_calls(case.out) == 2
+
+
+def test_a_text_prep_refusal_is_bad_input_not_a_crash(case, monkeypatch, capsys):
+    for text in ("English title\n" + case.hymn.text, case.hymn.text.replace("ⲁ", "1", 1)):
+        path = case.out.parent / "bad.txt"
+        path.write_text(text, encoding="utf-8")
+        code = command.main(cli(case, "--text", str(path), "--interpreter", "baseline"))
+        captured = capsys.readouterr()
+        assert code == 2, captured
+        assert captured.err.startswith("the text: ") and "crash" not in captured.err
+        assert "Traceback" not in captured.err
+        assert runs(case.out) == [] and not (case.out / "baseline" / "summary.json").exists()
+    old = case.out.parent / "old.json"
+    old.write_text(HymnText(text=case.hymn.text, tradition="old_bohairic").model_dump_json(), encoding="utf-8")
+    code = command.main(cli(case, "--text", str(old), "--interpreter", "baseline"))
+    err = capsys.readouterr().err
+    assert code == 2 and err.startswith("the text: ") and "old_bohairic" in err and runs(case.out) == []
+
+
+def test_default_out_refuses_a_folder_holding_another_recording(case, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("HYMNSTRING_WORK", str(tmp_path / "work"))
+    other = tmp_path / "Hymn.wav"
+    other.write_bytes(case.wav.read_bytes())
+    mine = tmp_path / "other" / "HYMN.wav"
+    mine.parent.mkdir()
+    from tests.slice_c_helpers import tiny_wav
+    tiny_wav(mine, case.seconds, hz=330.0)
+    base = ["--text", str(case.text_path), "--store", str(case.store), "--interpreter", "baseline"]
+    assert command.main(["--audio", str(other), *base]) == 0
+    capsys.readouterr()
+    folder = command.default_out(other)
+    assert command.main(["--audio", str(other), *base]) == 0  # the same recording again is fine
+    runs_before = runs(folder)
+    capsys.readouterr()
+    code = command.main(["--audio", str(mine), *base])
+    err = capsys.readouterr().err
+    assert code == 2 and "pass --out" in err and str(other.resolve()) in err and "Traceback" not in err
+    assert runs(folder) == runs_before
+    assert command.main(["--audio", str(mine), *base, "--estimate"]) == 2  # the estimate is refused too
+    capsys.readouterr()
+    assert command.main(["--audio", str(mine), *base, "--out", str(tmp_path / "mine")]) == 0  # --out is trusted

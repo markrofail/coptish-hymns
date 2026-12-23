@@ -51,6 +51,7 @@ from hymnstring.slice_c.chain import (
     InputError,
     Judged,
     check_audio,
+    check_default_out,
     default_out,
     every_phrase_passes_or_is_flagged,
     hear,
@@ -188,7 +189,7 @@ def run_hymn(audio: Path, hymn_text: HymnText, out: Path, *, interpreter: str, s
     started = _now()
     seen: dict = {}  # the prepared text and K, once text prep has run; "passed" once the guards have passed
 
-    def guard(text: PreparedText) -> None:
+    def guard(text: PreparedText) -> bool:
         needed = pronunciation_calls_needed(text, store)
         seen.update(text=text, needed=needed)
         if record and max_calls is None and (interpreter == "claude" or needed > 0):
@@ -205,6 +206,7 @@ def run_hymn(audio: Path, hymn_text: HymnText, out: Path, *, interpreter: str, s
             raise ReplayMiss(
                 f"pronunciation: {needed} words have no recording; run with HYMNSTRING_LLM=record and --max-calls N "
                 f"(N ≥ {needed} plus the interpreter's calls)")
+        return needed > 0  # recording: run pronunciation even if its old output is there
 
     def pronunciation_calls() -> int:
         return seen["needed"] - pronunciation_calls_needed(seen["text"], store) if "needed" in seen else 0
@@ -309,6 +311,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         hymn_text = read_text(args.text, args.tradition)
         out = Path(args.out if args.out is not None else default_out(args.audio)).resolve()
+        if args.out is None:
+            check_default_out(out, args.audio)
         store = Path(args.store) if args.store is not None else default_store()
         if args.estimate:
             for line in estimate_lines(args.audio, hymn_text, out, store=store, library=args.library,
@@ -330,8 +334,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if outcome.status in UNFINISHED:
         print(f"unfinished: {outcome.status}: {outcome.message}")
-        print("rerun the same command to resume: recorded answers replay free and stage files are reused; "
-              f"this folder's runs have made {folder_calls} live calls, so pass --max-calls with what is left")
+        if outcome.status == "unrecorded":
+            print("to record the missing answers, run the same command with HYMNSTRING_LLM=record and "
+                  f"--max-calls N (see --estimate); this folder's runs have made {folder_calls} live calls")
+        else:
+            print("rerun the same command to resume: recorded answers replay free and stage files are reused; "
+                  f"this folder's runs have made {folder_calls} live calls, so pass --max-calls with what is left")
         return 3
 
     heard, judged = outcome.heard, outcome.judged

@@ -6,6 +6,8 @@ the interpreter with the writer it is given, then the final round trip, the revi
 with files under `<folder>/<interpreter>`. A phrase is a text line (D4).
 """
 
+import hashlib
+import json
 import re
 import shlex
 import sys
@@ -93,9 +95,39 @@ def read_text(path: Path, tradition: str) -> HymnText:
 
 def default_out(audio: Path) -> Path:
     """`work_dir()/slice-c/<slug>`: the slug is the audio stem, lowercased, with each run of characters other than
-    a-z and 0-9 made one `-` (none at either end)."""
-    slug = re.sub(r"[^a-z0-9]+", "-", Path(audio).stem.lower()).strip("-") or "recording"
+    a-z and 0-9 made one `-` (none at either end). A stem with no such letters (`recording`), or with any
+    non-ASCII character, gets `-<first 8 hex of the audio digest>`, so two such recordings don't share a folder."""
+    audio = Path(audio)
+    slug = re.sub(r"[^a-z0-9]+", "-", audio.stem.lower()).strip("-")
+    if not slug or not audio.stem.isascii():
+        try:
+            digest = stages.audio_digest(audio)
+        except OSError:
+            digest = hashlib.sha256(audio.stem.encode("utf-8")).hexdigest()
+        slug = f"{slug or 'recording'}-{digest[:8]}"
     return work_dir() / "slice-c" / slug
+
+
+def check_default_out(out: Path, audio: Path) -> None:
+    """InputError when `out` already holds a different recording: its `separation.in.json` names another path and
+    `audio.sha256` is missing or another digest. For a folder chosen by default only; an explicit `--out` is trusted."""
+    in_path = Path(out) / "separation.in.json"
+    if not in_path.is_file():
+        return
+    try:
+        held = json.loads(in_path.read_text(encoding="utf-8"))["recording"]["path"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    audio = Path(audio)
+    if Path(held) == audio.resolve():
+        return
+    digest_path = Path(out) / "audio.sha256"
+    try:
+        same = digest_path.read_text(encoding="utf-8").strip() == stages.audio_digest(audio)
+    except OSError:
+        same = False
+    if not same:
+        raise InputError(f"{out} already holds another recording ({held}); pass --out for this recording")
 
 
 @dataclass(frozen=True)
@@ -132,7 +164,9 @@ def hear(audio: Path, hymn_text: HymnText, folder: Path, *, store: Path, library
     JSON may not show the change: a Voice holds only a path and a duration). Separation also reruns when the
     recording's digest differs from `audio.sha256`. The recording is probed first, so a bad one leaves no file.
     `after_text`, if given, sees the prepared text after text prep and before any later stage; what it raises
-    passes through, so the command's guards can stop the run there."""
+    passes through, so the command's guards can stop the run there. A true answer forces the pronunciation stage
+    to run (its store lacks recordings, so a reused output would never get them). `audio.sha256` is written after
+    the last stage that hears the audio, so an interrupted run can't mark the audio current."""
     audio, folder = Path(audio), Path(folder)
     check_audio(audio)
     folder.mkdir(parents=True, exist_ok=True)
@@ -145,18 +179,21 @@ def hear(audio: Path, hymn_text: HymnText, folder: Path, *, store: Path, library
         dirty = dirty or ran
         return output
 
-    prepared = stage("text_prep", text_prep.NODE, hymn_text.model_dump(mode="json"))
+    try:
+        prepared = stage("text_prep", text_prep.NODE, hymn_text.model_dump(mode="json"))
+    except ContractError as error:  # the text's rules refuse it: bad input, not a crash
+        raise InputError(f"the text: {_one_line(error)}") from error
     text = PreparedText.model_validate(prepared)
-    if after_text is not None:
-        after_text(text)
+    force_pronunciation = after_text(text) if after_text is not None else False
     with _store(Path(store)):
-        sounds = stage("pronunciation", pronunciation.NODE, prepared)
+        sounds = stage("pronunciation", pronunciation.NODE, prepared, force=bool(force_pronunciation))
 
     digest_path, digest = folder / "audio.sha256", stages.audio_digest(audio)
     changed = not digest_path.is_file() or digest_path.read_text(encoding="utf-8").strip() != digest
     voice = stage("separation", separation.NODE,
                   {"recording": {"path": str(audio.resolve())}, "backend": "bypass"}, force=changed)
-    digest_path.write_text(digest + "\n", encoding="utf-8")
+    if changed:
+        digest_path.unlink(missing_ok=True)
 
     track = stage("pitch_contour", pitch_contour.NODE, voice)
     times = stage("lyric_aligner", lyric_aligner.NODE, {"voice": voice, "sounds": sounds})
@@ -164,6 +201,9 @@ def hear(audio: Path, hymn_text: HymnText, folder: Path, *, store: Path, library
     pulse = stage("pulse_unit", pulse_unit.NODE,
                   {"voice": voice, "text": prepared, "syllable_times": times, "note_starts": notes})
     step = stage("step_size", step_size.NODE, {"pitch_track": track, "note_starts": notes, "pulse_unit": pulse})
+    temporary = digest_path.with_name(digest_path.name + ".tmp")
+    temporary.write_text(digest + "\n", encoding="utf-8")
+    temporary.replace(digest_path)
 
     try:
         entry = Library(library).lookup(text) if library is not None else None
