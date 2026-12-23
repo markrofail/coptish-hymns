@@ -79,6 +79,78 @@ def test_no_new_hymn_starts_after_the_cap(monkeypatch, tmp_path):
     assert summ.calls == rec.calls == 1
 
 
+def failing_run(stdout="", returncode=0, raises=None):
+    def run(argv, input=None, **kw):
+        if raises is not None:
+            raise raises
+        return subprocess.CompletedProcess(argv, returncode, stdout=stdout, stderr="boom")
+    return run
+
+
+@pytest.mark.parametrize("run, status, reason", [
+    (failing_run(returncode=1), "error", "exited with code 1"),
+    (failing_run(raises=subprocess.TimeoutExpired("claude", 900)), "error", "timed out"),
+    (failing_run(stdout="not json"), "error", "not JSON"),
+    (failing_run(stdout=json.dumps({"is_error": True, "result": "Invalid API key · Please run /login"}),
+                 returncode=1), "error", "/login"),
+    (failing_run(stdout=json.dumps({"is_error": True, "result": "Claude usage limit reached"}), returncode=1),
+     "limit", "usage limit"),
+])
+def test_after_a_call_failure_or_a_limit_no_new_hymn_starts(monkeypatch, tmp_path, run, status, reason):
+    """Each refused or failed call is counted once; the hymns after it are not started, so they send nothing."""
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    monkeypatch.setattr(llm_config, "BACKEND", "claude_code")
+    rec = ev.CappedRecorder(tmp_path, None, mode="record", run=run)
+    summ = ev.evaluate([4000, 4001, 4002], "true", "claude", 1, tmp_path, rec, 1)
+    assert [h.status for h in summ.hymns] == [status, "not started", "not started"]
+    assert reason in summ.hymns[0].message
+    assert summ.calls == rec.calls == 1
+    assert all("not judged" in label and not ok for label, ok in ev.bars(summ))
+    text = "\n".join(ev.report_lines(summ))
+    assert "unfinished: 3 hymns (limit/error) — rerun the same command to resume; recorded calls replay" in text
+    assert "verdict: none: 3 hymns unfinished" in text
+
+
+def test_a_rerun_resumes_after_a_call_failure(monkeypatch, tmp_path):
+    """The same command again replays every recorded answer free and asks only what failed or never started; the
+    result equals a run that never failed."""
+    from hymnstring.nodes.pulse_unit.evaluate import synthetic_text
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    monkeypatch.setattr(llm_config, "BACKEND", "claude_code")
+    seeds = [4000, 4001]
+    true = {}  # the evidence's first line, which names the phrase and its text line -> the true notation
+    for seed in seeds:
+        string, settings = hymns.interpreter_hymn(seed)
+        lines = synthetic_text(string, settings).lines
+        for k, (line, phrase) in enumerate(zip(lines, string.phrases)):
+            true[f"Phrase p{k + 1}, line {k + 1} of {len(lines)}: {line.text}"] = phrase.notation
+    asked = []
+
+    def answer(argv, input=None, **kw):
+        asked.append(input.split("\n", 1)[0])
+        out = {"structured_output": {"notation": true[asked[-1]], "reason": "r"}, "stop_reason": "end_turn",
+               "usage": {}, "total_cost_usd": 0.0}
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out, ensure_ascii=False), stderr="")
+
+    def fails_third(argv, input=None, **kw):
+        if len(asked) == 2:
+            asked.append("failed")
+            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="overloaded")
+        return answer(argv, input, **kw)
+
+    first = ev.evaluate(seeds, "true", "claude", 1, tmp_path,
+                        ev.CappedRecorder(tmp_path / "store", None, mode="record", run=fails_third), 1)
+    assert [h.status for h in first.hymns] == ["error", "not started"] and first.calls == 3
+    asked.clear()
+    again = ev.evaluate(seeds, "true", "claude", 1, tmp_path,
+                        ev.CappedRecorder(tmp_path / "store", None, mode="record", run=answer), 1)
+    assert [h.status for h in again.hymns] == ["done", "done"]
+    assert again.calls == len(asked) == 2 * hymns.PHRASES - 2  # the two recorded answers replayed free
+    clean = ev.evaluate(seeds, "true", "claude", 1, tmp_path,
+                        ev.CappedRecorder(tmp_path / "clean", None, mode="record", run=answer), 1)
+    assert again.hymns == clean.hymns
+
+
 def test_estimate_makes_no_calls(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
 

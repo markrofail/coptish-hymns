@@ -10,6 +10,9 @@ held-out seeds 4100-4149 are run once, on the final code, with `--held-out`.
 
 `--interpreter baseline` makes no Claude call. `--interpreter claude` replays recordings unless the run has
 `HYMNSTRING_LLM=record`. No crash ends a run: a hymn that fails is recorded as such and counts against the bars.
+A call that fails (Claude Code exits with an error, times out or answers with no usable JSON, an expired login, a
+usage limit) measured nothing about the interpreter: its hymn is unfinished and not judged, no new hymn starts after
+it, and the report gives no verdict. The same command again resumes the run: recorded answers replay free.
 """
 
 import argparse
@@ -24,6 +27,7 @@ import time
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Literal
 
@@ -49,6 +53,7 @@ from hymnstring.notation import parse_hymn
 TOKEN_BAR = 0.85  # owner's decision, 2026-12-23: 85% now, 90% revisited once hand-tapped real notes exist
 PASS_BAR = 0.95
 TOLERANCE = 0.10
+STOPPING = ("limit", "error")  # statuses after which no new hymn starts; a rerun of the same command resumes
 
 
 class CallCapReached(LLMError):
@@ -97,7 +102,7 @@ class PhraseRow:
 @dataclass(frozen=True)
 class HymnRow:
     seed: int
-    status: Literal["done", "unrecorded", "limit", "capped", "crash"]
+    status: Literal["done", "unrecorded", "limit", "error", "not started", "capped", "crash"]
     message: str
     phrases: tuple[PhraseRow, ...]
     pulse_ratio: float | None
@@ -136,6 +141,12 @@ def _crash_rows(seed: int) -> tuple[PhraseRow, ...]:
             for p, t in zip(string.phrases, true.phrases))
     except Exception:  # noqa: BLE001
         return ()
+
+
+def _short(text: str, limit: int = 200) -> str:
+    """A failure's reason on one line, at most `limit` characters."""
+    line = " ".join(text.split())
+    return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
 def evaluate_seed(seed: int, inputs: str, writer: Writer, max_tries: int, cache: Path,
@@ -181,11 +192,11 @@ def evaluate_seed(seed: int, inputs: str, writer: Writer, max_tries: int, cache:
         return HymnRow(seed, "capped", str(error), (), None, None)
     except ReplayMiss as error:
         return HymnRow(seed, "unrecorded", str(error), (), None, None)
-    except LLMError as error:
+    except LLMError as error:  # the call failed: nothing about the interpreter was measured, so not judged
         if "limit" in str(error).lower():
             return HymnRow(seed, "limit", str(error), (), None, None)
-        return HymnRow(seed, "crash", f"{type(error).__name__}: {error}", _crash_rows(seed), None, None)
-    except Exception as error:  # noqa: BLE001 - one hymn must never end a run
+        return HymnRow(seed, "error", _short(str(error)), (), None, None)
+    except Exception as error:  # noqa: BLE001 - one hymn must never end a run; a code or data failure is judged
         return HymnRow(seed, "crash", f"{type(error).__name__}: {error}", _crash_rows(seed), None, None)
 
 
@@ -221,11 +232,18 @@ def evaluate(seeds: Sequence[int], inputs: str, writer_name: str, workers: int, 
         if recorder is None:
             raise ValueError("the claude interpreter needs a recorder")
         writer, max_tries = ClaudeWriter(recorder), config.MAX_TRIES
+    stopped = threading.Event()  # set by the first hymn that stops on a usage limit or a failed call
     with ThreadPoolExecutor(max(1, workers)) as pool:
         def one(seed: int) -> HymnRow:
             if getattr(recorder, "capped", False):  # no new hymn starts once a live call has been refused
                 return HymnRow(seed, "capped", "a live call was refused by the cap before this hymn started", (), None, None)
-            return evaluate_seed(seed, inputs, writer, max_tries, cache, dump)
+            if stopped.is_set():  # nor after a usage limit or a failed call: each would send one more call
+                return HymnRow(seed, "not started", "an earlier hymn stopped on a usage limit or a failed call",
+                               (), None, None)
+            row = evaluate_seed(seed, inputs, writer, max_tries, cache, dump)
+            if row.status in STOPPING:
+                stopped.set()
+            return row
 
         rows = list(pool.map(one, seeds))
     return Summary(inputs, writer_name, tuple(rows), getattr(recorder, "calls", 0))
@@ -264,10 +282,30 @@ def _phrases(summary: Summary) -> list[PhraseRow]:
     return [p for h in summary.hymns for p in h.phrases]
 
 
+def _exact(bar) -> Fraction:
+    """The bar as an exact ratio, from its decimal form: 0.85 is 17/20, not the float nearest it."""
+    return Fraction(str(bar))
+
+
+def _holds(k: int, n: int, bar) -> bool:
+    """k/n >= bar, in integers on the bar's exact ratio; never with n = 0."""
+    ratio = _exact(bar)
+    return n > 0 and k * ratio.denominator >= n * ratio.numerator
+
+
+def _percent(bar) -> str:
+    return f"{float(_exact(bar) * 100):g}%"
+
+
+def _unfinished(summary: Summary) -> int:
+    """Hymns that are not judged: a crash is judged as failed phrases; a hymn that did not finish (a usage limit, a
+    failed call, not started after either, the cap, a replay with no recording) is not."""
+    return sum(h.status not in ("done", "crash") for h in summary.hymns)
+
+
 def bars(summary: Summary) -> list[tuple[str, bool]]:
     note = " (reference, not the gate)" if summary.writer == "baseline" or summary.inputs == "true" else ""
-    # a crash is judged as failed phrases; a hymn that is not finished (limit, unrecorded, capped) is not judged
-    unfinished = sum(h.status not in ("done", "crash") for h in summary.hymns)
+    unfinished = _unfinished(summary)
     names = ("every output parses", "tokens correct", "phrases passing within 3 tries")
     if unfinished:
         return [(f"{n}: not judged: {unfinished} hymns unfinished{note}", False) for n in names]
@@ -280,10 +318,10 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
     passed_all = sum(p.passed for p in rows)
     return [
         (f"every output parses: {parsed}/{n}{note}", n > 0 and parsed == n),
-        (f"tokens correct: {matched}/{slots} = {matched / slots if slots else 0:.3f} (>= {TOKEN_BAR:.0%}){note}",
-         slots > 0 and matched * 100 >= slots * round(TOKEN_BAR * 100)),
-        (f"phrases passing within 3 tries: {passed}/{len(judged)} over phrases whose true string passes (>= 95%); "
-         f"over all phrases {passed_all}/{n}{note}", bool(judged) and passed * 100 >= len(judged) * 95),
+        (f"tokens correct: {matched}/{slots} = {matched / slots if slots else 0:.3f} "
+         f"(>= {_percent(TOKEN_BAR)}){note}", _holds(matched, slots, TOKEN_BAR)),
+        (f"phrases passing within 3 tries: {passed}/{len(judged)} over phrases whose true string passes "
+         f"(>= {_percent(PASS_BAR)}); over all phrases {passed_all}/{n}{note}", _holds(passed, len(judged), PASS_BAR)),
     ]
 
 
@@ -291,7 +329,9 @@ def _share(k: int, n: int) -> str:
     return f"{k}/{n} = {k / n:.3f}" if n else f"{k}/0"
 
 
-def report_lines(summary: Summary) -> list[str]:
+def report_lines(summary: Summary, held_out: bool = False) -> list[str]:
+    """The report. A Claude run off the held-out seeds is marked as dev or check figures; while any hymn is
+    unfinished, the bars are not judged and there is no verdict."""
     lines = [f"inputs: {summary.inputs}; interpreter: {summary.writer}"]
     for h in summary.hymns:
         if h.status == "done":
@@ -303,13 +343,18 @@ def report_lines(summary: Summary) -> list[str]:
     rows = _phrases(summary)
     n = len(rows)
     hist = {1: 0, 2: 0, 3: 0}
-    fallback = 0
-    for p in rows:
-        if not p.parsed:
-            fallback += 1
-        else:
-            hist[min(max(p.tries, 1), 3)] += 1
-    lines.append(f"tries: 1 try {hist[1]}, 2 tries {hist[2]}, 3 tries {hist[3]}, fallback {fallback} (of {n})")
+    fallback = crashed = 0
+    for h in summary.hymns:
+        if h.status == "crash":  # no try was made: not a fallback (D6), which wrote the baseline after 3 tries
+            crashed += len(h.phrases)
+            continue
+        for p in h.phrases:
+            if not p.parsed:
+                fallback += 1
+            else:
+                hist[min(max(p.tries, 1), 3)] += 1
+    lines.append(f"tries: 1 try {hist[1]}, 2 tries {hist[2]}, 3 tries {hist[3]}, fallback {fallback}, "
+                 f"crashed {crashed} (of {n})")
     judged = [p for p in rows if p.true_passes]
     lines.append(f"pass within 3 tries: {_share(sum(p.passed for p in judged), len(judged))} (true string passes); "
                  f"all phrases {_share(sum(p.passed for p in rows), n)}")
@@ -340,9 +385,19 @@ def report_lines(summary: Summary) -> list[str]:
         lines.append("node pulse: one section within 10%: n/a (true inputs)")
     lines.append(f"live calls made: {summary.calls}")
     results = bars(summary)
+    unfinished = _unfinished(summary)
+    if unfinished:
+        lines.extend(f"----  {label}" for label, _ in results)
+        stopped = sum(h.status in (*STOPPING, "not started") for h in summary.hymns)
+        if stopped:
+            lines.append(f"unfinished: {stopped} hymns (limit/error) — rerun the same command to resume; "
+                         "recorded calls replay")
+        lines.append(f"verdict: none: {unfinished} hymns unfinished")
+        return lines
     for label, ok in results:
         lines.append(f"{'PASS' if ok else 'FAIL'}  {label}")
-    lines.append("verdict: " + ("all bars hold" if all(ok for _, ok in results) else "a bar fails"))
+    mark = " (dev/check figures, not the gate)" if summary.writer == "claude" and not held_out else ""
+    lines.append("verdict: " + ("all bars hold" if all(ok for _, ok in results) else "a bar fails") + mark)
     return lines
 
 
@@ -399,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
     dump: list = []
     summary = evaluate(seeds, args.inputs, args.interpreter, args.workers, args.cache_dir, recorder,
                        args.jobs, dump)
-    for line in report_lines(summary):
+    for line in report_lines(summary, held_out=args.held_out):
         print(line)
     print(f"wall time: {time.time() - started:.0f} s")
     if args.dump:

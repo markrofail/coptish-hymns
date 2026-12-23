@@ -75,10 +75,79 @@ def test_rows_whose_true_string_fails_are_left_out_of_the_pass_bar():
     assert "95/100" in label and "over all phrases 95/110" in label
 
 
+def test_bars_are_exact_for_any_bar_value(monkeypatch):
+    """The bars compare on the bar's exact ratio (0.875 is 7/8), so a bar that isn't a whole percent is not rounded."""
+    monkeypatch.setattr(ev, "TOKEN_BAR", 0.875)
+    hold = [phrase(matched=875, slots=1000)]
+    assert verdict(summary(hold), "tokens correct")
+    assert not verdict(summary([phrase(matched=874, slots=1000)]), "tokens correct")
+    label = next(label for label, _ in bars(summary(hold)) if label.startswith("tokens correct"))
+    assert label.endswith("(>= 87.5%)")
+    monkeypatch.setattr(ev, "PASS_BAR", 0.955)
+    assert verdict(summary([*[phrase() for _ in range(191)], *[phrase(passed=False) for _ in range(9)]]),
+                   "phrases passing")
+    assert not verdict(summary([*[phrase() for _ in range(190)], *[phrase(passed=False) for _ in range(10)]]),
+                       "phrases passing")
+    label = next(label for label, _ in bars(summary([phrase()])) if label.startswith("phrases passing"))
+    assert "(>= 95.5%)" in label
+
+
+def test_the_pass_bar_is_pass_bar_and_its_boundary_is_exact(monkeypatch):
+    assert ev.PASS_BAR == 0.95
+    assert verdict(summary([*[phrase() for _ in range(19)], phrase(passed=False)]), "phrases passing")  # 19/20
+    assert not verdict(summary([*[phrase() for _ in range(37)], *[phrase(passed=False) for _ in range(2)]]),
+                       "phrases passing")  # 37/39 = 0.9487
+    label = next(label for label, _ in bars(summary([phrase()])) if label.startswith("phrases passing"))
+    assert "(>= 95%)" in label
+    monkeypatch.setattr(ev, "PASS_BAR", 0.5)
+    assert verdict(summary([*[phrase() for _ in range(50)], *[phrase(passed=False) for _ in range(50)]]),
+                   "phrases passing")
+
+
 def test_unfinished_hymns_are_not_judged():
     result = bars(summary([phrase()], status="limit"))
     assert len(result) == 3
     assert all(not ok and "not judged" in label for label, ok in result)
+    for status in ("error", "not started"):
+        assert all(not ok and "not judged" in label for label, ok in bars(summary([], status=status)))
+
+
+UNFINISHED = "unfinished: {} hymns (limit/error) — rerun the same command to resume; recorded calls replay"
+
+
+def test_an_unfinished_run_says_so_and_gives_no_verdict():
+    done = hymn([phrase() for _ in range(4)])
+    rows = (done,
+            HymnRow(seed=2, status="error", message="Claude Code timed out after 900 s", phrases=(),
+                    pulse_ratio=None, step_ratio=None),
+            HymnRow(seed=3, status="not started", message="an earlier hymn stopped", phrases=(),
+                    pulse_ratio=None, step_ratio=None))
+    lines = report_lines(Summary("node", "claude", rows, 3))
+    assert UNFINISHED.format(2) in lines
+    assert "seed 2: error: Claude Code timed out after 900 s" in lines
+    assert any(line.startswith("seed 3: not started") for line in lines)
+    assert not any(line.startswith(("PASS", "FAIL")) for line in lines)
+    verdicts = [line for line in lines if line.startswith("verdict:")]
+    assert verdicts == ["verdict: none: 2 hymns unfinished"]
+    finished = report_lines(Summary("node", "claude", (done,), 3))
+    assert not any(line.startswith("unfinished:") for line in finished)
+    assert any(line.startswith("verdict: all bars hold") for line in finished)
+
+
+def test_a_claude_verdict_off_the_held_out_is_marked_as_dev_or_check():
+    lines = report_lines(summary([phrase()]))
+    assert lines[-1] == "verdict: all bars hold (dev/check figures, not the gate)"
+    assert report_lines(summary([phrase(parsed=False)]))[-1] == "verdict: a bar fails (dev/check figures, not the gate)"
+    assert report_lines(summary([phrase()]), held_out=True)[-1] == "verdict: all bars hold"
+
+
+def test_crashed_phrases_are_counted_apart_from_fallbacks():
+    good = hymn([phrase(), phrase(tries=2), phrase(tries=3, parsed=False, passed=False)])
+    crashed = HymnRow(seed=2, status="crash", message="OSError: disk", pulse_ratio=None, step_ratio=None,
+                      phrases=tuple(phrase(tries=0, parsed=False, passed=False, matched=0, first_parsed=False)
+                                    for _ in range(4)))
+    lines = report_lines(Summary("node", "claude", (good, crashed), 0))
+    assert "tries: 1 try 1, 2 tries 1, 3 tries 0, fallback 1, crashed 4 (of 7)" in lines
 
 
 def test_reference_runs_are_labelled():
@@ -131,6 +200,31 @@ def test_writer_error_marks_the_hymn_unfinished(monkeypatch, tmp_path):
     monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
     row = evaluate_seed(SEED, "true", Raising(LLMError("Claude usage limit reached")), 3, tmp_path)
     assert row.status == "limit" and "usage limit" in row.message and row.phrases == ()
+
+
+@pytest.mark.parametrize("message, reason", [
+    ("Claude Code exited with code 1: stderr 'boom'; stdout ''", "exited with code 1"),
+    ("Claude Code timed out after 900 s", "timed out"),
+    ("the answer is not valid JSON (Expecting value: line 1 column 1 (char 0)); text was 'x'", "not valid JSON"),
+    ("Claude Code's output is not JSON: 'oops'", "not JSON"),
+    ("Claude Code reported an error: Invalid API key · Please run /login", "/login"),
+    ("Claude Code reported an error: API Error: 529 overloaded", "529"),
+    ("Claude Code gave no structured_output: None", "structured_output"),
+])
+def test_a_call_failure_is_unfinished_not_a_judged_crash(monkeypatch, tmp_path, message, reason):
+    """A failed call measured nothing about the interpreter: the hymn is `error`, not judged, and resumable."""
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    row = evaluate_seed(SEED, "true", Raising(LLMError(message)), 3, tmp_path)
+    assert row.status == "error" and reason in row.message and row.phrases == ()
+    assert all(not ok and "not judged" in label for label, ok in bars(Summary("true", "claude", (row,), 1)))
+
+
+def test_a_call_failure_reason_is_kept_short(monkeypatch, tmp_path):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    long = "Claude Code exited with code 1: stderr '" + "x" * 900 + "'\nsecond line"
+    row = evaluate_seed(SEED, "true", Raising(LLMError(long)), 3, tmp_path)
+    assert row.status == "error" and row.message.startswith("Claude Code exited with code 1")
+    assert len(row.message) <= 200 and "\n" not in row.message
 
 
 def test_replay_miss_marks_the_hymn_unrecorded(monkeypatch, tmp_path):
@@ -276,6 +370,18 @@ def test_cli_accepts_the_check_range_and_the_held_out_with_its_flag(argv, seeds,
     asked = stub_evaluate(monkeypatch)
     code = main([*argv, "--interpreter", "baseline", "--cache-dir", str(tmp_path)])
     assert code != 2 and asked == [list(seeds)]
+
+
+@pytest.mark.parametrize("argv, marked", [
+    (["--first-seed", "5600", "--count", "12"], True),
+    (["--first-seed", "4000", "--count", "2"], True),
+    (["--first-seed", "4100", "--count", "50", "--held-out"], False),
+])
+def test_cli_marks_a_claude_verdict_unless_held_out(argv, marked, monkeypatch, tmp_path, capsys):
+    stub_evaluate(monkeypatch)
+    main([*argv, "--interpreter", "claude", "--store", str(tmp_path), "--cache-dir", str(tmp_path)])
+    verdict_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("verdict:"))
+    assert ("(dev/check figures, not the gate)" in verdict_line) == marked
 
 
 def test_cli_runs_the_baseline_on_the_second_dev_range(monkeypatch, tmp_path, capsys):
