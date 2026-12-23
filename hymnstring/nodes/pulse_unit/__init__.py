@@ -27,7 +27,8 @@ Known limits.
   both the same on the true notes. In 5115 a long rest made a candidate cut and the 30 mostly fast notes after
   it fit at x0.51 (gain 0.211 per note against CUT_GAIN_PER_NOTE 0.13); in 5152 a run of exactly 30 fast notes
   was cut off at x0.50 by an inner cut (0.309 per note). So on one-tempo hymns about 2 to 3 in 100 still get an
-  extra section; both shapes are xfail known limits in `tests/test_pulse_unit_node.py`.
+  extra section. 5115's shape is an xfail known limit in `tests/test_pulse_unit_node.py`; 5152's is now merged by
+  the octave merge (below).
 - Out-of-range durations. At each candidate unit, a duration shorter than the shortest length or longer than the
   longest scores at least `TAIL_FLOOR` (durations between lengths get no floor). Before the fix one of them
   could flip a hymn or make a section: on the interpreter's dev hymns a 6.1-half-note rest (two pauses) doubled
@@ -43,17 +44,47 @@ Known limits.
   can look like a change of pace, because the length prior finds fast notes unlikely (4018 on onset and true
   notes, 4008 on true notes). An inner cut must now leave `INNER_MIN_NOTES` (30) notes on each side. That trades
   such extra sections on one-tempo hymns against true inner changes of pace with fewer than 30 notes on a side,
-  which are missed, and a run of fast notes of 30 or more can still be cut (held-out 5152). The first round's guard kept
+  which are missed, and a run of fast notes of 30 or more can still be cut unless the octave merge (below) drops the
+  cut, as it does in held-out 5152. The first round's guard kept
   an inner cut only if it also gained 0.05 per note with a flat length prior. It could not separate the two
   cases: its spurious cuts on held-out gained 0.087 to 0.116 per note, true x2 changes on dev as little as 0.079.
   It cost true x2 changes (4 of 40 node-test verses missed, against 1 before the fix and 2 now) and still left
   about 3 of 100 one-tempo hymns with an extra section. Cuts at verse starts and long pauses are not guarded at
   all (guarding them with the flat prior cost a section or two on dev), so a run of fast notes right after a
   long pause can still make a section (held-out 5115).
+- The octave merge (2026-12-23, `sections.merge_octaves`) drops an inner cut whose two pieces fit units about 2:1
+  apart when the faster piece's own durations, scored with a flat length prior, fit twice its unit better than its
+  own by at least OCTAVE_EVIDENCE per note. The split then rests on the length prior alone, which finds a run of
+  fast notes unlikely, against the durations: a 3 or 4 (out of range at half the unit) or 2/3 notes (4/3, off its
+  comb) among the fast ones. It fixed 2 of the 3 octave splits on the interpreter hymns 5200-5299 (5242 and 5276,
+  0.146 and 0.133 per note) and the 5152 shape (0.071), and changed nothing on A, B, 4000-4049 or the node tests'
+  inner changes (config.py has the figures). On fresh held-out seeds, run once at its final code, it changed
+  nothing on the onset notes. With realism, 6400-6599 passed every realism bar: 0.818 within 10%, 0.960 within 20%,
+  octave errors 0.007 (3 of 401), 341 sections found for 401 (7 hymns with an extra section); on the true notes it
+  merged one extra section (6594). The interpreter hymns 5400-5499 gave 97/100 one section within 10% but fail the
+  octave bar (0.030) and the extra-section bar (1 hymn), as without the merge: 5401 (x1.94) and 5455 (x0.51) are
+  whole hymns at the wrong octave, the same on the true notes, and in 5422 a long pause cuts off 24 notes fitted at
+  x2.02, a protected cut whose slower piece is the wrong one.
+  Its limits:
+  - A run of fast notes whose durations all sit on both units' combs (1/2, 1 and 2 at the slower unit) gives no
+    evidence either way, and neither does a true change of x0.5 whose faster notes do (seed 4 of the node tests'
+    x0.5 changes, +0.0006 per note). So such splits stay: 5232's faster piece even fits its own unit better (by
+    0.037 per note), an xfail known limit. Telling those apart would need more than durations: fast notes grouped
+    into whole beats would tell in the synthesiser's hymns, but long runs under tempo drift and onset errors blur
+    that, and real singing shows no grid.
+  - Onset errors can fake the evidence: a merged note or two rests in a row, out of range at the faster unit, speak
+    for twice it. That is why cuts at verse starts and long pauses are never merged (a true change at a verse start,
+    B seed 2 on the true notes, shows +0.241); an inner true change with such errors in its faster piece would
+    merge (none on dev).
+  - Only the faster piece is judged, so a split whose slower piece is the wrong one (a run of long notes fitted at
+    twice the unit, A seed 95) stays.
+  - The evidence hangs on the faster piece's best unit, which a few short durations can move: rounding 5276's
+    durations to 0.01 moves that unit 6% and halves the evidence (0.133 to 0.065).
 - Units at the wrong multiple are still the biggest kind of miss on dev: a verse, or a piece split off by an
   inner cut, fitted at twice or half its unit (or 4/3 or 5/3), nearly always with echo, after which a whole verse
-  may also merge with the neighbour it now matches. Dropping inner cuts whose pieces are an octave apart was tried
-  and not kept (inner cuts rescue the rest of such a verse: without them the whole verse flips).
+  may also merge with the neighbour it now matches. Dropping every inner cut whose pieces are an octave apart was
+  tried and not kept (inner cuts rescue the rest of such a verse: without them the whole verse flips); the octave
+  merge (above) drops one only on the faster piece's own evidence.
 - Extra sections hymn by hymn. The realism bar sums sections over hymns, so a merge in one hymn can hide an extra
   cut in another: on dev, 10 of 200 plain and 11 of 200 realism hymns still have more sections than true (19 and
   27 before the fix). `evaluate` prints that count beside the sums.
@@ -79,11 +110,13 @@ Known limits.
 - `real.py` leaves a verse with too few notes ("too few") out of its ratio.
 """
 
+import numpy as np
+
 from hymnstring.contracts import PulseInput, PulseUnit
 from hymnstring.contracts.audio import PulseSection
 from hymnstring.harness import ContractError, Node
 from hymnstring.nodes.pulse_unit import config
-from hymnstring.nodes.pulse_unit.sections import cut
+from hymnstring.nodes.pulse_unit.sections import cut, merge_octaves
 from hymnstring.nodes.pulse_unit.unit import confidence, durations, fit, table
 
 def _verse_starts(given: PulseInput) -> list[float]:
@@ -118,6 +151,8 @@ def run(given: PulseInput) -> PulseUnit:
     candidates = _verse_starts(given) + [
         b.end_s for b in given.note_starts.breaths if b.end_s - b.start_s >= long_pause]
     firsts = cut(starts, rows_cut, candidates)
+    snapped = {int(k) for k in np.searchsorted(starts, np.asarray(candidates, dtype=np.float64), side="left")}
+    firsts = merge_octaves(d, rows, firsts, snapped)
     edges = [0, *firsts, len(d)]
     bounds = [0.0]
     for k in firsts:
