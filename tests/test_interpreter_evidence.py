@@ -114,7 +114,8 @@ def test_no_step_anywhere_uses_a_rough_step_from_the_hymns_own_moves():
             [c.steps for c in a.candidates if c.steps is not None], abs=0.1)
     assert rough[1].join_steps == pytest.approx(1.0, abs=0.15)
     text = evidence_text(rough[0])
-    assert "Step: the step node measured none in this hymn" in text
+    assert ("Step: the step node measured none in this hymn; one step here was estimated from the whole hymn's "
+            "moves and may be off by a factor of 2, so prefer one level for ordinary moves.") in text
     assert not re.search(r"(?i)\b(hz|cents?|bpm|semitones?)\b", text)
     assert "Step:" not in evidence_text(measured[0])
 

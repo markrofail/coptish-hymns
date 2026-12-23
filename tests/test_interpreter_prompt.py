@@ -221,6 +221,7 @@ def test_join_rule_never_allows_a_bare_tick():
 def test_abrupt_is_judged_against_the_hymns_slope_glide():
     assert "write `!` when the glide is under half its expect value; otherwise a slope." in SYSTEM
     assert "A move straight after a pause, or with glide `-`, is a slope." in SYSTEM
+    assert "A move whose glide has no expect is a slope." in SYSTEM  # a hymn with no slope glide measured
     for gone in ("Smooth glides are usually 20–60 ms", "a very long one (over 100 ms, often from vibrato)",
                  "near 0 ms where the phrase's other moves glide"):
         assert gone not in SYSTEM, gone

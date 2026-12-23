@@ -75,7 +75,7 @@ syllable = (letters | "<+" letters ">" | "<-" letters ">")+
 
 Go through the candidates in order, checking each against the contour, and decide:
 - **Move size**, from the measured move: under 0.5 steps is no move; 0.5 to under 1.5 is 1 level; from 1.5 steps up, the nearest whole number (1.5–2.4 is 2, 2.5–3.4 is 3). Write a move of more than one level only when the leap is at least 1.5 steps.
-- **Abrupt**: write `!` when the glide is under half its expect value; otherwise a slope. A move straight after a pause, or with glide `-`, is a slope.
+- **Abrupt**: write `!` when the glide is under half its expect value; otherwise a slope. A move straight after a pause, or with glide `-`, is a slope. A move whose glide has no expect is a slope.
 - **Vibrato**: `~` for a candidate with a vibrato value, over its whole length. When the detector split one vibrato note into short candidates (the contour swings up and down around one level), write one `~` note, not three short notes.
 - **Re-sung**: two candidates on the same level are two notes, `2 2`, never `4`.
 - **Lengths**: round each to the nearest whole half note. Notes clearly shorter than a half note (under about 0.75) are fast. End a note where its contour turns `·` or its syllable ends before a gap, even if the next candidate starts later.

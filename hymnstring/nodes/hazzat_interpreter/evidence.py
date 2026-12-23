@@ -486,8 +486,9 @@ def evidence_text(ev: PhraseEvidence) -> str:
     out = [f"Phrase {ev.phrase_id}, line {ev.index + 1} of {ev.phrase_count}: {ev.line_text}",
            "Lengths and offsets are in half notes; pitch is in steps above this phrase's lowest note; "
            "glide is the milliseconds a move spends in its middle half.",
-           *(["Step: the step node measured none in this hymn; one step here is a rough fit to the hymn's own "
-              "moves, so weigh move sizes with care."] if ev.step_rough else []),
+           *(["Step: the step node measured none in this hymn; one step here was estimated from the whole hymn's "
+              "moves and may be off by a factor of 2, so prefer one level for ordinary moves."]
+             if ev.step_rough else []),
            "Syllables:"]
     for s in ev.syllables:
         out.append(f"  s{s.index} {s.lyric}: sounds {s.sounds}; at {_f(s.start_hn)}, length {_f(s.length_hn)}")

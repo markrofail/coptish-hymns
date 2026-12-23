@@ -19,6 +19,11 @@ Known limits:
 - Phrases are text lines.
 - One step and unit per phrase, looked up at its middle.
 - Joins, ticks and fast marks with whole-number lengths aren't scored.
+- When the step node measured no step in any section (about 1 hymn in 100), the evidence uses a rough step fitted to
+  the whole hymn's moves (`evidence.hymn_rough_step`), and the evidence says so. It may be off by a factor of 2: fitted
+  as if no step were measured, it is right within 10% on 249 of 250 cached synthetic hymns, and twice the step on
+  4029. The round trip is given the step node's empty step, so it leaves such a hymn's pitch unchecked ("pitch not
+  checked: no step estimate"): its phrases pass on timing alone.
 """
 
 import os
