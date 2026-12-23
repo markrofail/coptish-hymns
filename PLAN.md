@@ -90,7 +90,7 @@ Phase 3 turns measurements into notation and checks the result. The round-trip c
 Integration happens in four slices, each a runnable end-to-end chain that grows by one or two real parts.
 
 1. **Slice A, text only.** Coptic text goes through text prep and pronunciation, under a hand-written string, to the renderer. It can start as soon as Phase 1 passes. Done when: one real hymn renders with correct syllables under its string.
-2. **Slice B, synthetic audio.** The synthesiser makes audio from a known string, and the chain runs from pitch through the interpreter to the renderer. Syllable times come from the synthesiser at first, then from the aligner. Done when: output strings match input strings on 20 synthetic hymns, with at least 90% of tokens correct.
+2. **Slice B, synthetic audio.** The synthesiser makes audio from a known string, and the chain runs from pitch through the interpreter to the renderer. Syllable times come from the synthesiser at first, then from the aligner. Done when: output strings match input strings on 20 synthetic hymns, with at least 85% of tokens correct (owner's decision, 2026-12-23: the same bar as the interpreter, revisited with it once hand-tapped real notes exist).
 3. **Slice C, your recording.** Adds the real aligner, with separation still bypassed, runs on your recording, and the cantor reviews the result. Done when: every phrase passes the round-trip check or is flagged, and each correction is traced to the node that caused it.
 4. **Slice D, feedback loop.** Fixes from the review page go into the hymn library, and a second run uses them. Done when: a second run of the same hymn needs fewer corrections than the first.
 
@@ -135,6 +135,7 @@ Phase 0 needs only one review from you; the first real input is hymn texts for P
 - [ ] Phase 2: note starts for 30 s of the Conclusion of the Doxologies, from 0:35 to 1:05. Optional: no taps are coming (2026-12-14), and the same Claude-read method can stand in.
 - [ ] Phase 3: one cantor-approved string for a real hymn (the Conclusion of the Doxologies), as the round-trip check's first real test.
 - [ ] Phase 3 onwards: cantor time to review strings on the review page.
+- [x] Phase 3 gate: you passed it on 2026-12-23, with the interpreter at 85% tokens (held-out 0.881) and Slice B's bar set to 85%. The review page's in-browser check (`hymnstring/review/MANUAL_CHECK.md`) is still open; it is needed before Slice C.
 - [x] Live runs: Claude Code signed in on your Pro login (2026-12-16). The API key is no longer needed; the one in your shell setup was rejected on 2026-12-14 (401).
 
 ## Risks and mitigations
