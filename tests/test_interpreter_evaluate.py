@@ -239,10 +239,40 @@ def test_rerun_in_replay_makes_no_calls(monkeypatch, tmp_path):
     ["--first-seed", "5200", "--held-out"],
     ["--first-seed", "4049", "--count", "2"],
     ["--first-seed", "4149", "--count", "2", "--held-out"],
+    ["--first-seed", "5599"],
+    ["--first-seed", "5599", "--count", "2"],
+    ["--first-seed", "5690", "--count", "20"],
+    ["--first-seed", "5700"],
+    ["--first-seed", "5600", "--held-out"],
+    ["--first-seed", "5600", "--count", "12", "--held-out"],
     [],
 ])
 def test_cli_refuses_seeds_outside_the_ranges(argv):
     assert main(argv) == 2
+
+
+def stub_evaluate(monkeypatch):
+    """Replaces the run itself: records the seeds the guard let through, builds and scores nothing."""
+    asked = []
+
+    def fake(seeds, inputs, writer_name, workers, cache, recorder, jobs=1, dump=None):
+        asked.append(list(seeds))
+        return Summary(inputs, writer_name, (), 0)
+
+    monkeypatch.setattr(ev, "evaluate", fake)
+    return asked
+
+
+@pytest.mark.parametrize("argv, seeds", [
+    (["--first-seed", "5600", "--count", "12"], range(5600, 5612)),
+    (["--first-seed", "5688", "--count", "12"], range(5688, 5700)),
+    (["--first-seed", "4100", "--count", "50", "--held-out"], range(4100, 4150)),
+])
+def test_cli_accepts_the_check_range_and_the_held_out_with_its_flag(argv, seeds, monkeypatch, tmp_path):
+    """The check range 5600-5699 is accepted like a dev range; nothing is run on it here."""
+    asked = stub_evaluate(monkeypatch)
+    code = main([*argv, "--interpreter", "baseline", "--cache-dir", str(tmp_path)])
+    assert code != 2 and asked == [list(seeds)]
 
 
 def test_cli_runs_the_baseline_on_the_second_dev_range(monkeypatch, tmp_path, capsys):

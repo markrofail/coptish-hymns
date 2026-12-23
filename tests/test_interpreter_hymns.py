@@ -103,9 +103,30 @@ def test_case_inputs(monkeypatch, tmp_path):
         assert c.data.library is None and c.data.last_try is None and c.data.last_report is None
 
 
-@pytest.mark.parametrize("seed", (3999, 4050, 4099, 4150, 5199, 5300))
+@pytest.mark.parametrize("seed", (3999, 4050, 4099, 4150, 5199, 5300, 5599, 5700))
 def test_seeds_outside_the_ranges_are_refused(seed, tmp_path):
     with pytest.raises(ValueError):
+        case(seed, "node", tmp_path)
+
+
+def test_the_check_range_is_5600_to_5699():
+    assert hymns.CHECK == range(5600, 5700)
+    for other in (DEV, hymns.DEV2, HELD_OUT):
+        assert not set(hymns.CHECK) & set(other)
+
+
+class Built(Exception):
+    pass
+
+
+@pytest.mark.parametrize("seed", (5600, 5699))
+def test_a_check_seed_passes_the_guard(seed, monkeypatch, tmp_path):
+    """The guard lets a check seed through; the hymn is not built here (the range is kept for a Claude check)."""
+    def refuse(seed):
+        raise Built(seed)
+
+    monkeypatch.setattr(hymns, "interpreter_hymn", refuse)
+    with pytest.raises(Built):
         case(seed, "node", tmp_path)
 
 
