@@ -107,6 +107,8 @@ class PilotResult:
 def pilot(a: Reading, b: Reading, phrase_ids: Sequence[str] = PILOT_PHRASES) -> PilotResult:
     """Pooled note-start F1 within MATCH_S, the unit and step ratios on p1, and A's tokens against B's (reported
     only). It passes at F1 >= 0.80 and both ratios <= 1.2."""
+    if not phrase_ids:
+        raise SettleError("the pilot needs at least one phrase")
     for reading in (a, b):
         if missing := [p for p in phrase_ids if p not in reading.phrases]:
             raise SettleError(f"reader {reading.reader} has no reading of {', '.join(missing)}")
@@ -142,16 +144,23 @@ def _phrase_ids(chain: HymnString, text: PreparedText) -> list[str]:
     return [p.phrase_id for p in chain.phrases if p.phrase_id in wanted]
 
 
+def _canonical_text(notation: str, pid: str, text: PreparedText, sounds: Sounds) -> str:
+    """Every shown notation goes through this one path, whoever wrote it, so no formatting choice (the grouping of
+    fast notes, spacing, bar forms) can tell reader C which proposal holds the chain."""
+    return events_to_notation(chain_reading(notation, pid, text), text, sounds)
+
+
 def _flat_candidates(chain: HymnString, a: Reading, b: Reading, text: PreparedText, sounds: Sounds,
                      pid: str) -> list[tuple[str, str, PhraseReading | None]]:
     """(source, flat notation, reading) for the chain, A and B, in that order. The chain is written the way a
     reading is, so the form gives nothing away."""
     notation = next(p.notation for p in chain.phrases if p.phrase_id == pid)
     out: list[tuple[str, str, PhraseReading | None]] = [
-        ("chain", events_to_notation(chain_reading(notation, pid, text), text, sounds), None)]
+        ("chain", _canonical_text(notation, pid, text, sounds), None)]
     for source, reading in (("A", a), ("B", b)):
         if pid in reading.phrases:
-            out.append((source, events_to_notation(reading.phrases[pid], text, sounds), reading.phrases[pid]))
+            flat = events_to_notation(reading.phrases[pid], text, sounds)
+            out.append((source, _canonical_text(flat, pid, text, sounds), reading.phrases[pid]))
     return out
 
 
@@ -184,6 +193,8 @@ def write_settling_packet(chain: HymnString, a: Reading, b: Reading, text: Prepa
     manifest. Phrases where A and B agree are left out. The key (label to sources) goes to `key`, which must lie
     outside `out`. Returns the proposals shown."""
     packet, out, key = Path(packet), Path(out), Path(key)
+    if out.resolve() == packet.resolve():
+        raise SettleError("the settling packet must be a new folder, not the reading packet")
     if key.resolve().is_relative_to(out.resolve()):
         raise SettleError(f"the key {key} lies inside the settling packet {out}: C must not be able to read it")
     for name in ("syllables.json", "phrases.json"):
@@ -205,9 +216,34 @@ def write_settling_packet(chain: HymnString, a: Reading, b: Reading, text: Prepa
     write_json(out / "manifest.json", {
         "label": STAND_IN, "excludes": "who wrote which proposal",
         "files": {n: hashlib.sha256((out / n).read_bytes()).hexdigest() for n in sorted(names)}})
-    write_json(key, {pid: {p.label: {"sources": sorted(p.sources), "notation": p.notation} for p in rows}
-                     for pid, rows in shown.items()})
+    write_json(key, settling_key(shown))
     return shown
+
+
+def settling_key(shown: dict[str, tuple[Proposal, ...]]) -> dict:
+    """The answer key: for each phrase and label, who wrote the proposal and its notation. Never shown to C."""
+    return {pid: {p.label: {"sources": sorted(p.sources), "notation": p.notation} for p in rows}
+            for pid, rows in shown.items()}
+
+
+def read_key(path: Path) -> dict:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise SettleError(f"cannot read the key {path}: {error}") from None
+    if not isinstance(data, dict):
+        raise SettleError(f"the key {path} must be an object of phrase id to labels")
+    return data
+
+
+def check_key(key: dict, shown: dict[str, tuple[Proposal, ...]], a: Reading, b: Reading) -> None:
+    """Refuses unless the proposals recomputed now are exactly the ones C saw: the same phrases, labels, sources and
+    notations. A changed reader file (or chain) after the packet was written would otherwise move the labels."""
+    now = settling_key({pid: rows for pid, rows in shown.items() if not _agree(a, b, pid)})
+    for pid in sorted({*key, *now}, key=lambda x: (len(x), x)):
+        if key.get(pid) != now.get(pid):
+            raise SettleError(f"phrase {pid}: the proposals now differ from the ones C was shown (the key written "
+                              "with the settling packet no longer matches the chain, A and B): rebuild the packet")
 
 
 # -- decisions
@@ -271,15 +307,18 @@ class Settled:
 
 
 def settle(chain: HymnString, a: Reading, b: Reading, shown: dict[str, tuple[Proposal, ...]],
-           decisions: dict[str, Decision], text: PreparedText, sounds: Sounds) -> dict[str, Settled]:
+           decisions: dict[str, Decision], text: PreparedText, sounds: Sounds, *, key: dict) -> dict[str, Settled]:
     """The reference for each phrase: A's reading when A and B agree, else reader C's choice. A phrase is accepted
-    when the reference's tokens equal the chain's."""
+    when the reference's tokens equal the chain's. C's labels are resolved only if `key` (written by
+    `settle-packet`) matches the proposals as recomputed now, else a SettleError names the phrase. A phrase with no
+    decision is unreviewed here; `read_decisions` is the strict check for C's files."""
+    check_key(key, shown, a, b)
     out: dict[str, Settled] = {}
     for pid in _phrase_ids(chain, text):
         chain_tokens = tokens_of(next(p.notation for p in chain.phrases if p.phrase_id == pid))
         if _agree(a, b, pid):
             reading = a.phrases[pid]
-            notation = events_to_notation(reading, text, sounds)
+            notation = _canonical_text(events_to_notation(reading, text, sounds), pid, text, sounds)
             out[pid] = Settled(pid, "agreement", reading, notation, tokens_of(notation) == chain_tokens, "")
             continue
         decision = decisions.get(pid)
@@ -287,7 +326,7 @@ def settle(chain: HymnString, a: Reading, b: Reading, shown: dict[str, tuple[Pro
             out[pid] = Settled(pid, "unreviewed", None, None, None, decision.note if decision else "")
             continue
         if decision.choice == "own":
-            notation = events_to_notation(decision.reading, text, sounds)
+            notation = _canonical_text(events_to_notation(decision.reading, text, sounds), pid, text, sounds)
             out[pid] = Settled(pid, "adjudicator", decision.reading, notation,
                                tokens_of(notation) == chain_tokens, decision.note)
             continue

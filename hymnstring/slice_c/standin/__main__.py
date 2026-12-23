@@ -53,7 +53,11 @@ def _stage(run: Path, name: str, model):
 
 def _pilot(args) -> int:
     text = _stage(args.run, "text_prep.out.json", PreparedText)
-    result = pilot(read_reading(args.a, text), read_reading(args.b, text), tuple(args.phrases))
+    phrases = tuple(args.phrases)
+    result = pilot(read_reading(args.a, text), read_reading(args.b, text), phrases)
+    standard = phrases == PILOT_PHRASES
+    print(f"pilot phrases: {' '.join(phrases)}" + ("" if standard else
+          f" (NOT the real pilot, which is {' '.join(PILOT_PHRASES)})"))
     print(f"note-start F1 {result.f1:.3f} (bar {PILOT_F1:.2f}), unit ratio {result.unit_ratio:.3f}, "
           f"step ratio {result.step_ratio:.3f} (bar {RATIO}), tokens {result.tokens_matched}/{result.tokens_slots} "
           "(reported only)")

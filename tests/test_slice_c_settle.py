@@ -30,6 +30,7 @@ from hymnstring.slice_c.standin.settle import (
     proposals,
     read_decisions,
     settle as settle_phrases,
+    settling_key,
     stand_in_string,
     write_settling_packet,
 )
@@ -198,6 +199,11 @@ def test_a_key_inside_the_packet_is_refused(tmp_path):
 # -- decisions and settling
 
 
+def keyed(shown, a, b) -> dict:
+    """The key `settle-packet` would have written: the phrases C was shown, with each label's sources."""
+    return settling_key({pid: rows for pid, rows in shown.items() if not settle._agree(a, b, pid)})
+
+
 def decision_file(tmp_path, decisions, name="c.json") -> Path:
     path = tmp_path / name
     path.write_text(json.dumps({"adjudicator": "C", "decisions": decisions}), encoding="utf-8")
@@ -241,7 +247,7 @@ def test_settle_rules(tmp_path):
     a_spec1 = edited(P1, 3, length=3)
     a, b = readings(a_spec1=a_spec1, b_spec1=a_spec1, a_spec2=edited(P2, 1, length=3), b_spec2=edited(P2, 4, length=3))
     shown = proposals(chain, a, b, TEXT, SOUNDS)
-    got = settle_phrases(chain, a, b, shown, {}, TEXT, SOUNDS)
+    got = settle_phrases(chain, a, b, shown, {}, TEXT, SOUNDS, key=keyed(shown, a, b))
     # agreement: A's reading, rejected against the chain
     p1 = got["p1"]
     assert (p1.decided_by, p1.reference, p1.accepted) == ("agreement", a.phrases["p1"], False)
@@ -251,7 +257,8 @@ def test_settle_rules(tmp_path):
            ("unreviewed", None, None, None)
     # agreement with the chain: accepted
     same_a, same_b = readings()
-    ok = settle_phrases(chain, same_a, same_b, proposals(chain, same_a, same_b, TEXT, SOUNDS), {}, TEXT, SOUNDS)
+    ok = settle_phrases(chain, same_a, same_b, proposals(chain, same_a, same_b, TEXT, SOUNDS), {}, TEXT, SOUNDS,
+                        key={})
     assert (ok["p1"].accepted, ok["p2"].accepted, ok["p1"].decided_by) == (True, True, "agreement")
     # C picks the proposal that holds the chain: accepted, no reference needed
     by_source = {p.sources: p for p in shown["p2"]}
@@ -259,7 +266,7 @@ def test_settle_rules(tmp_path):
     decisions = read_decisions([decision_file(tmp_path, [{"phrase_id": "p2", "choice": chain_proposal.label,
                                                           "note": "the chain is right"}])],
                                TEXT, {"p2": shown["p2"]})
-    chosen = settle_phrases(chain, a, b, shown, decisions, TEXT, SOUNDS)["p2"]
+    chosen = settle_phrases(chain, a, b, shown, decisions, TEXT, SOUNDS, key=keyed(shown, a, b))["p2"]
     assert (chosen.decided_by, chosen.accepted, chosen.reference, chosen.note) == \
            ("adjudicator", True, None, "the chain is right")
     assert tokens_of(chosen.notation) == tokens_of(chain.phrases[1].notation)
@@ -267,19 +274,19 @@ def test_settle_rules(tmp_path):
     a_proposal = by_source[frozenset({"A"})]
     decisions = read_decisions([decision_file(tmp_path, [{"phrase_id": "p2", "choice": a_proposal.label,
                                                           "note": "A is right"}], "a.json")], TEXT, {"p2": shown["p2"]})
-    chosen = settle_phrases(chain, a, b, shown, decisions, TEXT, SOUNDS)["p2"]
+    chosen = settle_phrases(chain, a, b, shown, decisions, TEXT, SOUNDS, key=keyed(shown, a, b))["p2"]
     assert (chosen.accepted, chosen.reference) == (False, a.phrases["p2"])
     # own: C's reading; accepted when its tokens equal the chain's
     decisions = read_decisions([decision_file(tmp_path, [own_decision("p2", P2)], "o.json")], TEXT, {"p2": shown["p2"]})
-    chosen = settle_phrases(chain, a, b, shown, decisions, TEXT, SOUNDS)["p2"]
+    chosen = settle_phrases(chain, a, b, shown, decisions, TEXT, SOUNDS, key=keyed(shown, a, b))["p2"]
     assert (chosen.decided_by, chosen.accepted, chosen.reference is decisions["p2"].reading) == ("adjudicator", True, True)
     decisions = read_decisions([decision_file(tmp_path, [own_decision("p2", edited(P2, 6, level=5))], "o2.json")],
                                TEXT, {"p2": shown["p2"]})
-    assert settle_phrases(chain, a, b, shown, decisions, TEXT, SOUNDS)["p2"].accepted is False
+    assert settle_phrases(chain, a, b, shown, decisions, TEXT, SOUNDS, key=keyed(shown, a, b))["p2"].accepted is False
     # none
     decisions = read_decisions([decision_file(tmp_path, [{"phrase_id": "p2", "choice": "none", "note": "unclear"}],
                                               "n.json")], TEXT, {"p2": shown["p2"]})
-    nothing = settle_phrases(chain, a, b, shown, decisions, TEXT, SOUNDS)["p2"]
+    nothing = settle_phrases(chain, a, b, shown, decisions, TEXT, SOUNDS, key=keyed(shown, a, b))["p2"]
     assert (nothing.decided_by, nothing.accepted, nothing.notation, nothing.note) == ("unreviewed", None, None, "unclear")
 
 
@@ -292,7 +299,7 @@ def one_wrong(tmp_path, spec1=None):
     spec = spec1 or edited(P1, 3, length=3)
     a, b = readings(a_spec1=spec, b_spec1=spec)
     shown = proposals(chain, a, b, TEXT, SOUNDS)
-    return chain, a, b, settle_phrases(chain, a, b, shown, {}, TEXT, SOUNDS)
+    return chain, a, b, settle_phrases(chain, a, b, shown, {}, TEXT, SOUNDS, key=keyed(shown, a, b))
 
 
 def test_corrections_are_labelled_review_records(tmp_path):
@@ -307,7 +314,8 @@ def test_corrections_are_labelled_review_records(tmp_path):
     # a join on the chain's phrase is kept: "v " + the reference's flat notation
     spec = edited(P2, 2, length=3)
     a2, b2 = readings(a_spec2=spec, b_spec2=spec)
-    got2 = settle_phrases(chain, a2, b2, proposals(chain, a2, b2, TEXT, SOUNDS), {}, TEXT, SOUNDS)
+    got2 = settle_phrases(chain, a2, b2, proposals(chain, a2, b2, TEXT, SOUNDS), {}, TEXT, SOUNDS,
+                           key={})
     fix2 = corrections(chain, got2, TEXT)[0]
     assert fix2.phrase_id == "p2" and fix2.after == "v " + got2["p2"].notation
     assert fix2.after.startswith("v ") and fix2.before.startswith("v ")
@@ -410,3 +418,101 @@ def test_settle_packet_command(tmp_path, capsys):
     bad = [*args[:-1], str(tmp_path / "settling" / "inside.json")]
     assert standin_cli.main(bad) == 2
     assert "key" in capsys.readouterr().err
+
+
+# -- fix round 1: the key, one canonical rendering, the pilot's phrase set
+
+
+def test_settle_resolves_labels_through_the_key_and_refuses_a_changed_reader(tmp_path):
+    chain = make_chain()
+    a, b = readings(b_spec1=edited(P1, 2, length=3))
+    packet = tmp_path / "packet"
+    packet.mkdir()
+    for name in ("syllables.json", "phrases.json"):
+        (packet / name).write_text("x", encoding="utf-8")
+    key_path = tmp_path / "key.json"
+    shown = write_settling_packet(chain, a, b, TEXT, SOUNDS, packet, tmp_path / "settling", key_path)
+    key = settle.read_key(key_path)
+    chain_label = next(p.label for p in shown["p1"] if "chain" in p.sources)
+    decisions = {"p1": settle.Decision(chain_label, None, "ok")}
+    full = proposals(chain, a, b, TEXT, SOUNDS)
+    got = settle_phrases(chain, a, b, full, decisions, TEXT, SOUNDS, key=key)
+    assert got["p1"].accepted is True
+    # B's file changes after the packet was written: p1's proposals differ, so the labels cannot be trusted
+    b2 = Reading("B", {**b.phrases, "p1": reading("p1", edited(P1, 4, length=3), t0=1.02)})
+    with pytest.raises(settle.SettleError, match="phrase p1"):
+        settle_phrases(chain, a, b2, proposals(chain, a, b2, TEXT, SOUNDS), decisions, TEXT, SOUNDS, key=key)
+    # a phrase that now agrees (or newly disagrees) is also refused
+    b3 = Reading("B", {**b.phrases, "p2": reading("p2", edited(P2, 1, length=3), t0=1.02)})
+    with pytest.raises(settle.SettleError, match="phrase p2"):
+        settle_phrases(chain, a, b3, proposals(chain, a, b3, TEXT, SOUNDS), decisions, TEXT, SOUNDS, key=key)
+
+
+FAST_PHRASE = [(0, 0, None), (1, 0, None), (2, 0, None), (3, 0, None), (4, 1, 2)]
+
+
+def fast_reading(groups) -> PhraseReading:
+    events = [Event(1.0 + 0.3 * i, "fast", i, 0, None, False, group) for i, group in enumerate(groups)]
+    events.append(Event(2.5, "note", 4, 1, 2, False, None))
+    return PhraseReading("p1", tuple(events), {g: 1 for g in set(groups)} | ({1: 2} if len(set(groups)) == 1 else {}),
+                         0.3, 150.0, True, "")
+
+
+def test_every_proposal_is_written_the_same_way_whoever_wrote_it():
+    # the chain writes four fast notes as one `>2{}` group, the readers as one `>2{}` (A) and two `>1{}` (B)
+    chain_text = f">2{{{ly(0)}* {ly(1)}* {ly(2)}* {ly(3)}*}} ^ {ly(4)}2"
+    chain = HymnString.model_validate({"format_version": 1, "phrases": [
+        {"phrase_id": "p1", "direction": "ltr", "notation": chain_text},
+        {"phrase_id": "p2", "direction": "ltr", "notation": "v " + notation("p2", P2)}]})
+    one = fast_reading([1, 1, 1, 1])
+    two = fast_reading([1, 1, 2, 2])
+    a = Reading("A", {"p1": one, "p2": reading("p2", P2)})
+    b = Reading("B", {"p1": two, "p2": reading("p2", P2)})
+    own = {events_to_notation(r, TEXT, SOUNDS) for r in (one, two)}
+    assert len(own) == 2 and f">2{{{ly(0)}*" in events_to_notation(one, TEXT, SOUNDS)  # raw writings differ
+    shown = proposals(chain, a, b, TEXT, SOUNDS)
+    assert len(shown["p1"]) == 1 and shown["p1"][0].sources == frozenset({"A", "B", "chain"})  # same tokens
+    text = shown["p1"][0].notation
+    for raw in (events_to_notation(one, TEXT, SOUNDS), events_to_notation(two, TEXT, SOUNDS), chain_text):
+        assert settle._canonical_text(raw, "p1", TEXT, SOUNDS) == text
+    # a reader-only proposal is written the way the chain's is: no `>2{}` group survives from A's own writing
+    longer = dataclasses.replace(one, events=(*one.events[:-1], dataclasses.replace(one.events[-1], length=3)))
+    c = Reading("A", {"p1": longer, "p2": reading("p2", edited(P2, 3, length=3))})
+    d = Reading("B", {"p1": two, "p2": reading("p2", P2)})
+    mixed = proposals(chain, c, d, TEXT, SOUNDS)
+    assert {len(rows) for rows in mixed.values()} == {2}
+    assert f">2{{{ly(0)}*" in events_to_notation(longer, TEXT, SOUNDS)
+    for pid, rows in mixed.items():
+        for proposal in rows:
+            assert settle._canonical_text(proposal.notation, pid, TEXT, SOUNDS) == proposal.notation
+            assert ">2{" not in proposal.notation
+    alone = next(p for p in mixed["p1"] if p.sources == frozenset({"A"}))
+    assert alone.notation == text.removesuffix("2") + "3"  # the same writing as the chain's, bar the last length
+
+
+def test_pilot_needs_phrases_and_says_which_it_ran_on(tmp_path, capsys):
+    a, b = readings()
+    with pytest.raises(settle.SettleError, match="at least one"):
+        pilot(a, b, ())
+    run = run_folder(tmp_path, make_chain())
+    fa = reading_file(tmp_path, "a.json", "A", {"p1": P1, "p2": P2})
+    fb = reading_file(tmp_path, "b.json", "B", {"p1": P1, "p2": P2}, t0=1.01)
+    with pytest.raises(SystemExit) as stopped:
+        standin_cli.main(["pilot", "--run", str(run), "--a", str(fa), "--b", str(fb), "--phrases"])
+    assert stopped.value.code == 2
+    capsys.readouterr()
+    assert standin_cli.main(["pilot", "--run", str(run), "--a", str(fa), "--b", str(fb), "--phrases", "p1"]) == 0
+    out = capsys.readouterr().out
+    assert "pilot phrases: p1 (NOT the real pilot, which is p1 p2 p3 p4)" in out and "PASS" in out
+    assert standin_cli.main(["pilot", "--run", str(run), "--a", str(fa), "--b", str(fb), "--phrases", "p1", "p2", "p3",
+                             "p4"]) == 2  # the fixture has no p3: a clear error, not a pass
+    assert "p3" in capsys.readouterr().err
+
+
+def test_the_settling_packet_must_be_a_new_folder(tmp_path):
+    chain = make_chain()
+    a, b = readings()
+    packet = tmp_path / "packet"
+    packet.mkdir()
+    with pytest.raises(settle.SettleError, match="new folder"):
+        write_settling_packet(chain, a, b, TEXT, SOUNDS, packet, packet, tmp_path / "key.json")
