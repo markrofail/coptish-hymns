@@ -162,5 +162,6 @@ def test_a_version_1_entry_is_ignored(monkeypatch, tmp_path):
     assert calls == [4000, 4000]  # the version-1 file is not read
 
 
-def test_cache_version_is_at_least_2():
-    assert hymns.CACHE_VERSION >= 2  # version 1 entries hold the pulse node's old outputs
+def test_cache_version_is_at_least_3():
+    # version 1 entries hold the pulse node's old outputs, version 2 the note-onset node's (before 2026-12-23)
+    assert hymns.CACHE_VERSION >= 3
