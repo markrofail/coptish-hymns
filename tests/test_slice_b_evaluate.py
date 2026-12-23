@@ -81,6 +81,11 @@ def test_bars_hold_and_fail():
     ]
     fail = [*hold[:9], phrase(matched=84, slots=100)]
     assert bar(summary([hymn(fail)]), "tokens correct") == ("tokens correct: 849/1000 = 0.849 (>= 85%)", False)
+    # 1699/2000 = 0.8495 must not print as 0.850 beside FAIL: the figure is cut, not rounded
+    assert ev._truncated(1699, 2000) == 0.849
+    assert ev._truncated(850, 1000) == 0.85 and ev._truncated(0, 0) == 0.0
+    label, ok = bar(summary([hymn([phrase(matched=84, slots=100)] * 1 + [phrase(matched=85, slots=100)] * 19)]), "tokens correct")
+    assert (label, ok) == ("tokens correct: 1699/2000 = 0.849 (>= 85%)", False)
 
     unparsed = summary([hymn([*hold[:9], phrase(matched=85, slots=100, parsed=False)])])
     assert bar(unparsed, "every output parses") == ("every output parses: 9/10 phrases", False)

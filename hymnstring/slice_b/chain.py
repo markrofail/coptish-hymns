@@ -3,7 +3,6 @@
 Each node runs through the harness, and its input and output are files (see `stages`)."""
 
 import argparse
-import json
 import os
 import sys
 from dataclasses import dataclass

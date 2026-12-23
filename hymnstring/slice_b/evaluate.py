@@ -7,12 +7,18 @@ seeds (7000-7099) marks its verdict as dev figures.
 
     python -m hymnstring.slice_b.evaluate --first-seed 7000 --count 50 --interpreter baseline --jobs 4
 
-`--interpreter baseline` makes no Claude call. `--interpreter claude` replays recordings. Each hymn's files are
+`--interpreter baseline` makes no Claude call. `--interpreter claude` replays recordings, unless the run has
+HYMNSTRING_LLM=record (the controller only), which records them and then requires `--max-calls N`, the cap on live
+calls of that run. `--estimate` prints what a Claude run would cost and calls nothing. Each hymn's files are
 under `<out-root>/<seed>/`, and a rerun reuses the audio stages (`--fresh` runs them again). No crash ends a run: a
 hymn that fails, a node included, is recorded as a crash and judged as failed phrases. A call that fails (a usage
 limit, an error, a refused call past the cap, a replay with no recording) measured nothing: its hymn is
-unfinished, no new hymn starts after it, and the report gives no verdict. The same command again resumes the run:
-recorded answers replay free and the stage files are reused.
+unfinished, no new hymn starts after it, and the report gives no verdict. A run is resumed by running
+it again: recorded answers replay free and the stage files are reused. A resume of a recording batch passes
+`--max-calls` = the batch's cap minus the live calls of every earlier run of that batch (stop and ask the owner if
+that is 0 or less), because the cap counts per run; each run writes its own log and dump (h.txt, h-resume1.txt;
+h.jsonl, h-resume1.jsonl). Never pass `--fresh` on the held-out run, its resume or its replay check: audio stages
+are not bit-reproducible, so the recorded answers would miss.
 """
 
 import argparse
@@ -260,9 +266,14 @@ def bars(summary: Summary) -> list[tuple[str, bool]]:
         (f"every output parses: {parsed}/{n} phrases{note}", n > 0 and parsed == n),
         (f"every syllable once, in order, under its string: {pages}/{len(judged)} hymns{note}",
          bool(judged) and pages == len(judged)),
-        (f"tokens correct: {matched}/{slots} = {matched / slots if slots else 0:.3f} "
+        (f"tokens correct: {matched}/{slots} = {_truncated(matched, slots):.3f} "
          f"(>= {_percent(TOKEN_BAR)}){note}", _holds(matched, slots, TOKEN_BAR)),
     ]
+
+
+def _truncated(matched: int, slots: int) -> float:
+    """The fraction cut (not rounded) to 3 decimals, so it never reads as the bar when the exact value is under it."""
+    return matched * 1000 // slots / 1000 if slots else 0.0
 
 
 def _within(value: float) -> bool:

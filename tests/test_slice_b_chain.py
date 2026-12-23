@@ -73,7 +73,7 @@ def test_node_cli_replays_the_chain_interpreter_input(monkeypatch, tmp_path):
     store = tmp_path / "store"
     writer = ClaudeWriter(Recorder(store, mode="record", run=fake))
     result = run_chain(string, settings, tmp_path / "root", writer=writer, max_tries=3, label="claude")
-    env = {**os.environ, "HYMNSTRING_LLM": "replay", "HYMNSTRING_LLM_STORE": str(store)}
+    env = {**{k: v for k, v in os.environ.items() if k != "HYMNSTRING_LLM"}, "HYMNSTRING_LLM_STORE": str(store)}
     done = subprocess.run(
         [sys.executable, "-m", "hymnstring.nodes.hazzat_interpreter", "--in",
          str(result.folder / "hazzat_interpreter.in.json")],
