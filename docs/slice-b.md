@@ -7,14 +7,14 @@ Slice B sings a known eight-phrase string with the synthesiser, runs the audio t
 One hymn, through the chain:
 
 ```
-python -m hymnstring.slice_b.chain --string <string.json> --settings <settings.json> --out <folder> \
+.venv/bin/python -m hymnstring.slice_b --string <string.json> --settings <settings.json> --out <folder> \
     [--times synth|aligner|aligner-like] [--inputs node|true] [--interpreter baseline|claude] [--max-calls N] [--fresh]
 ```
 
 The evaluation over many seeds:
 
 ```
-python -m hymnstring.slice_b.evaluate --first-seed 7000 --count 50 --interpreter baseline --jobs 4 \
+.venv/bin/python -m hymnstring.slice_b.evaluate --first-seed 7000 --count 50 --interpreter baseline --jobs 4 \
     --dump <work>/slice-b-logs/z1.jsonl
 ```
 
@@ -39,7 +39,7 @@ Only the controller records Claude answers, with `HYMNSTRING_LLM=record` and `--
 
 ## Resume after a usage limit
 
-A usage limit marks its hymn `limit`, any other failed call `error`; no new hymn starts after either. The run prints "unfinished" and gives no verdict. Run the same command again: recorded answers replay for free and the stage files are reused. A resumed held-out run is the same run.
+A usage limit marks its hymn `limit`, any other failed call `error`; no new hymn starts after either. The run prints "unfinished" and gives no verdict. Run the command again: recorded answers replay for free and the stage files are reused. A resumed held-out run is the same run. The cap counts per run, so a resume of a recording batch passes `--max-calls` = the batch's cap minus the live calls of every earlier run of that batch (stop and ask the owner if that is 0 or less). Each run writes its own log and dump (`h.txt`, `h-resume1.txt`; `h.jsonl`, `h-resume1.jsonl`). Never pass `--fresh` on the held-out run, its resume or its replay check: audio stages are not bit-reproducible, so recorded answers would miss. The Batch log records the batch's live calls as the sum over its runs.
 
 ## Zero-call figures
 
