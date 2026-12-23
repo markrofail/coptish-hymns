@@ -245,3 +245,17 @@ def test_syllable_tokens_ownership():
     assert syllable_tokens(f"2 ^ {ly(0)}2", 3) == ((3, (("note", two), ("move", False, 1), ("note", two))),)
     # a re-sung note after a lyric stays with that syllable
     assert [s for s, _ in syllable_tokens(f"{ly(0)}2 ^ 1", 0)] == [0]
+
+
+@pytest.mark.parametrize("change, where", [
+    (lambda d: d["phrases"][0]["events"].__setitem__(2, 5), "event 2"),
+    (lambda d: d["phrases"].__setitem__(0, "p1"), "phrase"),
+    (lambda d: d["phrases"][0].__setitem__("groups", [1]), "groups"),
+    (lambda d: d.__setitem__("verses", [3]), "verses"),
+])
+def test_a_wrong_kind_of_entry_is_a_reading_error_not_a_crash(tmp_path, change, where):
+    data = good_file()
+    change(data)
+    with pytest.raises(ReadingError, match=where) as caught:
+        load(tmp_path, data)
+    assert "part0.json" in str(caught.value)

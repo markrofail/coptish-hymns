@@ -24,6 +24,7 @@ include = ["hymnstring*"]
 "hymnstring.nodes.hazzat_interpreter" = ["prompt.md"]
 "hymnstring.pronounce" = ["prompt.md"]
 "hymnstring.review" = ["static/*"]
+"hymnstring.slice_c.standin" = ["*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

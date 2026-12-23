@@ -88,6 +88,8 @@ def parse_phrase_reading(
     if not (_number(half_note_s) and half_note_s > 0 and _number(step_cents) and step_cents > 0):
         raise _fail(where, pid, None, "half_note_s and step_cents must be greater than 0")
     raw_groups = data.get("groups") or {}
+    if not isinstance(raw_groups, dict):
+        raise _fail(where, pid, None, "groups must be an object of group number to length")
     groups: dict[int, int] = {}
     for key, length in raw_groups.items():
         try:
@@ -103,6 +105,8 @@ def parse_phrase_reading(
     events: list[Event] = []
     previous: float | None = None
     for i, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise _fail(where, pid, i, "an event must be an object")
         start = item.get("start_s")
         if not _number(start):
             raise _fail(where, pid, i, "start_s must be a number")
@@ -196,8 +200,15 @@ def read_reading(paths: Sequence[Path], text: PreparedText) -> Reading:
         if reader is not None and name != reader:
             raise ReadingError(f"{where}: reader {name!r} differs from {reader!r} in an earlier part")
         reader = name
-        units = {v.get("verse"): v for v in data.get("verses") or []}
-        for part in data.get("phrases") or []:
+        verses, parts = data.get("verses") or [], data.get("phrases") or []
+        if not isinstance(verses, list) or not all(isinstance(v, dict) for v in verses):
+            raise ReadingError(f"{where}: verses must be a list of objects")
+        if not isinstance(parts, list):
+            raise ReadingError(f"{where}: phrases must be a list")
+        units = {v.get("verse"): v for v in verses}
+        for index, part in enumerate(parts):
+            if not isinstance(part, dict):
+                raise ReadingError(f"{where}: phrase entry {index} (phrase {index + 1} in the file) must be an object")
             pid = part.get("phrase_id")
             verse = text.lines[_line_index(pid, text, where)].verse_index
             if verse not in units:
