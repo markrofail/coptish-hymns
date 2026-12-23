@@ -7,7 +7,9 @@ accepted phrases before it, validated, and its syllables are compared with the l
 notes, up to 3 tries.
 
 - D6, D10: when no try parses, the baseline phrase is written (so every output parses); when tries parse but fail
-  the check, the last parsed try is kept and the phrase counts as not passing.
+  the check, the last parsed try is kept and the phrase counts as not passing. In the baseline phrase, a syllable
+  with no candidate note gets a length-1 placeholder note, so aligner times that leave a syllable empty no longer
+  crash the writer (2026-12-23).
 - D7: no answer is refused at the client, so every answer is recorded and replays; a bad answer is an ordinary try.
 - D12: with `last_try` and `last_report`, a passing phrase is kept without a call, and a failing one is rewritten
   with its last notation and errors as context, which does not use up a try.

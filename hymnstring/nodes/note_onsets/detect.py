@@ -70,7 +70,15 @@ Known limits of the 2026-12-23 fix, on the interpreter's dev hymns 4000-4049:
 Known limits of the soft syllable start (2026-12-23):
 - On real singing the node's onsets mostly don't mark syllable starts (the nearest onset to a Claude-read start is a
   median 131 ms away on the Conclusion of the Doxologies), so there the rule is held back by the cue test, and its
-  effect on real audio is unmeasured beyond the Claude-read starts.
+  effect on real audio is unmeasured beyond the Claude-read starts (their median error stays 50 ms and 60 ms).
+- Exact syllable times sit on cues almost always, not always: 2 of 3651 synthesiser starts on 8000-8099 and 1 on the
+  interpreter's proxy hymns move (0.12 s once), changing one phrase by 4 tokens.
+- On the five real recordings, with the rule on, notes fall 0.6% to 5.4%. The Litany's pulse check newly fails
+  (verse-4 median 1.993 -> 2.065, notes -5.4%), allowed by ruling Q1; the Midnight Doxology's verse-3 median is 1.997
+  against 2.0.
+- Figures: aligner-like tokens, matched/slots, +8.43 points on dev 8000-8099 and +8.99 on the held-out 8100-8199 (on
+  the rule-off slots, +3.8 and +5.07); synthesiser times unchanged within 0.0002; the node's F1 inside syllables is
+  identical on and off (0.9461 on seeds 0-199, 0.9592 on 8100-8199).
 - A start whose real onset was missed can move to a neighbouring note within the radius.
 - A start with no frame within CUE_S of it (past the track's end) counts as having a cue, so it stays.
 """

@@ -27,7 +27,20 @@ The evaluation over many seeds:
 - `--times aligner-like`: synthesiser times with Laplace error (scale 0.072 s). No bar; it shows what syllable-time error costs the onset node.
 - `--inputs true` swaps pulse and step for the truth. A reference, never the gate.
 
-The owner's ruling (2026-12-23): the bar is judged on synthesiser times only. Making the onset node tolerate syllable-time error is proposed as a milestone before Slice C.
+The owner's ruling (2026-12-23): the bar is judged on synthesiser times only. Making the onset node tolerate syllable-time error was the onset milestone (done 2026-12-23: see below).
+
+## Zero-call onset ranges
+
+Seeds 8000-8099 (dev) and 8100-8199 (held-out) are for zero-call runs only (`--interpreter baseline`). Run 8000-8099
+freely. Run 8100-8199 once, on the final code, with `--onset-held-out`; a second run needs the owner's ruling.
+
+```
+.venv/bin/python -m hymnstring.slice_b.evaluate --first-seed 8100 --count 100 --onset-held-out --interpreter baseline --jobs 4 --times aligner-like
+```
+
+`--onset-hint-radius S` sets the note_onsets rule's radius for the run (0 turns the soft syllable start off). It needs
+`--out-root` (it exits 2 with the default root), and an out-root remembers its radius in `onset-hint.txt`. Compare
+rule on and off with two roots. Results on the held-out range (aligner-like): 0.6535 off, 0.7435 on.
 
 ## Work folder and reuse
 
