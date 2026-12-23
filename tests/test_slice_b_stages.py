@@ -264,3 +264,8 @@ def test_a_missing_wav_or_version_file_reruns(tmp_path, monkeypatch):
     (tmp_path / "synth-node" / "version.txt").unlink()
     chain.hear(string, settings, tmp_path)
     assert calls["pitch_contour"] == 2 and calls["step_size"] == 3
+
+
+def test_chain_version_is_at_least_2():
+    # version 1 stage files hold the note-onset node's output before the soft syllable start (2026-12-23)
+    assert stages.CHAIN_VERSION >= 2

@@ -1,4 +1,6 @@
+import json
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -9,12 +11,14 @@ from hymnstring.contracts.audio import NoteStart, SyllableTime, Vibrato
 from hymnstring.contracts.base import TimeSpan
 from hymnstring.nodes.note_onsets import config
 from hymnstring.nodes.note_onsets.config import RATE_HZ
-from hymnstring.nodes.note_onsets.detect import note_starts
+from hymnstring.nodes.note_onsets.detect import _has_cue, note_starts
 from hymnstring.nodes.note_onsets.evaluate import score_breaths
 from hymnstring.nodes.note_onsets.features import band_energy_db, cents, steady
+from hymnstring.slice_b.hymns import aligner_like
 from hymnstring.synth import random_hymn, random_settings, synthesise
 
 HOP = 0.01
+HARD = Path(__file__).parent / "fixtures" / "note_onsets_hard"  # the node before the soft syllable start
 
 
 def _track(f0, hop=HOP, vibrato=()):
@@ -386,13 +390,19 @@ def test_a_short_silence_is_a_breath():
 # -- a breath that the aligner's tiled windows end inside, or just after
 
 
-@pytest.mark.parametrize("second", [1.45, 1.57])  # 50 ms inside the breath's end, 70 ms after it
-def test_a_syllable_start_at_a_breath_is_its_only_note(second):
+@pytest.mark.parametrize("second, radius, first", [
+    (1.45, None, 1.45),  # 50 ms inside the breath's end: its unvoiced frames are its cue, so it stays
+    (1.57, None, 1.5),  # 70 ms after it, in steady singing: it moves to the frame after the breath
+    (1.57, 0.0, 1.57),  # with the rule off, as before it
+])
+def test_a_syllable_start_at_a_breath_is_its_only_note(second, radius, first, monkeypatch):
+    if radius is not None:
+        monkeypatch.setattr(config, "HINT_RADIUS_S", radius)
     got = _hand_built(("tone", 1.0), ("silence", 0.5), ("tone", 1.0),
                       syllables=[(0.0, second), (second, 2.5)])
     [breath] = got.breaths
     assert breath.end_s == pytest.approx(1.5)
-    assert [(n.cause, n.start_s) for n in got.notes] == [("syllable_start", 0.0), ("syllable_start", second)]
+    assert [(n.cause, n.start_s) for n in got.notes] == [("syllable_start", 0.0), ("syllable_start", first)]
 
 
 def test_the_note_after_a_breath_stays_when_no_syllable_starts_near_it():
@@ -408,6 +418,125 @@ def test_a_long_pause_in_noise_is_one_breath():
     [breath] = got.breaths
     assert score_breaths([TimeSpan(start_s=4.0, end_s=14.0)], [breath], min_iou=0.9).matched == 1
     assert [n.start_s for n in got.notes if 4.0 < n.start_s < 14.0] == []
+
+
+# -- a syllable start with no onset cue of its own, as the aligner gives on real singing
+
+
+def _detect_at(text, starts, catch_all=(), **settings):
+    """`text` sung as in `_detect`, with the syllable starts replaced by `starts`: each syllable ends where the next
+    starts, and the last keeps the truth's end."""
+    samples, truth = sung(text, **settings)
+    track = truth.pitch_track
+    true = truth.syllable_times.syllables
+    assert len(starts) == len(true)
+    times = _syllables(*zip(starts, [*starts[1:], true[-1].end_s]), catch_all=catch_all)
+    return note_starts(track, _energy(samples, track), times)
+
+
+def _firsts(got):
+    """Each syllable's syllable_start note's time, by syllable index."""
+    return {n.syllable_index: n.start_s for n in got.notes if n.cause == "syllable_start"}
+
+
+def test_a_late_start_in_a_steady_note_moves_to_the_pitch_change(monkeypatch):
+    # the pitch arrives at e's level at 1.0; the start given at 1.12 has no cue, so it moves there
+    got = _detect_at("p1 ltr: a:4 ^ e:4", (0.0, 1.12))
+    assert _firsts(got)[1] == pytest.approx(1.0, abs=0.02)
+    assert [n for n in got.notes if 1.0 + config.MIN_GAP_S < n.start_s <= 1.12] == []  # no sliver note left
+    monkeypatch.setattr(config, "HINT_RADIUS_S", 0.0)
+    off = _detect_at("p1 ltr: a:4 ^ e:4", (0.0, 1.12))
+    [change] = [n for n in off.notes if abs(n.start_s - 1.0) <= 0.02]
+    assert (change.cause, change.syllable_index) == ("pitch_change", 0)
+    assert _firsts(off)[1] == 1.12
+
+
+def test_an_early_start_in_a_steady_note_moves_to_the_pitch_change():
+    got = _detect_at("p1 ltr: a:4 ^ e:4", (0.0, 0.88))
+    assert _firsts(got)[1] == pytest.approx(1.0, abs=0.02)
+    assert [n for n in got.notes if 0.88 <= n.start_s <= 0.95] == []
+
+
+def test_a_late_start_moves_to_a_resung_dip():
+    # the synthesiser dips at e's start, 1.0, on the same pitch
+    got = _detect_at("p1 ltr: a:4 e:4", (0.0, 1.10))
+    assert _firsts(got)[1] == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_start_on_its_own_cue_stays():
+    # the change into e is at 0.8 and e's re-sung note dips at 1.0: a start given at 1.0 sits on that dip, its own
+    # cue, so it stays, and the change is syllable 0's note
+    got = _detect_at("p1 ltr: a:4 ^ e:1 1", (0.0, 1.0), half_note_s=0.2)
+    assert _firsts(got)[1] == 1.0
+    [change] = [n for n in got.notes if abs(n.start_s - 0.8) <= 0.02]
+    assert (change.cause, change.syllable_index) == ("pitch_change", 0)
+
+
+def _one_cue(move_cents=0.0, dip_db=0.0):
+    """A hand-built 2 s track at a 0.01 hop, voiced throughout at a flat loudness: 200 Hz, then 100 cents up from
+    1.0 (the node's only onset, a pitch change). Around a syllable start given at 1.12, the only possible cue: a
+    steady-pitch move of `move_cents` over frames 110 to 114, or a one-frame loudness dip of `dip_db` at frame
+    112, too shallow to be a re-sung note itself. The syllables (0, 1.12) and (1.12, 2.0); returns the node's
+    output and whether the start at 1.12 has a cue."""
+    up = np.r_[np.zeros(100), np.full(100, 100.0)]
+    up[110:115] += np.linspace(move_cents / 5, move_cents, 5)
+    up[115:] += move_cents
+    track = _track(200.0 * 2 ** (up / 1200))
+    energy = np.full(200, -20.0)
+    energy[112] -= dip_db
+    voiced = np.ones(200, dtype=bool)
+    cued = _has_cue(1.12, voiced, energy, steady(cents(track.f0_hz), (), HOP), HOP)
+    return note_starts(track, energy, _syllables((0.0, 1.12), (1.12, 2.0))), cued
+
+
+def test_a_start_whose_only_cue_is_a_pitch_move_stays(monkeypatch):
+    # a 35-cent move inside the start's cue window: no new note (under MIN_CHANGE_CENTS), but the start's own cue
+    got, cued = _one_cue(move_cents=35.0)
+    assert cued and _firsts(got)[1] == 1.12
+    assert [n.cause for n in got.notes if abs(n.start_s - 1.0) <= 0.02] == ["pitch_change"]
+    flat, cued = _one_cue(move_cents=0.0)  # no move: the start is cue-free and moves to the change
+    assert not cued and _firsts(flat)[1] == pytest.approx(1.0, abs=0.02)
+    monkeypatch.setattr(config, "CUE_CENTS", 40.0)  # the move is now under the threshold
+    under, cued = _one_cue(move_cents=35.0)
+    assert not cued and _firsts(under)[1] == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_start_whose_only_cue_is_a_loudness_dip_stays(monkeypatch):
+    # a 2.5 dB dip at the start: under SHAPE_MIN_DB, so no re-sung note of its own, but over CUE_DB, so a cue
+    got, cued = _one_cue(dip_db=2.5)
+    assert cued and _firsts(got)[1] == 1.12
+    assert [n.cause for n in got.notes if n.cause == "resung"] == []
+    flat, cued = _one_cue(dip_db=0.0)
+    assert not cued and _firsts(flat)[1] == pytest.approx(1.0, abs=0.02)
+    monkeypatch.setattr(config, "CUE_DB", 3.0)  # the dip is now under the threshold
+    under, cued = _one_cue(dip_db=2.5)
+    assert not cued and _firsts(under)[1] == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_start_beyond_the_radius_stays():
+    got = _detect_at("p1 ltr: a:4 ^ e:4", (0.0, 1.30))  # 0.30 s after the change, past HINT_RADIUS_S
+    assert _firsts(got)[1] == 1.30
+
+
+def test_two_starts_never_take_the_same_onset():
+    # both starts are cue-free and the change at 1.0 (its slide 0.92 to 1.0) is within reach of each; moving
+    # syllable 2 costs 0.10 + 0.25 for syllable 1 staying, against 0.12 + 0.25 the other way round
+    got = _detect_at("p1 ltr: a:4 ^ e:4 i:4", (0.0, 0.88, 1.10))
+    firsts = _firsts(got)
+    assert [k for k in (1, 2) if abs(firsts[k] - 1.0) <= 0.02] == [2]
+    starts = [firsts[k] for k in range(3)]
+    assert all(b - a >= config.MIN_GAP_S - 1e-9 for a, b in zip(starts, starts[1:]))
+    NoteStarts.model_validate_json(got.model_dump_json())
+
+
+def test_the_first_start_may_move_earlier_and_nothing_comes_before_it():
+    # one syllable, its start given at 0.62 with the change at 0.5; the audio before 0.62 is the catch-all
+    got = _detect_at("p1 ltr: a:2 ^ 4", (0.62,), catch_all=((0.0, 0.62),))
+    first = got.notes[0]
+    assert (first.cause, first.syllable_index) == ("syllable_start", 0)
+    assert first.start_s == pytest.approx(0.5, abs=0.02)
+    assert got.breaths == ()
+    NoteStarts.model_validate_json(got.model_dump_json())
 
 
 # -- outside the text
@@ -454,6 +583,32 @@ def test_output_is_valid_on_random_hymns(seed):
     NoteStarts.model_validate_json(got.model_dump_json())
     firsts = [(n.start_s, n.syllable_index) for n in got.notes if n.cause == "syllable_start"]
     assert firsts == [(s.start_s, s.syllable_index) for s in times.syllables]
+
+
+def _perturbed(seed):
+    """The seed's random hymn on the synthesiser's own track, with aligner-like syllable times: the node's output and
+    the times."""
+    hymn = random_hymn(seed).string
+    sung_hymn = synthesise(hymn, random_settings(seed, len(hymn.phrases)))
+    track = sung_hymn.truth.pitch_track
+    times = aligner_like(sung_hymn.truth.syllable_times, len(sung_hymn.samples) / sung_hymn.sample_rate_hz, seed)
+    return note_starts(track, _energy(sung_hymn.samples, track), times), times
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_perturbed_times_give_one_start_per_syllable(seed):
+    got, times = _perturbed(seed)
+    NoteStarts.model_validate_json(got.model_dump_json())
+    assert [n.syllable_index for n in got.notes if n.cause == "syllable_start"] == \
+        [s.syllable_index for s in times.syllables]
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_radius_zero_reproduces_the_old_node(seed, monkeypatch):
+    # the fixtures are the node's output before the rule, frozen on these very inputs
+    monkeypatch.setattr(config, "HINT_RADIUS_S", 0.0)
+    got, _ = _perturbed(seed)
+    assert json.loads(got.model_dump_json()) == json.loads((HARD / f"seed{seed}.json").read_text(encoding="utf-8"))
 
 
 def test_ten_minutes_run_in_seconds():

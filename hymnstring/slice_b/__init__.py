@@ -32,6 +32,23 @@ References on the same seeds (baseline writer, no bar):
     aligner-like (synth + real error) tokens 2457/3823 = 0.642 (median 53 ms, 97.2% within 250 ms)
     aligner-like, true pulse and step tokens 2589/3823 = 0.677
 
+References from the onset milestone (2026-12-23; zero-call, baseline writer, node inputs, no bar; the rule off is
+`--onset-hint-radius 0` in its own out-root; CHAIN_VERSION 2). The soft syllable start (note_onsets, HINT_RADIUS_S 0.25):
+
+    dev 8000-8099, synth times        off 14522/16939 = 0.8573; on 14526/16939 = 0.8576
+    dev, aligner-like                 off 12658/18498 = 0.6843; on 13361/17383 = 0.7686 (+8.43 points; +3.8 on the
+                                      rule-off slots)
+    held-out 8100-8199 (once), synth  off 14432/17315 = 0.8335; on 14431/17315 = 0.8334; parse 800/800; crashed 0
+    held-out, aligner-like            off 12239/18727 = 0.6535; on 13188/17738 = 0.7435 (+8.99 points, the bar's
+                                      figure; +5.07 on the rule-off slots, because with the rule on the writer
+                                      emits fewer extra tokens); parse 800/800; crashed 0
+    held-out, aligner-like, true in.  on 13497/17737 = 0.761
+    held-out, real aligner 8100-8119  on 729/3821 = 0.190; seed 8112 crashes on the evidence ContractError below
+
+The recorded Claude answers for 7500-7519 no longer replay when the stage files are rerun (CHAIN_VERSION 2 changes the
+onset node's output); they replay only with the old code (CHAIN_VERSION 1, b565023) and the old stage files. Do not rerun 7500-7519 with
+this code: it overwrites the old stage files, and the recorded answers would no longer match.
+
 Z1 is the go/no-go proxy (go at 0.82 or more). Claude has added +2.5 to +4.3 points over the baseline writer on the
 interpreter's hymns, which projects Z1 to about 86-88%. Z3 has one crash (seed 7008; 8 phrases): the baseline phrase
 has 1 syllable but the text line has 2. Tokens by type in Z1 (matched/true): fast 1365/1821, move 2300/2750,
@@ -44,10 +61,16 @@ Known limits:
 - Text and sounds are synthetic stand-ins; realism isn't measured.
 - The library is off in evaluation (D11), so nothing here shows what a known string adds.
 - The 85% bar is judged on synthesiser syllable times only; the aligner stages are reported without a bar.
-- The baseline writer (the interpreter's fallback) cannot write a phrase when a syllable has no notes. With aligner
-  times it crashes the hymn (Z3 7008; held-out 7501, 7502, 7506, 7510, 7516).
-- The aligner-like stage loses about 19 points to syllable-time error through the onset node. Proposed milestone before
-  Slice C: make the onset node tolerate syllable-time error.
+- (Fixed 2026-12-23: the baseline writer used to crash a hymn when a syllable had no notes, Z3 7008 and held-out
+  7501, 7502, 7506, 7510, 7516; it now writes a length-1 placeholder note.) What remains is the evidence
+  ContractError "no step size in any section ..." on garbage aligner times (8000 and 8112 in the MMS reference),
+  out of scope.
+- The aligner-like stage still loses about 10 points to syllable-time error (0.743 against 0.833 on the held-out
+  8100-8199, with the soft syllable start; 0.653 without it). The soft start's real-audio benefit is unmeasured beyond
+  the Claude-read starts, where the median error stays at 50 ms and 60 ms. On real recordings the rule drops total
+  notes by 0.6% to 5.4% (0.7% to 26% counted over the notes detected inside syllables, about one per moved start), the
+  Conclusion's pulse unit moves 0.164 s -> 0.178 s, and the Litany's pulse check newly fails (verse-4 median 1.993 ->
+  2.065), by the controller's ruling Q1 (the owner never answered it; the strict setting newly fails no real check).
 
 Deferred from the Task 6 review: the Z1-Z5 page checks were all ok except Z3 seed 7008 (the crash above). Z1's wall time
 was 120 s, and its unchanged rerun took 35 s with identical figures (stage files reused).

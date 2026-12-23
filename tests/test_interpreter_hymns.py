@@ -194,8 +194,8 @@ def test_a_version_1_entry_is_ignored(monkeypatch, tmp_path):
     assert calls == [4000, 4000]  # the version-1 file is not read
 
 
-def test_cache_version_is_at_least_4():
+def test_cache_version_is_at_least_5():
     # version 1 entries hold the pulse node's old outputs, version 2 the note-onset node's (before 2026-12-23),
     # version 3 the pitch node's vibrato spans, the pulse node's sections and the onsets before the short-vibrato
-    # pass and the octave merge
-    assert hymns.CACHE_VERSION >= 4
+    # pass and the octave merge, version 4 the onsets before the soft syllable start
+    assert hymns.CACHE_VERSION >= 5

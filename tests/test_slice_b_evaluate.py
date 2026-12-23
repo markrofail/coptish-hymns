@@ -13,6 +13,7 @@ from hymnstring.llm import LLMError, Recorder, ReplayMiss
 from hymnstring.llm import config as llm_config
 from hymnstring.nodes import step_size
 from hymnstring.nodes.hazzat_interpreter.evaluate import CallCapReached
+from hymnstring.nodes.note_onsets import config as onset_config
 from hymnstring.nodes.hazzat_interpreter.loop import BaselineWriter, ClaudeWriter
 from hymnstring.slice_b import evaluate as ev
 from hymnstring.slice_b.evaluate import (
@@ -134,6 +135,15 @@ def test_reference_runs_are_labelled():
     gate = summary(rows)
     assert not any("not the gate" in line or "reference" in line for line in report_lines(gate))
     assert verdict_line(gate) == "verdict: all bars hold"
+
+
+def test_report_header_names_the_onset_seed_sets():
+    def header(seed, held_out):
+        return report_lines(summary([hymn([phrase(seed=seed)], seed=seed)], held_out=held_out))[0]
+    assert header(7000, False).endswith("seeds: dev")
+    assert header(7500, True).endswith("seeds: held-out")
+    assert header(8000, False).endswith("seeds: onset dev")
+    assert header(8150, False).endswith("seeds: onset held-out")
 
 
 def test_report_lines_name_the_figures():
@@ -312,6 +322,14 @@ def test_rerun_in_replay_makes_no_calls(monkeypatch, tmp_path):
     ["--first-seed", "7500", "--count", "10", "--held-out"],
     ["--first-seed", "7501", "--count", "20", "--held-out"],
     ["--first-seed", "7000", "--count", "0"],
+    ["--first-seed", "8000", "--count", "5"],
+    ["--first-seed", "8000", "--count", "5", "--interpreter", "claude", "--estimate"],
+    ["--first-seed", "8090", "--count", "20", "--interpreter", "baseline"],
+    ["--first-seed", "8100", "--interpreter", "baseline"],
+    ["--first-seed", "8000", "--interpreter", "baseline", "--onset-held-out"],
+    ["--first-seed", "8100", "--interpreter", "baseline", "--onset-held-out", "--held-out"],
+    ["--first-seed", "8200", "--interpreter", "baseline"],
+    ["--first-seed", "8195", "--count", "10", "--interpreter", "baseline", "--onset-held-out"],
 ])
 def test_cli_refuses_seeds_outside_the_ranges(monkeypatch, capsys, argv):
     def never(*a, **kw):
@@ -321,6 +339,97 @@ def test_cli_refuses_seeds_outside_the_ranges(monkeypatch, capsys, argv):
     monkeypatch.setattr(ev, "prepare", never)
     assert main(argv) == 2
     assert capsys.readouterr().err.strip()
+
+
+def test_cli_runs_the_baseline_on_the_onset_ranges(monkeypatch, capsys):
+    seen = []
+
+    def fake(seeds, *a, **kw):
+        seen.append(list(seeds))
+        return Summary(times="synth", inputs="node", writer="baseline", held_out=False, hymns=(), calls=0)
+
+    monkeypatch.setattr(ev, "evaluate", fake)
+    main(["--first-seed", "8000", "--count", "2", "--interpreter", "baseline"])
+    main(["--first-seed", "8100", "--count", "2", "--interpreter", "baseline", "--onset-held-out"])
+    assert seen == [[8000, 8001], [8100, 8101]]
+
+
+ONSET_RUN = ["--first-seed", "8000", "--count", "1", "--interpreter", "baseline"]
+
+
+def _never(*a, **kw):
+    raise AssertionError("a refused run must not start")
+
+
+def _empty(*a, **kw):
+    return Summary(times="synth", inputs="node", writer="baseline", held_out=False, hymns=(), calls=0)
+
+
+def test_onset_hint_radius_needs_an_out_root(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(onset_config, "HINT_RADIUS_S", onset_config.HINT_RADIUS_S)
+    monkeypatch.setattr(ev, "evaluate", _never)
+    monkeypatch.setattr(ev, "prepare", _never)
+    assert main([*ONSET_RUN, "--onset-hint-radius", "0"]) == 2
+    assert "--out-root" in capsys.readouterr().err
+    # nor the default root named outright: it holds the rule's own runs
+    monkeypatch.setattr(ev, "default_root", lambda: tmp_path / "default")
+    assert main([*ONSET_RUN, "--onset-hint-radius", "0", "--out-root", str(tmp_path / "default")]) == 2
+    assert "--out-root" in capsys.readouterr().err
+    assert not (tmp_path / "default").exists()
+    for bad in ("-0.1", "inf", "nan"):
+        assert main([*ONSET_RUN, "--onset-hint-radius", bad, "--out-root", str(tmp_path / "other")]) == 2
+        assert "at least 0" in capsys.readouterr().err
+    assert not (tmp_path / "other").exists()
+
+
+def test_onset_hint_radius_reaches_the_node_and_the_workers(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(onset_config, "HINT_RADIUS_S", onset_config.HINT_RADIUS_S)
+    seen = []
+
+    def fake(*a, hint_radius=None, **kw):
+        seen.append((onset_config.HINT_RADIUS_S, hint_radius))
+        return _empty()
+
+    monkeypatch.setattr(ev, "evaluate", fake)
+    main([*ONSET_RUN, "--onset-hint-radius", "0", "--out-root", str(tmp_path)])
+    capsys.readouterr()
+    assert seen == [(0.0, 0.0)]
+    assert (tmp_path / "onset-hint.txt").read_text(encoding="utf-8").strip() == "0.0"
+
+    heard = []
+    monkeypatch.setattr(ev, "hear", lambda *a, **kw: heard.append(onset_config.HINT_RADIUS_S))
+    monkeypatch.setattr(onset_config, "HINT_RADIUS_S", 0.25)
+    ev._prepare_one(8000, "synth", "node", str(tmp_path), False, 0.0)
+    assert heard == [0.0]
+    monkeypatch.setattr(onset_config, "HINT_RADIUS_S", 0.25)
+    ev.prepare([8000], "synth", "node", tmp_path, 1, hint_radius=0.0)
+    assert heard == [0.0, 0.0]
+    monkeypatch.setattr(onset_config, "HINT_RADIUS_S", 0.25)
+    ev._prepare_one(8000, "synth", "node", str(tmp_path), False, None)  # None leaves the setting alone
+    assert heard == [0.0, 0.0, 0.25]
+
+    passed = []
+    monkeypatch.setattr(ev, "prepare", lambda *a, **kw: passed.append(kw.get("hint_radius")))
+    monkeypatch.setattr(ev, "evaluate_seed", lambda seed, *a, **kw: hymn([phrase()], seed=seed))
+    evaluate([8000], "synth", "node", "baseline", 1, tmp_path, None, hint_radius=0.0)  # the real one
+    assert passed == [0.0]
+
+
+def test_an_out_root_made_with_another_hint_radius_is_refused(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(onset_config, "HINT_RADIUS_S", onset_config.HINT_RADIUS_S)
+    (tmp_path / "onset-hint.txt").write_text("0.25\n", encoding="utf-8")
+    monkeypatch.setattr(ev, "evaluate", _never)
+    monkeypatch.setattr(ev, "prepare", _never)
+    assert main([*ONSET_RUN, "--onset-hint-radius", "0", "--out-root", str(tmp_path)]) == 2
+    assert "this out-root was made with --onset-hint-radius 0.25" in capsys.readouterr().err
+    # without the flag, the run would reuse that root's stage files under the default setting
+    assert main([*ONSET_RUN, "--out-root", str(tmp_path)]) == 2
+    assert "this out-root was made with --onset-hint-radius 0.25" in capsys.readouterr().err
+    assert (tmp_path / "onset-hint.txt").read_text(encoding="utf-8") == "0.25\n"
+    monkeypatch.setattr(ev, "evaluate", _empty)  # the same radius again is a resume
+    main([*ONSET_RUN, "--onset-hint-radius", "0.25", "--out-root", str(tmp_path)])
+    assert onset_config.HINT_RADIUS_S == 0.25
+    capsys.readouterr()
 
 
 def test_cli_bad_arguments_exit_2(capsys):

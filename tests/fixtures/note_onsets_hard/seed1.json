@@ -1,0 +1,100 @@
+{
+ "notes": [
+  {
+   "start_s": 0.0,
+   "syllable_index": 0,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 0.54,
+   "syllable_index": 0,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 1.085,
+   "syllable_index": 0,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 2.71,
+   "syllable_index": 0,
+   "cause": "resung",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 3.25,
+   "syllable_index": 0,
+   "cause": "resung",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 3.522741932661452,
+   "syllable_index": 1,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 4.0600000000000005,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 0.9211476766531228
+  },
+  {
+   "start_s": 4.335,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 0.9211476766531228
+  },
+  {
+   "start_s": 4.875,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 5.6850000000000005,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 0.9211476766531228
+  },
+  {
+   "start_s": 6.7700000000000005,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 0.9211476766531228
+  },
+  {
+   "start_s": 7.3100000000000005,
+   "syllable_index": 1,
+   "cause": "pitch_change",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 7.576634986253094,
+   "syllable_index": 2,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  },
+  {
+   "start_s": 7.855,
+   "syllable_index": 2,
+   "cause": "pitch_change",
+   "confidence": 0.9211476766531228
+  },
+  {
+   "start_s": 7.9357064695067905,
+   "syllable_index": 3,
+   "cause": "syllable_start",
+   "confidence": 1.0
+  }
+ ],
+ "breaths": [
+  {
+   "start_s": 1.625,
+   "end_s": 2.71
+  }
+ ]
+}

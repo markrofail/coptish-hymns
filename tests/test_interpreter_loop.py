@@ -233,3 +233,27 @@ def test_round_trip_runs_on_the_hymn_so_far(monkeypatch):
     monkeypatch.setattr(loop, "_round_trip", spy)
     interpret(data, FakeWriter(true_answers(TRUE)))
     assert seen == [(1, 0), (2, 1)]
+
+
+def test_interpret_with_a_breath_at_a_syllable_start_is_valid():
+    from hymnstring.contracts.base import TimeSpan
+    data = given(["ⲁ:2 ⲉ:2 ⲟ:2"])
+    s1 = data.syllable_times.syllables[1]
+    data = data.model_copy(update={"note_starts": data.note_starts.model_copy(
+        update={"breaths": (TimeSpan(start_s=s1.start_s, end_s=s1.start_s + 0.2),)})})
+    interp = interpret(data, BaselineWriter(), 1)
+    assert [p.notation for p in interp.string.phrases] == ["ⲁ:2 .1 ⲉ:1 ⲟ:2"]
+
+
+def test_interpret_with_a_note_before_its_phrase_window_is_valid():
+    from hymnstring.nodes.round_trip_check.text import text_errors
+    data = given(["ⲁ:2 ⲉ:2", "ⲟ:2 ⲁ:2"])
+    notes = list(data.note_starts.notes)
+    first = [i for i, n in enumerate(notes) if n.cause == "syllable_start"]
+    third = first[2]
+    notes[third] = notes[third].model_copy(update={"start_s": notes[third].start_s - 0.1})
+    data = data.model_copy(update={"note_starts": data.note_starts.model_copy(update={"notes": tuple(notes)})})
+    interp = interpret(data, BaselineWriter(), 1)
+    from hymnstring.notation import parse_hymn
+    hymn = parse_hymn("\n".join(f"{p.phrase_id} {p.direction}: {p.notation}" for p in interp.string.phrases))
+    assert text_errors(hymn, data.text) == {}
