@@ -1,12 +1,13 @@
 """The baseline writer (D11): notation from one phrase's evidence by rule, with no Claude call.
 
 It writes no join, motifs or repeats, so it is the fallback when no try parses and the reference figure.
+A syllable with no note candidate gets a length-1 placeholder note, so the phrase always writes every syllable once, in order.
 """
 
 from dataclasses import replace
 
 from hymnstring.nodes.hazzat_interpreter import config
-from hymnstring.nodes.hazzat_interpreter.evidence import Candidate, PhraseEvidence
+from hymnstring.nodes.hazzat_interpreter.evidence import Candidate, PhraseEvidence, SyllableView
 
 
 def level_change(steps: float) -> int:
@@ -28,6 +29,21 @@ def _move(change: int, abrupt: bool) -> str:
     return ("!" if abrupt else "") + ("^" if change > 0 else "v") + (str(abs(change)) if abs(change) > 1 else "")
 
 
+def _with_placeholders(cands: list[Candidate], syllables: tuple[SyllableView, ...]) -> list[Candidate]:
+    """Each syllable with no lyric-bearing candidate gets a length-1 note, just before the first lyric-bearing
+    candidate of a later syllable, or at the end."""
+    out = list(cands)
+    for view in syllables:
+        if any(c.lyric and c.syllable == view.index for c in out):
+            continue
+        at = next((k for k, c in enumerate(out) if c.lyric and c.syllable is not None and c.syllable > view.index),
+                  len(out))
+        out.insert(at, Candidate(
+            number=0, kind="note", start_hn=view.start_hn, length_hn=1.0, syllable=view.index, lyric=view.lyric,
+            steps=None, move_steps=None, glide_ms=None, vibrato_steps=None, cause="placeholder", confidence=0.0))
+    return out
+
+
 def baseline_phrase(ev: PhraseEvidence) -> str:
     cands = list(ev.candidates)
     while cands and cands[0].kind == "pause":
@@ -41,6 +57,7 @@ def baseline_phrase(ev: PhraseEvidence) -> str:
             cands[-1] = replace(cands[-1], length_hn=room)
     if not cands:  # no note to write from: a plain note per syllable keeps the phrase valid and the text right
         return " ".join(f"{s.lyric}:1" for s in ev.syllables) or "1"
+    cands = _with_placeholders(cands, ev.syllables)
     parts: list[str] = []
     after_note = False  # the event before is a note
 
