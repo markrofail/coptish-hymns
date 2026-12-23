@@ -15,6 +15,12 @@ trip, 11 are flagged on the page, 0 by the fallback; syllable check ok (158 syll
 0.0-5.4 s and 99.6-183.1 s; pulse 0.164 s (confidence 0.12), step 148 cents, 0 patterns; about 53 s, and 5.5 s when
 rerun unchanged (every stage reused).
 
+R1 (the same, with Claude, 2026-12-23, code 83a3ea8; its replay is identical at 416a563): 16 phrases, 13 pass the
+round trip, 3 are flagged on the page, 0 by the fallback; tries 8 × 1, 5 × 2, 3 × 3; 28 live calls (2 before a Pro
+usage limit, 26 on the resumed run; 27 answered), about 1.75 calls per phrase; thinking on in every call (mean about
+5,300 thinking tokens, far more than on synthetic hymns). These strings are written by the chain, not reviewed by a
+cantor.
+
 Known limits:
 - The pulse unit and step on real singing are uncertain; which unit is right needs a cantor.
 - The miner found no pattern on the Conclusion.

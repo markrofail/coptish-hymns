@@ -40,6 +40,17 @@ The command prints, and `<out>/<interpreter>/summary.json` holds:
 - **syllable check**: every syllable of your text appears once, in order, under the strings. It must say `ok`.
 - **audio not in the text**: stretches the aligner put outside the text (an introduction, a repeat, applause). They are not written as phrases.
 
+## First result
+
+The Doxologies' Conclusion (2026-12-23), with Claude:
+
+- 16 phrases: 13 pass the round-trip check and 3 are flagged on the page (with the rule-based writer alone, 5 pass and 11 are flagged); none fell back to the rule-based writer.
+- Every syllable appears once, in order (158).
+- 28 live calls: the first run stopped after 2 on a Pro usage limit, and the same command with `--max-calls 46` finished it. Claude needed 1 try on 8 phrases, 2 on 5 and 3 on 3.
+- Replaying the recorded run costs nothing and gives the same page.
+
+These strings are written by the chain and have not been reviewed by a cantor. Slice C's review is done by a stand-in (Claude readers), never counted as a cantor's approval.
+
 ## The folder and reuse
 
 `<out>/` holds each stage's `<stage>.in.json` and `.out.json` and a `.code.txt` fingerprint, `runs.jsonl` (one line per run, with its live calls) and one subfolder per interpreter with `page.html`, `summary.json` and the string. A stage is reused when its input and the fingerprint of its code are unchanged. The fingerprint follows each node's imports; for a change those cannot see, bump `SLICE_C_VERSION` in `hymnstring/slice_c/stages.py` by hand.
