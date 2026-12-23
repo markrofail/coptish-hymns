@@ -44,3 +44,9 @@ A usage limit marks its hymn `limit`, any other failed call `error`; no new hymn
 ## Zero-call figures
 
 See the "Figures" table in the `hymnstring.slice_b` package docstring (Z1-Z5, baseline writer, seeds 7000-7049).
+
+## Result
+
+The gate passed on the held-out seeds 7500-7519 (run once, 2026-12-23, code 6654b7a): tokens correct 0.865 (3025/3494) against the 85% bar, every output parsing 160/160 and every syllable once in order under its string in 20/20 hymns. The figures, the references and the known limits are in the `hymnstring.slice_b` package docstring, and each batch is in the Batch log of the plan. The milestone used 244 of the 300-call ceiling.
+
+The held-out run also shows the resume procedure working: it stopped twice (the Pro usage limit, then a Claude Code executable error during a self-update) and was resumed each time with the same command. The cap applied across runs (223, less the live calls of the earlier runs), each run wrote its own log and dump, and the Batch log records 184 live calls as the sum over the three runs. A replay of the whole batch was identical.
