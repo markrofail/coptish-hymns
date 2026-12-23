@@ -209,10 +209,11 @@ def test_a_slow_slide_is_one_note(on, monkeypatch):
     assert got[0][1] == pytest.approx(0.5, abs=0.015)
 
 
-def _dipped(depth_db, vibrato=False):
-    """2 s of one held pitch at a steady -10 dB, with a 30 ms dip of `depth_db` at 1.0 s."""
-    energy = np.full(200, -10.0)
-    energy[98:103] -= depth_db * np.array([0.3, 0.8, 1.0, 0.8, 0.3])
+def _dipped(depth_db, vibrato=False, jitter_db=0.0, shape=(0.3, 0.8, 1.0, 0.8, 0.3)):
+    """2 s of one held pitch at -10 dB, with a dip of `depth_db` at 1.0 s shaped as `shape` (by default a 30 ms
+    dip, as a re-sung note's), and frame-to-frame jitter of `jitter_db` (sd) around it."""
+    energy = np.full(200, -10.0) + np.random.default_rng(2).normal(0.0, jitter_db, 200)
+    energy[98:103] = -10.0 - depth_db * np.array(shape)
     spans = [Vibrato(start_s=0.2, end_s=1.8, rate_hz=5.5, width_cents=100.0)] if vibrato else []
     track = _track([150.0] * 200, vibrato=spans)
     return _inside(note_starts(track, energy, _syllables((0.0, 2.0))))
@@ -231,8 +232,32 @@ def test_a_vibrato_needs_a_deeper_dip():
     assert cause == "resung" and start == pytest.approx(1.0)
 
 
-def test_a_dip_under_4_db_is_no_note():
-    assert _dipped(3.8) == []
+@pytest.mark.parametrize("depth_db", [3.2, 3.8])
+def test_a_dip_shaped_notch_under_4_db_outside_a_vibrato_is_a_resung_note(depth_db):
+    # under echo a re-sung note's dip is filled to 3 to 4 dB; with the loudness steady around it, its shape
+    # (three frames down, far deeper than the loudness wanders) still tells it from a false dip
+    [(cause, start)] = _dipped(depth_db)
+    assert cause == "resung" and start == pytest.approx(1.0)
+
+
+def test_a_dip_under_4_db_in_a_wandering_loudness_is_no_note():
+    # the loudness jitters by about 1 dB a frame around it, so a 3.8 dB dip is not 4 times deeper than that
+    assert _dipped(3.8, jitter_db=1.0) == []
+    [(cause, start)] = _dipped(5.0, jitter_db=1.0)  # DIP_DB's rule alone, as before
+    assert cause == "resung" and start == pytest.approx(1.0)
+
+
+def test_a_one_frame_dip_under_4_db_is_no_note():
+    # a single low frame (noise, or the echo's ripple) has no dip's width: its three frames are not 1.5 dB down
+    assert _dipped(3.8, shape=(0.0, 0.0, 1.0, 0.0, 0.0)) == []
+
+
+def test_a_dip_under_3_db_is_no_note():
+    assert _dipped(2.8) == []
+
+
+def test_a_shaped_dip_under_4_db_inside_a_vibrato_is_no_note():
+    assert _dipped(3.8, vibrato=True) == []
 
 
 def test_under_echo_a_breath_starts_where_the_voice_stops():
@@ -286,6 +311,34 @@ def _hand_built(*parts, syllables=None, noise_db=None):
     track = _track(f0)
     times = _syllables(*(syllables or [(0.0, len(f0) * HOP)]))
     return note_starts(track, _energy(samples, track), times)
+
+
+def _levels(*parts):
+    """A track and its loudness from (seconds, dB at the start, dB at the end, voiced) stretches, the loudness
+    falling linearly in dB, the voiced stretches at 150 Hz; one syllable over all of it."""
+    energy, f0 = [], []
+    for seconds, first_db, last_db, voiced in parts:
+        n = round(seconds / HOP)
+        energy += list(np.linspace(first_db, last_db, n))
+        f0 += [150.0 if voiced else None] * n
+    return note_starts(_track(f0), np.array(energy), _syllables((0.0, len(f0) * HOP)))
+
+
+def test_with_digital_silence_elsewhere_an_echo_tail_that_never_gets_quiet_is_a_breath():
+    # the floor is the long rest's digital silence, so halfway from it to the singing is far below the short rest,
+    # whose echo tail only falls 8 to 30 dB under the singing; the floor is taken as at most MAX_SPREAD_DB below
+    # the singing, so the tail is quiet once 20 dB down, and the breath starts where the voice stops
+    got = _levels((1.0, -10, -10, True), (0.3, -18, -40, False), (1.0, -10, -10, True), (1.0, -120, -120, False),
+                  (1.0, -10, -10, True))
+    first = got.breaths[0]
+    assert (first.start_s, first.end_s) == pytest.approx((1.0, 1.3))
+
+
+def test_with_digital_silence_elsewhere_a_soft_unvoiced_stretch_is_no_breath():
+    # 15 dB under the singing is not quiet, even with the floor at the long rest's digital silence
+    got = _levels((1.0, -10, -10, True), (0.3, -25, -25, False), (1.0, -10, -10, True), (1.0, -120, -120, False),
+                  (1.0, -10, -10, True))
+    assert [(b.start_s, b.end_s) for b in got.breaths] == [pytest.approx((2.3, 3.3))]
 
 
 def test_a_loud_unvoiced_stretch_is_no_breath():

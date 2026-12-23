@@ -18,6 +18,13 @@ short to hold (PASSING_NOTES), is left off. With them, on dev seeds 0-199: F1 in
 0.929; precision 0.964, recall 0.910), all notes 0.957, breaths inside the text 0.978 (was 0.972); re-sung
 recall 0.885 (was 0.870). In the comments on the settings it added or changed, a pair of figures is
 the F1 inside syllables on dev 0-199, then on 4000-4049, with that one setting moved and the rest as now.
+
+The second onset pass of 2026-12-23 (after the pitch node's short-vibrato pass and the pulse node's octave merge;
+the zero-call proxy pooled over the interpreter's 4000-4049 and 5200-5299) added two rules: a dip of 3 to 4 dB
+outside a vibrato span with a dip's shape is a re-sung note (SHAPE_MIN_DB, SHAPE_MEAN_DB, SHAPE_JITTER,
+SHAPE_CONTEXT_S), and the quiet floor is at most MAX_SPREAD_DB below the singing. With them, on dev 0-199: F1
+inside syllables 0.946 (was 0.940; precision 0.967, recall 0.926), all notes 0.964, breaths inside the text 0.978
+(unchanged, 349 of 350); re-sung recall 0.913 (1674 of 1833, was 1622).
 """
 
 RATE_HZ = 16000
@@ -41,6 +48,13 @@ TAIL_DROP_DB = 3.0
 # the least level - floor the quiet test uses, so in a long pause, whose local level is the noise
 # itself, the threshold stays above the noise's own spread (ruling R9)
 MIN_SPREAD_DB = 12.0
+# the quiet floor is taken as at most this far below the local loud level, so a frame (1 - QUIET_SHARE) x 40 = 20 dB
+# under the singing is always quiet. A recording with digital silence somewhere has its 5th percentile there, far
+# below any room's noise, and a short rest's echo tail never got down to halfway (5244: a 0.47 s rest whose tail fell
+# 8 to 33 dB was no breath). The five real recordings checked have level - floor of 16 to 39 dB, so none is touched.
+# Second onset pass of 2026-12-23: breath recall on 5200-5299 315 -> 318 of 325; 0-199 and 4000-4049 unchanged; 35 and
+# 50 give the same figures
+MAX_SPREAD_DB = 40.0
 # the shortest breath, under the shortest dev rest of 0.154 s; 0.10 gives breath F1 0.923
 MIN_BREATH_S = 0.12
 # a breath gives no note of its own when a syllable starts inside it or this soon after it (ruling R8)
@@ -66,6 +80,23 @@ DIP_DB = 4.0
 # (on dev 0-199 at 4.5 dB: 49 false dips against 222 true). 4.5 gives 0.935 and 0.951, with 1.40 extra
 # notes per hymn on 4000-4049 against 1.06; 5.5 gives 0.936 and 0.951
 DIP_DB_VIBRATO = 5.0
+# outside a vibrato span, a dip from SHAPE_MIN_DB up to DIP_DB deep is a re-sung note when it has a dip's shape:
+# the mean of its lowest frame and that frame's two neighbours is at least SHAPE_MEAN_DB under the reference (the
+# smaller of the median loudness 30 to 60 ms before and after it), and its lowest frame is at least SHAPE_JITTER times the
+# loudness's jitter under the reference (the median change from frame to frame within SHAPE_CONTEXT_S either side,
+# DIP_REACH_S around the dip left out). Echo fills a re-sung note's 30 ms dip to 3 to 4 dB, but the loudness around
+# it stays steady; a false dip that shallow is one low frame, or sits in a loudness that wanders by a dB or more
+# from frame to frame (noise at 0 dB SNR). DIP_DB stays the depth that needs no shape, and no dip under SHAPE_MIN_DB
+# is a note. Second onset pass of 2026-12-23: the shape adds 56 notes on dev 0-199 (52 true) and 30 on the
+# interpreter's 4000-4049 and 5200-5299 (27 true); F1 inside syllables 0.9402 -> 0.9461 on 0-199, 0.9563 -> 0.9589
+# on 4000-4049. A pair of figures is those two F1s with that one setting moved: SHAPE_MIN_DB 2.5 gives 0.9466 and
+# 0.9586, 3.5 gives 0.9439 and 0.9582 (3.0 keeps nearer DIP_DB for a few notes); SHAPE_MEAN_DB 1.0 gives 0.9463 and
+# 0.9592, 2.0 gives 0.9442 and 0.9591; SHAPE_JITTER 3 gives 0.9461 and 0.9595, 5 gives 0.9455 and 0.9591;
+# SHAPE_CONTEXT_S 0.10 gives 0.9458 and 0.9591, 0.20 gives 0.9457 and 0.9595
+SHAPE_MIN_DB = 3.0
+SHAPE_MEAN_DB = 1.5
+SHAPE_JITTER = 4.0
+SHAPE_CONTEXT_S = 0.15
 # how far either side of a dip the loudness is compared; 0.02 gives 0.924, 0.04 gives 0.929. A dip
 # rises within 30 ms, but the loudness ripple of a vibrato under echo rises more slowly
 DIP_REACH_S = 0.03

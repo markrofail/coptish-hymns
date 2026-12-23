@@ -2,7 +2,9 @@
 
 - A breath is a run of frames that are unvoiced and quiet, inside the text. Quiet is relative: below a
   share of the way from the recording's quiet floor up to the local loud level, taken as at least
-  MIN_SPREAD_DB above the floor, because deep in a long pause the local level is the noise itself.
+  MIN_SPREAD_DB above the floor, because deep in a long pause the local level is the noise itself. The floor is
+  taken as at most MAX_SPREAD_DB below the local loud level, because digital silence somewhere would put it far
+  below any rest that an echo fills.
   Both are needed, because a consonant is unvoiced but loud. The breath then starts at the first of the
   unvoiced frames just before that run that are at least TAIL_DROP_DB below the local loud level: under
   echo the voice's tail stays above the quiet threshold after the voice has stopped.
@@ -19,7 +21,10 @@
   notes of fast synthetic runs, but on real singing it also fires on the wobbles of long glides, and on
   the Conclusion of the Doxologies it takes the pulse's split-half below its bar (see config).
 - A re-sung note is a short loudness dip with the same pitch either side, at least DIP_DB deep, or
-  DIP_DB_VIBRATO inside a vibrato span, where a vibrato under echo ripples the loudness.
+  DIP_DB_VIBRATO inside a vibrato span, where a vibrato under echo ripples the loudness. Outside a vibrato span,
+  a dip of SHAPE_MIN_DB to DIP_DB is one too when it has a dip's shape: three frames down by SHAPE_MEAN_DB on
+  average, and its lowest frame SHAPE_JITTER times deeper than the loudness wanders from frame to frame around it.
+  Echo fills a re-sung note's dip, but the loudness around it stays steady.
 - The frame after each breath starts a note, unless a syllable starts inside the breath or within
   AFTER_BREATH_S after it: that syllable's start is the note.
 
@@ -41,7 +46,10 @@ Known limits of the 2026-12-23 fix, on the interpreter's dev hymns 4000-4049:
   marked, which would give false notes.
 - A vibrato the pitch node hasn't marked (often on notes of 1 or 2 cycles) has held stretches at its
   peaks, so a change out of it can be missed or put on a swing, 60 to 130 ms off.
-- Most re-sung notes still missed are under echo, with dips filled to under 4 dB (DIP_DB's bound).
+- Most re-sung notes still missed are under echo, with dips filled to under 4 dB (DIP_DB's bound) inside a
+  vibrato span, or under 3 dB, or in a loudness that noise makes wander (the second pass's shape test).
+- A short rest under echo in a noisy recording still never gets quiet; the floor cap only helps where the floor
+  is digital silence (a real recording's floor is its room noise, 16 to 39 dB under the singing in those checked).
 - An unvoiced sound just before a breath and at least TAIL_DROP_DB below the loud level, such as a word's
   last consonant, is taken into the breath: the breath starts where the voice stops.
 """
@@ -142,8 +150,8 @@ def _breaths(voiced: np.ndarray, energy: np.ndarray, hop: float, start_s: float,
     text = energy[first : math.ceil(end_s / hop - _EPS)]
     if not len(text):  # the text lies past the track, or is empty
         return []
-    floor = np.percentile(text, config.FLOOR_PCT)
     level = _loud_level(energy, round(config.LEVEL_S / hop))
+    floor = np.maximum(np.percentile(text, config.FLOOR_PCT), level - config.MAX_SPREAD_DB)
     spread = np.maximum(level - floor, config.MIN_SPREAD_DB)
     quiet = ~voiced & (energy < floor + config.QUIET_SHARE * spread)
     tail = ~voiced & (energy <= level - config.TAIL_DROP_DB)
@@ -260,8 +268,9 @@ def _passing(held: list[_Held], breaths: list[tuple[int, int]], voiced: np.ndarr
 
 def _dips(voiced: np.ndarray, pitch: np.ndarray, energy: np.ndarray, hop: float, in_vibrato: np.ndarray
           ) -> list[_Candidate]:
-    """A note at each loudness dip at least DIP_DB deep either side (DIP_DB_VIBRATO inside a vibrato span),
-    with the same pitch either side."""
+    """A note at each loudness dip with the same pitch either side: at least DIP_DB deep either side
+    (DIP_DB_VIBRATO inside a vibrato span), or, outside a vibrato span, at least SHAPE_MIN_DB deep with a dip's
+    shape (`_shaped`)."""
     k = max(1, round(config.DIP_REACH_S / hop))
     n = len(energy)
     if n < 2 * max(k, 2) + 1:
@@ -274,11 +283,43 @@ def _dips(voiced: np.ndarray, pitch: np.ndarray, energy: np.ndarray, hop: float,
     with np.errstate(invalid="ignore"):
         alike = np.abs(pitch[m + k] - pitch[m - k]) < config.MIN_CHANGE_CENTS
     same = voiced[m - k] & voiced[m + k] & alike
-    found = lowest & (depth >= np.where(in_vibrato[m], config.DIP_DB_VIBRATO, config.DIP_DB)) & same
+    deep = depth >= np.where(in_vibrato[m], config.DIP_DB_VIBRATO, config.DIP_DB)
+    found = lowest & same & deep
+    shallow = lowest & same & ~deep & ~in_vibrato[m] & (depth >= config.SHAPE_MIN_DB)
+    found[shallow] = _shaped(energy, m[shallow], hop)
     return [
         _Candidate(int(frame), 2, "resung", float(min(1.0, d / (2 * config.DIP_DB))))
         for frame, d in zip(m[found], depth[found])
     ]
+
+
+def _shaped(energy: np.ndarray, frames: np.ndarray, hop: float) -> np.ndarray:
+    """For each dip's lowest frame, whether it has a dip's shape: the mean of it and its two neighbours at least
+    SHAPE_MEAN_DB under the reference, the smaller of the median loudness 30 to 60 ms before and after it, and the
+    frame itself at least SHAPE_JITTER times the loudness's jitter under the reference. The jitter is the median
+    change from one frame to the next within SHAPE_CONTEXT_S either side, the DIP_REACH_S around the dip left out.
+    A dip too near either end of the track has no shape."""
+    near = max(1, round(0.03 / hop))  # the reference is from 30 ms ...
+    far = max(near + 1, round(0.06 / hop))  # ... to 60 ms either side
+    keep_out = max(1, round(config.DIP_REACH_S / hop))
+    context = max(far, keep_out + 2, round(config.SHAPE_CONTEXT_S / hop))
+    n = len(energy)
+    inside = (frames >= context) & (frames < n - context)
+    out = np.zeros(len(frames), dtype=bool)
+    f = frames[inside]
+    if not len(f):
+        return out
+    before = np.median(sliding_window_view(energy, far - near + 1)[f - far], axis=1)  # frames f - far to f - near
+    after = np.median(sliding_window_view(energy, far - near + 1)[f + near], axis=1)  # frames f + near to f + far
+    reference = np.minimum(before, after)
+    core = (energy[f - 1] + energy[f] + energy[f + 1]) / 3
+    steps = np.abs(np.diff(energy))  # steps[j] is from frame j to j + 1
+    width = context - keep_out  # steps on each side: frames f - context to f - keep_out, and f + keep_out on
+    jitter = np.median(np.concatenate([sliding_window_view(steps, width)[f - context],
+                                       sliding_window_view(steps, width)[f + keep_out]], axis=1), axis=1)
+    out[inside] = ((reference - core >= config.SHAPE_MEAN_DB)
+                   & (reference - energy[f] >= config.SHAPE_JITTER * jitter))
+    return out
 
 
 def _after_breaths(held: list[_Held], breaths: list[tuple[int, int]], frames: int,
