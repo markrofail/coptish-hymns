@@ -1,7 +1,8 @@
 """Scores the interpreter on the synthetic hymns against the Done-when: every output parses, at least 90% of tokens
 are correct, and at least 95% of phrases pass within 3 tries.
 
-Dev seeds are 4000-4049; the held-out seeds 4100-4149 are run once, on the final code, with `--held-out`.
+Dev seeds are 4000-4049 and 5200-5299 (one run takes seeds from one range); the held-out seeds 4100-4149 are run
+once, on the final code, with `--held-out`.
 
     python -m hymnstring.nodes.hazzat_interpreter.evaluate --first-seed 4000 --count 50 --interpreter baseline
 
@@ -369,9 +370,10 @@ def main(argv: list[str] | None = None) -> int:
         print("--count must be at least 1", file=sys.stderr)
         return 2
     seeds = list(range(args.first_seed, args.first_seed + args.count))
-    allowed = hymns.HELD_OUT if args.held_out else hymns.DEV
-    if not all(s in allowed for s in seeds):
-        which = "held-out seeds 4100-4149" if args.held_out else "dev seeds 4000-4049 (held-out needs --held-out)"
+    ranges = (hymns.HELD_OUT,) if args.held_out else (hymns.DEV, hymns.DEV2)
+    if not any(all(s in allowed for s in seeds) for allowed in ranges):
+        which = ("held-out seeds 4100-4149" if args.held_out
+                 else "dev seeds 4000-4049 or 5200-5299 (held-out needs --held-out)")
         print(f"seeds {seeds[0]}..{seeds[-1]} are not all {which}", file=sys.stderr)
         return 2
     if args.estimate:

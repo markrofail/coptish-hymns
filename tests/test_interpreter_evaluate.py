@@ -214,10 +214,25 @@ def test_rerun_in_replay_makes_no_calls(monkeypatch, tmp_path):
     ["--first-seed", "4100"],
     ["--first-seed", "4000", "--held-out"],
     ["--first-seed", "4000", "--count", "0"],
+    ["--first-seed", "5199"],
+    ["--first-seed", "5290", "--count", "20"],
+    ["--first-seed", "5300"],
+    ["--first-seed", "5200", "--held-out"],
+    ["--first-seed", "4049", "--count", "2"],
+    ["--first-seed", "4149", "--count", "2", "--held-out"],
     [],
 ])
 def test_cli_refuses_seeds_outside_the_ranges(argv):
     assert main(argv) == 2
+
+
+def test_cli_runs_the_baseline_on_the_second_dev_range(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(hymns, "heard", lambda seed, cache: true_heard(seed))
+    code = main(["--first-seed", "5298", "--count", "2", "--interpreter", "baseline", "--inputs", "true",
+                 "--cache-dir", str(tmp_path), "--workers", "2"])
+    out = capsys.readouterr().out
+    assert code in (0, 1)
+    assert re.search(r"tokens correct: \d+/\d+", out)
 
 
 def test_cli_runs_the_baseline(monkeypatch, tmp_path, capsys):
