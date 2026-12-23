@@ -34,6 +34,8 @@ Task 4's go/no-go applies whichever answer the owner gives. With no answer, it s
 
 No data-contract change is needed: a moved syllable start is still a `NoteStart` with cause `syllable_start` and its own `syllable_index`, possibly up to 0.25 s before its syllable's `start_s`. The contract allows this.
 
+**Controller's ruling on Q1 (2026-12-23):** **(A)**. Bar (d) is the controller's own real-audio guard (set for the vibrato fix), not an owner bar, and the owner has left design rulings to the controller. The rule targets exactly the real-recording case (aligner-like +8.2 points on dev) while leaving exact times identical; the Litany's pulse check already sits on its limit (1.99 vs 2.0) and fewer notes mechanically lengthen its median. Accept the rule if the Litany pulse check is the ONLY real check that newly fails, its verse-4 median stays ≤ 2.10, its note count falls by at most 6%, and every other part of bar (d) holds; otherwise no-go (radius 0, crash fix only). Cost if wrong: the onset node may drop a few real notes on recordings like the Litany. The owner may overrule.
+
 ## Global Constraints
 
 - "Hazzat steps and lengths are relative. Never quantise to semitones, absolute pitches or BPM."
