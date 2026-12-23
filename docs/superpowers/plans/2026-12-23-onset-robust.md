@@ -414,6 +414,16 @@ No Claude call. Each command is teed to `work/onset-robust-logs/<name>.txt`, wit
 | name | commit | figures |
 | --- | --- | --- |
 | planning spike (scratch, 8000–8049) | b565023 | see D1. Aligner-like 0.6890 → 0.7712; synth 0.8626 → 0.8626 |
+| b-synth (8000–8099, synth times, node inputs, baseline, `--jobs 4`) | 4b12898 | tokens 14522/16939 = 0.857; fast 2883/3803, move 4864/5626, note 5068/5267, pause 584/652, vibrato 1123/1371; parse 800/800; crashed 0; fallback 0; pulse 200/200, step 190/200; 43 hymns under 85%; round trip failed 29/800; hymns once-in-order 100/100 |
+| b-al (8000–8099, aligner-like) | 4b12898 | tokens 12658/18498 = 0.684; fast 1666/3803, move 4681/5626, note 4735/5267, pause 549/652, vibrato 1027/1371; parse 800/800; crashed 0; pulse 187/200, step 190/200; start error median of medians 50 ms, within 250 ms 0.973; round trip failed 104/800; 100/100 hymns under 85% |
+| b-al-true (aligner-like times, true inputs, reference) | 4b12898 | tokens 13203/18494 = 0.713; fast 1856/3803, move 4798/5626, note 4898/5267, pause 573/652, vibrato 1078/1371; round trip failed 79/800; 99/100 hymns under 85% |
+| b-mms (8000–8019, `--times aligner`, reference) | 4b12898 | crashed 48 of 160 phrases, in 6 of 20 hymns (8000, 8001, 8006, 8014, 8016, 8017: 1 ContractError "no step size in any section", 5 RuntimeError "baseline phrase invalid: N syllables vs N+1"); parse 112/160; hymns once-in-order 14/20; tokens 520/3499 = 0.148; syllable-start median 9770 ms, within 250 ms 0.025 |
+| b-interp 4000–4049 | 4b12898 | tokens 3842/4322 = 0.889; passes 196/200; first-try parse 200/200; pulse 50/50, step 50/50 |
+| b-interp 5200–5299 | 4b12898 | tokens 7168/8443 = 0.849; passes 384/400 (382/393 true-string); first-try parse 400/400; pulse 99/100, step 98/100 |
+| b-interp pooled | 4b12898 | 11010/12765 = 0.8625 (as expected) |
+| b-node (dev 0–199) | 4b12898 | F1 inside syllables 0.946 (precision 0.967, recall 0.926); all notes 0.964; re-sung 1674/1833 = 0.913; pitch_change 2439/2607; breaths: 350 true inside the text, 364 found (0.978; the brief expected 349/350 — the figure in this run's output is found/true as stated); echo on 0.922, off 0.969 |
+
+Logs: `work/onset-robust-logs/b-*.txt` and `.jsonl` (not committed).
 
 ## Self-Review
 
