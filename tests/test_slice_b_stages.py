@@ -221,3 +221,46 @@ def test_hear_on_real_audio_nodes(tmp_path, rmvpe_weights, mms_weights):
     heard = chain.hear(string, settings, tmp_path, times="aligner")
     assert len(heard.times.syllables) == 4
     assert heard.patterns is not None
+
+
+def test_a_synth_rerun_with_other_audio_of_the_same_length_reruns_separation_and_pitch(tmp_path, monkeypatch):
+    string, settings = short_hymn()
+    calls = stub_audio_nodes(monkeypatch, string, settings)
+    chain.hear(string, settings.model_copy(update={"noise_snr_db": 30.0}), tmp_path)
+    before = (tmp_path / "hymn.wav").read_bytes()
+    chain.hear(string, settings.model_copy(update={"noise_snr_db": 30.0, "seed": 1}), tmp_path)
+    assert (tmp_path / "hymn.wav").read_bytes() != before
+    assert calls["pitch_contour"] == 2 and calls["note_onsets"] == 2 and calls["pulse_unit"] == 2
+
+
+def test_a_stale_version_run_that_fails_midway_leaves_the_folder_stale(tmp_path, monkeypatch):
+    string, settings = short_hymn()
+    calls = stub_audio_nodes(monkeypatch, string, settings)
+    chain.hear(string, settings, tmp_path)
+    for folder in (tmp_path, tmp_path / "synth-node"):
+        (folder / "version.txt").write_text("0")
+    old = pulse_unit.NODE
+
+    def boom(given):
+        raise RuntimeError("stopped midway")
+
+    monkeypatch.setattr(pulse_unit, "NODE", Node(old.name, old.input, old.output, boom))
+    with pytest.raises(RuntimeError):
+        chain.hear(string, settings, tmp_path)
+    assert (tmp_path / "synth-node" / "version.txt").read_text().strip() == "0"
+    monkeypatch.setattr(pulse_unit, "NODE", old)
+    chain.hear(string, settings, tmp_path)
+    assert calls["pulse_unit"] == 2 and calls["step_size"] == 2  # later stages reran, not reused
+    assert (tmp_path / "synth-node" / "version.txt").read_text().strip() == str(stages.CHAIN_VERSION)
+
+
+def test_a_missing_wav_or_version_file_reruns(tmp_path, monkeypatch):
+    string, settings = short_hymn()
+    calls = stub_audio_nodes(monkeypatch, string, settings)
+    chain.hear(string, settings, tmp_path)
+    (tmp_path / "hymn.wav").unlink()
+    chain.hear(string, settings, tmp_path)
+    assert (tmp_path / "hymn.wav").is_file() and calls["pitch_contour"] == 2
+    (tmp_path / "synth-node" / "version.txt").unlink()
+    chain.hear(string, settings, tmp_path)
+    assert calls["pitch_contour"] == 2 and calls["step_size"] == 3

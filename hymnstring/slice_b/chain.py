@@ -35,7 +35,7 @@ from hymnstring.nodes.hazzat_interpreter.hymns import synthetic_sounds
 from hymnstring.nodes.pulse_unit.evaluate import synthetic_text
 from hymnstring.notation import FlatNote, Syllable, parse_hymn, walk_chains
 from hymnstring.slice_b.hymns import aligner_like
-from hymnstring.slice_b.stages import CHAIN_VERSION, stage, write_json
+from hymnstring.slice_b.stages import CHAIN_VERSION, mark_version, run_stage, write_json
 from hymnstring import synth
 
 Times = Literal["synth", "aligner", "aligner-like"]
@@ -88,54 +88,62 @@ def hear(string: HymnString, settings: SynthSettings, root: Path, *, times: Time
         raise ValueError("the synthetic text has a different number of lines than the string has phrases")
     sounds = synthetic_sounds(string, text)
     folder = root / f"{times}-{inputs}"
-    root_fresh = fresh or _stale(root)
-    run_fresh = fresh or _stale(folder)
-
+    # a stage downstream of one that actually ran runs too: its input JSON may not show the change (a Voice holds
+    # only a path and a duration), and a version.txt is written only once every stage of its folder has finished
+    dirty = fresh or _stale(root)
     wav = root / "hymn.wav"
-    made = stage("synth", synth.NODE, {"string": string.model_dump(mode="json"),
-                                       "settings": settings.model_dump(mode="json"), "out_path": str(wav)},
-                 root, fresh=root_fresh or not wav.is_file())
+
+    def step(name, node, payload, where):
+        nonlocal dirty
+        output, ran = run_stage(name, node, payload, where, fresh=dirty or _folder_stale.get(where, False))
+        dirty = dirty or ran
+        return output
+
+    _folder_stale = {folder: _stale(folder)}
+    dirty = dirty or not wav.is_file()
+    made = step("synth", synth.NODE, {"string": string.model_dump(mode="json"),
+                                      "settings": settings.model_dump(mode="json"), "out_path": str(wav)}, root)
     truth = GroundTruth.model_validate(made["truth"])
-    separated = stage("separation", separation.NODE,
-                      {"recording": {"path": str(wav)}, "backend": "bypass"}, root, fresh=root_fresh)
+    separated = step("separation", separation.NODE, {"recording": {"path": str(wav)}, "backend": "bypass"}, root)
     voice = Voice.model_validate(separated)
-    track = PitchTrack.model_validate(stage("pitch_contour", pitch_contour.NODE, separated, root, fresh=root_fresh))
+    track = PitchTrack.model_validate(step("pitch_contour", pitch_contour.NODE, separated, root))
     write_json(root / "text.json", text.model_dump(mode="json"))
     write_json(root / "sounds.json", sounds.model_dump(mode="json"))
+    mark_version(root)
 
     if times == "synth":
         syllable_times = truth.syllable_times
     elif times == "aligner":
-        syllable_times = SyllableTimes.model_validate(stage(
+        syllable_times = SyllableTimes.model_validate(step(
             "lyric_aligner", lyric_aligner.NODE,
-            {"voice": separated, "sounds": sounds.model_dump(mode="json")}, folder, fresh=run_fresh))
+            {"voice": separated, "sounds": sounds.model_dump(mode="json")}, folder))
     else:
         syllable_times = aligner_like(truth.syllable_times, voice.duration_s, settings.seed)
     times_json = syllable_times.model_dump(mode="json")
     write_json(folder / "syllable_times.json", times_json)
 
-    notes = NoteStarts.model_validate(stage(
+    notes = NoteStarts.model_validate(step(
         "note_onsets", note_onsets.NODE,
-        {"voice": separated, "pitch_track": track.model_dump(mode="json"), "syllable_times": times_json},
-        folder, fresh=run_fresh))
-    node_pulse = PulseUnit.model_validate(stage(
+        {"voice": separated, "pitch_track": track.model_dump(mode="json"), "syllable_times": times_json}, folder))
+    node_pulse = PulseUnit.model_validate(step(
         "pulse_unit", pulse_unit.NODE,
         {"voice": separated, "text": text.model_dump(mode="json"), "syllable_times": times_json,
-         "note_starts": notes.model_dump(mode="json")}, folder, fresh=run_fresh))
-    node_step = StepSize.model_validate(stage(
+         "note_starts": notes.model_dump(mode="json")}, folder))
+    node_step = StepSize.model_validate(step(
         "step_size", step_size.NODE,
         {"pitch_track": track.model_dump(mode="json"), "note_starts": notes.model_dump(mode="json"),
-         "pulse_unit": node_pulse.model_dump(mode="json")}, folder, fresh=run_fresh))
-    pulse, step = (truth.pulse_unit, truth.step_size) if inputs == "true" else (node_pulse, node_step)
+         "pulse_unit": node_pulse.model_dump(mode="json")}, folder))
+    pulse, step_found = (truth.pulse_unit, truth.step_size) if inputs == "true" else (node_pulse, node_step)
 
     entry = Library(library).lookup(text) if library is not None else None
     entry_json = entry.model_dump(mode="json") if entry else None
     write_json(folder / "library.json", entry_json)
 
-    patterns = Patterns.model_validate(stage(
+    patterns = Patterns.model_validate(step(
         "pattern_miner", pattern_miner.NODE,
         {"text": text.model_dump(mode="json"), "pitch_track": track.model_dump(mode="json"),
          "pulse_unit": pulse.model_dump(mode="json"), "note_starts": notes.model_dump(mode="json"),
-         "syllable_times": times_json, "library": entry_json}, folder, fresh=run_fresh))
+         "syllable_times": times_json, "library": entry_json}, folder))
+    mark_version(folder)
     return Heard(folder, string, settings, truth, wav, voice, text, sounds, track, syllable_times, notes,
-                 pulse, step, node_pulse, node_step, entry, patterns)
+                 pulse, step_found, node_pulse, node_step, entry, patterns)
