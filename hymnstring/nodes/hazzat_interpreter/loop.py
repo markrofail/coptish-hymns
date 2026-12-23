@@ -37,8 +37,12 @@ class ClaudeWriter:
         self.recorder = recorder
 
     def write(self, request: PhraseRequest) -> str:
-        # no `check` (D7): every answer is recorded, and a bad one is an ordinary try
-        return self.recorder.ask_json("interpreter", SYSTEM, user_message(request), SCHEMA)["notation"]
+        # no `check` (D7): every answer is recorded, and a bad one is an ordinary try. An answer with no notation
+        # string is written as nothing, which the parser refuses like any bad answer, so a replay repeats a failed
+        # try, not a crash.
+        answer = self.recorder.ask_json("interpreter", SYSTEM, user_message(request), SCHEMA)
+        notation = answer.get("notation") if isinstance(answer, dict) else None
+        return notation if isinstance(notation, str) else ""
 
 
 class BaselineWriter:

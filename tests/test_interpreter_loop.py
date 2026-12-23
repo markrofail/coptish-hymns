@@ -186,6 +186,30 @@ def test_claude_writer_passes_no_check():
     assert seen["schema"] is SCHEMA and seen["check"] is None
 
 
+class Answers:
+    """A recorder whose answers are given in order, as parsed JSON."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+
+    def ask_json(self, name, system, user, schema, check=None):
+        return self.answers.pop(0)
+
+
+@pytest.mark.parametrize("bad", [{"reason": "r"}, {"notation": None, "reason": "r"}, {"notation": 7, "reason": "r"},
+                                 {"notation": ["ⲁ:2"], "reason": "r"}, ["ⲁ:2"], "ⲁ:2"])
+def test_an_answer_with_no_notation_string_is_an_ordinary_failed_try(bad):
+    """D7: a recorded answer with a missing or non-string notation is refused like any bad answer, not a crash that
+    every replay would repeat."""
+    lines = ["ⲁ:2 ^ ⲉ:2"]
+    data = given(lines)
+    interp = interpret(data, ClaudeWriter(Answers([bad, {"notation": lines[0], "reason": "r"}])))
+    result = interp.phrases[0]
+    assert len(result.tries) == 2
+    assert result.tries[0].notation == "" and not result.tries[0].parsed and result.tries[0].errors
+    assert result.passed and result.notation == lines[0]
+
+
 def test_claude_writer_replays_a_recording(tmp_path):
     data = given(TRUE)
     request = PhraseRequest(hymn_evidence(data)[0], (), (), ())
