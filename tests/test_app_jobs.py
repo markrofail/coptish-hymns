@@ -6,6 +6,8 @@ import json
 import signal
 import subprocess
 import threading
+import types
+import time
 from pathlib import Path
 
 import pytest
@@ -31,6 +33,7 @@ class FakeProc:
         self.done = threading.Event()
         self.returncode: int | None = None
         self.signals: list[int] = []
+        self.group_signals: list[int] = []
         self.terminated = self.killed = False
         self.on_sigint: int | None = None
         self.on_terminate: int | None = None
@@ -63,6 +66,18 @@ class FakeProc:
         self.finish(-9)
 
 
+def group_signal(proc: FakeProc, sig: int) -> None:
+    """Stands in for `os.killpg`: records the signal sent to the process group, and acts on the fake as the
+    matching signal would."""
+    proc.group_signals.append(sig)
+    if sig == signal.SIGINT:
+        proc.send_signal(sig)
+    elif sig == signal.SIGTERM:
+        proc.terminate()
+    else:
+        proc.kill()
+
+
 class Launcher:
     """Records each call; a pipeline command gets the next of `pipelines`, the review command `review`."""
 
@@ -91,7 +106,7 @@ def launcher():
 
 @pytest.fixture
 def runner(tmp_path, launcher):
-    run = Runner(tmp_path / "app", store=tmp_path / "llm", library=None, launch=launcher,
+    run = Runner(tmp_path / "app", store=tmp_path / "llm", library=None, launch=launcher, signal_group=group_signal,
                  term_after_s=0.05, kill_after_s=0.05, review_wait_s=1.0)
     yield run
     run.close()
@@ -107,7 +122,7 @@ def job(tmp_path) -> Job:
 def events(job: Job, *lines: dict) -> None:
     with job.progress_file.open("a", encoding="utf-8") as out:
         for line in lines:
-            out.write(json.dumps({**line, "t": 100.0}) + "\n")
+            out.write(json.dumps({"t": 100.0, **line}) + "\n")
 
 
 def log(job: Job, text: str) -> None:
@@ -236,7 +251,7 @@ def test_start_argv_and_env(runner, launcher, job, tmp_path):
                     "--out", str(job.run_folder), "--interpreter", "claude", "--max-calls", "10",
                     "--progress", str(job.progress_file)]
     assert kwargs["env"]["HYMNSTRING_LLM"] == "record"
-    assert kwargs["stderr"] == subprocess.STDOUT
+    assert kwargs["stderr"] == subprocess.STDOUT and kwargs["start_new_session"] is True
     assert kwargs["stdout"].closed  # the parent's copy is closed once the child has its own
     with pytest.raises(JobError, match="a run is already going"):
         runner.start(job, "baseline", ESTIMATE)
@@ -245,7 +260,7 @@ def test_start_argv_and_env(runner, launcher, job, tmp_path):
     assert runner.wait(5)
 
     library = tmp_path / "library"
-    other = Runner(tmp_path / "app", store=tmp_path / "llm", library=library, python="py", launch=launcher)
+    other = Runner(tmp_path / "app", store=tmp_path / "llm", library=library, python="py", launch=launcher, signal_group=group_signal)
     other.start(job, "baseline", ESTIMATE)
     argv = launcher.pipeline_argvs()[-1]
     assert argv[0] == "py" and argv[argv.index("--interpreter") + 1] == "baseline"
@@ -269,7 +284,7 @@ def test_steps_from_events(runner, launcher, job):
            {"event": "start", "stage": "pronunciation"}, {"event": "done", "stage": "pronunciation", "reused": True},
            *[line for stage in STAGES[2:9] for line in ({"event": "start", "stage": stage},
                                                          {"event": "done", "stage": stage, "reused": False})],
-           {"event": "start", "stage": "hazzat_interpreter"},
+           {"event": "start", "stage": "hazzat_interpreter", "t": time.time() - 5},
            {"event": "write", "stage": "hazzat_interpreter", "phrase": "p1", "try": 1},
            {"event": "write", "stage": "hazzat_interpreter", "phrase": "p2", "try": 1},
            {"event": "write", "stage": "hazzat_interpreter", "phrase": "p2", "try": 2})
@@ -284,7 +299,7 @@ def test_steps_from_events(runner, launcher, job):
     assert steps["pitch_contour"]["state"] == "done"
     assert steps["hazzat_interpreter"]["state"] == "running"
     assert steps["hazzat_interpreter"]["detail"] == "line 2 of 3, try 2"
-    assert steps["hazzat_interpreter"]["seconds"] > 0
+    assert 4 < steps["hazzat_interpreter"]["seconds"] < 60
     assert steps["round_trip_check"]["state"] == "waiting" and steps["round_trip_check"]["seconds"] is None
     with job.progress_file.open("a", encoding="utf-8") as out:
         out.write("\n")  # the half line is now a whole (and unreadable) one
@@ -347,7 +362,7 @@ def test_exit_one_is_done_and_names_the_problems(runner, launcher, job):
 
 def test_a_review_server_that_never_speaks(tmp_path, launcher, job):
     launcher.review.stdout = io.StringIO("")
-    runner = Runner(tmp_path / "app", store=tmp_path, library=None, launch=launcher, review_wait_s=0.2,
+    runner = Runner(tmp_path / "app", store=tmp_path, library=None, launch=launcher, signal_group=group_signal, review_wait_s=0.2,
                     kill_after_s=0.05)
     runner.start(job, "claude", ESTIMATE)
     summary_file(job)
@@ -400,7 +415,7 @@ def test_cancel_sends_sigint(runner, launcher, job):
     proc.on_sigint = 0  # even a clean exit after our SIGINT is a cancel
     runner.cancel()
     status = finished(runner)
-    assert proc.signals == [signal.SIGINT] and not proc.terminated
+    assert proc.signals == [signal.SIGINT] and proc.group_signals == [signal.SIGINT] and not proc.terminated
     assert status["state"] == "cancelled" and status["review_url"] is None
     assert len(launcher.calls) == 1
 
@@ -410,7 +425,8 @@ def test_cancel_escalates_to_terminate_then_kill(runner, launcher, job):
     proc = launcher.pipelines[0]
     runner.cancel()
     assert finished(runner)["state"] == "cancelled"
-    assert proc.signals == [signal.SIGINT] and proc.terminated and proc.killed
+    assert proc.group_signals == [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
+    assert proc.terminated and proc.killed
 
     runner.start(job, "claude", ESTIMATE)
     proc = launcher.pipelines[1]
@@ -421,17 +437,17 @@ def test_cancel_escalates_to_terminate_then_kill(runner, launcher, job):
 
 
 def test_close_stops_children(tmp_path, launcher, job):
-    runner = Runner(tmp_path / "app", store=tmp_path, library=None, launch=launcher, term_after_s=0.05,
+    runner = Runner(tmp_path / "app", store=tmp_path, library=None, launch=launcher, signal_group=group_signal, term_after_s=0.05,
                     kill_after_s=0.05)
     runner.start(job, "claude", ESTIMATE)
     pipeline = launcher.pipelines[0]
     pipeline.on_sigint = -2
     runner.close()
-    assert pipeline.signals == [signal.SIGINT] and pipeline.returncode == -2
+    assert pipeline.group_signals == [signal.SIGINT] and pipeline.returncode == -2
 
     other = Job("j2", job.folder.parent / "j2", job.folder.parent / "j2" / "r.wav", job.folder.parent / "j2" / "t.txt")
     other.folder.mkdir()
-    runner = Runner(tmp_path / "app", store=tmp_path, library=None, launch=launcher)
+    runner = Runner(tmp_path / "app", store=tmp_path, library=None, launch=launcher, signal_group=group_signal)
     runner.start(other, "claude", ESTIMATE)
     summary_file(other)
     launcher.pipelines[1].finish(0)
@@ -457,3 +473,127 @@ def test_idle_status(runner):
     assert status["state"] == "idle" and status["job"] is None and status["review_url"] is None
     assert status["elapsed_s"] == 0.0 and status["string_status"] == STRING_STATUS
     assert [s["stage"] for s in status["steps"]] == list(STAGES)
+
+
+def test_real_group_signal_targets_the_process_group(monkeypatch):
+    sent = []
+    monkeypatch.setattr(jobs.os, "killpg", lambda pgid, sig: sent.append((pgid, sig)))
+    jobs._signal_group(types.SimpleNamespace(pid=4242), signal.SIGINT)
+    assert sent == [(4242, signal.SIGINT)]
+
+    def gone(pgid, sig):
+        raise ProcessLookupError
+
+    monkeypatch.setattr(jobs.os, "killpg", gone)
+    jobs._signal_group(types.SimpleNamespace(pid=4242), signal.SIGKILL)  # an exited group is not an error
+
+
+def test_cancel_while_the_review_server_starts_wins(tmp_path, launcher, job):
+    entered, release = threading.Event(), threading.Event()
+
+    class Slow(io.StringIO):
+        def readline(self, *args):
+            entered.set()
+            release.wait(5)
+            return REVIEW_URL + "\n"
+
+    launcher.review.stdout = Slow()
+    runner = Runner(tmp_path / "app", store=tmp_path, library=None, launch=launcher, signal_group=group_signal,
+                    term_after_s=0.05, kill_after_s=0.05, review_wait_s=5.0)
+    runner.start(job, "claude", ESTIMATE)
+    summary_file(job)
+    launcher.pipelines[0].finish(0)
+    assert entered.wait(5)
+    runner.cancel()
+    release.set()
+    status = finished(runner)
+    assert status["state"] == "cancelled" and status["review_url"] is None and status["summary"] is None
+    assert launcher.review.terminated
+    runner.close()
+
+
+def test_status_does_not_wait_for_the_old_review_server(tmp_path, launcher, job):
+    runner = Runner(tmp_path / "app", store=tmp_path, library=None, launch=launcher, signal_group=group_signal,
+                    kill_after_s=5.0)
+    runner.start(job, "claude", ESTIMATE)
+    summary_file(job)
+    launcher.pipelines[0].finish(0)
+    finished(runner)
+    launcher.review.on_terminate = None  # it ignores terminate: stopping it takes the whole kill wait
+    starter = threading.Thread(target=runner.start, args=(job, "claude", ESTIMATE), daemon=True)
+    starter.start()
+    begun = time.monotonic()
+    while not launcher.review.terminated and time.monotonic() - begun < 5:
+        time.sleep(0.01)
+    assert launcher.review.terminated and starter.is_alive()
+    asked = time.monotonic()
+    runner.status()
+    assert time.monotonic() - asked < 0.5
+    launcher.review.finish(-15)
+    starter.join(5)
+    assert not starter.is_alive()
+    launcher.pipelines[1].finish(3)
+    runner.close()
+
+
+def test_resume_is_refused_unless_the_run_did_not_finish(runner, launcher, job):
+    runner.start(job, "claude", ESTIMATE)
+    with pytest.raises(JobError, match="already going"):
+        runner.resume()
+    summary_file(job)
+    launcher.pipelines[0].finish(0)
+    assert finished(runner)["state"] == "done"
+    with pytest.raises(JobError, match="did not finish"):
+        runner.resume()
+    assert len(launcher.pipeline_argvs()) == 1
+
+    runner.start(job, "claude", ESTIMATE)
+    launcher.pipelines[1].finish(2)
+    assert finished(runner)["state"] == "failed"
+    with pytest.raises(JobError, match="did not finish"):
+        runner.resume()
+
+
+def test_resume_after_cancel_uses_the_calls_left(runner, launcher, job):
+    runner.start(job, "claude", ESTIMATE)
+    run_line(job, 4)
+    launcher.pipelines[0].on_sigint = -2
+    runner.cancel()
+    assert finished(runner)["state"] == "cancelled"
+    runner.resume()
+    argv = launcher.pipeline_argvs()[1]
+    assert argv[argv.index("--max-calls") + 1] == "6"
+    launcher.pipelines[1].finish(3)
+
+
+def test_a_launch_that_fails_leaves_the_runner_startable(runner, launcher, job):
+    events(job, {"event": "start", "stage": "text_prep"})
+    real = launcher.__call__
+    boom = {"on": True}
+
+    def flaky(argv, **kwargs):
+        if boom["on"]:
+            raise FileNotFoundError(2, "No such file or directory", "python")
+        return real(argv, **kwargs)
+
+    runner.launch = flaky
+    with pytest.raises(JobError, match="could not start"):
+        runner.start(job, "claude", ESTIMATE)
+    assert runner.status()["state"] == "idle"
+    boom["on"] = False
+    runner.start(job, "claude", ESTIMATE)  # not refused as "already going"
+    assert runner.status()["state"] == "running"
+    launcher.pipelines[0].finish(3)
+
+
+def test_a_summary_without_a_review_command(runner, launcher, job):
+    runner.start(job, "claude", ESTIMATE)
+    summary_file(job)
+    path = job.run_folder / "claude" / "summary.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["serve"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    launcher.pipelines[0].finish(0)
+    status = finished(runner)
+    assert status["state"] == "done" and status["review_url"] is None and status["summary"]["lines"] == 3
+    assert status["message"] == "the run finished but gave no review command"

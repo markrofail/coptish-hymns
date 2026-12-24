@@ -179,6 +179,14 @@ def _read_events(path: Path) -> list[dict]:
     return events
 
 
+def _signal_group(proc: Any, sig: int) -> None:
+    """Sends `sig` to the process group `proc` leads (it was launched with `start_new_session`)."""
+    try:
+        os.killpg(proc.pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def _log_lines(job: Job) -> list[str]:
     try:
         return job.log_file.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -191,10 +199,13 @@ class Runner:
 
     def __init__(self, root: Path, *, store: Path, library: Path | None, python: str = sys.executable,
                  launch: Callable[..., Any] = subprocess.Popen, term_after_s: float = CANCEL_TERM_S,
-                 kill_after_s: float = CANCEL_KILL_S, review_wait_s: float = REVIEW_WAIT_S):
+                 kill_after_s: float = CANCEL_KILL_S, review_wait_s: float = REVIEW_WAIT_S,
+                 signal_group: Callable[[Any, int], None] | None = None):
         self.root, self.store, self.library, self.python, self.launch = Path(root), Path(store), library, python, launch
         self.term_after_s, self.kill_after_s, self.review_wait_s = term_after_s, kill_after_s, review_wait_s
-        self._lock = threading.RLock()
+        self.signal_group = signal_group or _signal_group
+        self._lock = threading.RLock()  # guards the state `status()` reads; never held while waiting on a process
+        self._ops = threading.Lock()  # serialises start and resume
         self._run: _Run | None = None
         self._review: Any = None
         self._first_lines: dict[str, int] = {}  # job id -> lines of runs.jsonl when this Runner first started it
@@ -204,22 +215,24 @@ class Runner:
 
     def start(self, job: Job, writer: Literal["claude", "baseline"], estimate: Estimate) -> None:
         cap = estimate.claude_cap if writer == "claude" else estimate.rules_cap
-        with self._lock:
-            self._refuse_if_running()
-            self._first_lines[job.id] = len(self._run_lines(job))
-            job.progress_file.unlink(missing_ok=True)
-            self._launch(job, writer, cap, estimate)
+        with self._ops:
+            self._begin(job, writer, cap, estimate, batch_cap=cap, fresh=True)
 
     def resume(self) -> None:
-        """Relaunches the last job with what is left of its cap; calls this Runner's runs of it have made count."""
-        with self._lock:
-            self._refuse_if_running()
-            last = self._run
-            if last is None:
-                raise JobError("there is nothing to resume")
-            spent = sum(int(line.get("live_calls") or 0)
-                        for line in self._run_lines(last.job)[self._first_lines.get(last.job.id, 0):])
-            self._launch(last.job, last.writer, max(0, last.cap - spent), last.estimate, cap_of_batch=last.cap)
+        """Relaunches the last job after an unfinished or cancelled run, with what is left of its cap: the live calls
+        this Runner's runs of the job have made since it first started the job count against it."""
+        with self._ops:
+            with self._lock:
+                self._refuse_if_running()
+                last = self._run
+                if last is None:
+                    raise JobError("there is nothing to resume")
+                if last.state not in ("unfinished", "cancelled"):
+                    raise JobError("only a run that did not finish can be resumed")
+                spent = sum(int(line.get("live_calls") or 0)
+                            for line in self._run_lines(last.job)[self._first_lines.get(last.job.id, 0):])
+            self._begin(last.job, last.writer, max(0, last.cap - spent), last.estimate, batch_cap=last.cap,
+                        fresh=False)
 
     def _refuse_if_running(self) -> None:
         if self._run is not None and self._run.state == "running":
@@ -229,22 +242,37 @@ class Runner:
     def _run_lines(job: Job) -> list[dict]:
         return _read_events(job.run_folder / "runs.jsonl")
 
-    def _launch(self, job: Job, writer: str, max_calls: int, estimate: Estimate, cap_of_batch: int | None = None):
-        self._stop_review()
+    def _begin(self, job: Job, writer: str, max_calls: int, estimate: Estimate, *, batch_cap: int,
+               fresh: bool) -> None:
+        with self._lock:
+            self._refuse_if_running()
+        self._stop_review()  # waits on a process, so not under the lock
         argv = [self.python, "-m", "hymnstring.slice_c", "--audio", str(job.audio), "--text", str(job.text),
                 "--out", str(job.run_folder), "--interpreter", writer, "--max-calls", str(max_calls),
                 "--progress", str(job.progress_file)]
         if self.library:
             argv += ["--library", str(self.library)]
-        job.folder.mkdir(parents=True, exist_ok=True)
-        with job.log_file.open("w", encoding="utf-8") as log:
-            proc = self.launch(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                               env={**os.environ, "HYMNSTRING_LLM": "record"})
-        run = _Run(job, writer, cap_of_batch if cap_of_batch is not None else max_calls, estimate, proc,
-                   time.monotonic())
-        run.watcher = threading.Thread(target=self._watch, args=(run,), daemon=True)
-        self._run = run
-        run.watcher.start()
+        with self._lock:
+            before = self._first_lines.get(job.id)
+            try:
+                if fresh:
+                    self._first_lines[job.id] = len(self._run_lines(job))
+                    job.progress_file.unlink(missing_ok=True)
+                job.folder.mkdir(parents=True, exist_ok=True)
+                with job.log_file.open("w", encoding="utf-8") as log:
+                    # its own process group, so a cancel reaches `claude -p` and ffmpeg too
+                    proc = self.launch(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                       env={**os.environ, "HYMNSTRING_LLM": "record"}, start_new_session=True)
+            except OSError as error:
+                if before is None:
+                    self._first_lines.pop(job.id, None)
+                else:
+                    self._first_lines[job.id] = before
+                raise JobError(f"the pipeline could not start: {_one_line(error)}") from error
+            run = _Run(job, writer, batch_cap, estimate, proc, time.monotonic())
+            run.watcher = threading.Thread(target=self._watch, args=(run,), daemon=True)
+            self._run = run
+            run.watcher.start()
 
     # -- ending
 
@@ -259,8 +287,12 @@ class Runner:
                 summary, url, extra = self._finish_done(run)
                 message = "\n".join(part for part in (message, extra) if part)
         with self._lock:
+            if run.cancelled:  # a cancel that came while we were finishing wins
+                state, message, summary, url = "cancelled", "", None, None
             run.state, run.message, run.summary, run.review_url = state, message, summary, url
             run.ended = time.monotonic()
+        if state == "cancelled":
+            self._stop_review()
 
     @staticmethod
     def _end_state(job: Job, code: int) -> tuple[str, str]:
@@ -284,9 +316,11 @@ class Runner:
             summary = {"lines": len(phrases), "passed": sum(bool(p["passed"]) for p in phrases),
                        "flagged": sum(bool(p["flagged"]) for p in phrases), "live_calls": data["live_calls"],
                        "folder_calls": data["folder_calls"]}
-            serve = shlex.split(data["serve"])
+            serve = shlex.split(data["serve"]) if data.get("serve") else []
         except (OSError, ValueError, KeyError, TypeError) as error:
             return None, None, f"the run finished but its summary could not be read: {_one_line(error)}"
+        if not serve:
+            return summary, None, "the run finished but gave no review command"
         url, problem = self._start_review(serve)
         return summary, url, problem
 
@@ -310,31 +344,31 @@ class Runner:
     # -- stopping
 
     def cancel(self) -> None:
-        """SIGINT now (the command logs its calls); terminate and kill follow if it stays up."""
+        """SIGINT to the pipeline's process group now (the command logs its calls); SIGTERM and SIGKILL follow if
+        it stays up."""
         with self._lock:
             run = self._run
             if run is None or run.state != "running" or run.cancelled:
                 return
             run.cancelled = True
-            try:
-                run.proc.send_signal(signal.SIGINT)
-            except (ProcessLookupError, OSError):
-                pass
+            self.signal_group(run.proc, signal.SIGINT)
             stopper = threading.Thread(target=self._escalate, args=(run.proc,), daemon=True)
             self._stoppers.append(stopper)
         stopper.start()
 
     def _escalate(self, proc: Any) -> None:
-        for step, wait in ((proc.terminate, self.term_after_s), (proc.kill, self.kill_after_s)):
+        for sig, wait in ((signal.SIGTERM, self.term_after_s), (signal.SIGKILL, self.kill_after_s)):
             try:
                 proc.wait(timeout=wait)
                 return
             except subprocess.TimeoutExpired:
-                step()
+                self.signal_group(proc, sig)
 
     def _stop_review(self) -> None:
         with self._lock:
             proc, self._review = self._review, None
+            if self._run is not None:
+                self._run.review_url = None
         if proc is None:
             return
         if proc.poll() is None:
