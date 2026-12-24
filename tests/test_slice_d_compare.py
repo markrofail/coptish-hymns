@@ -28,7 +28,19 @@ from hymnstring.slice_d.compare import (
 )
 from hymnstring.slice_d.folders import SliceDError
 from tests.test_slice_c_readings import SOUNDS, TEXT
-from tests.test_slice_c_settle import P1, P2, edited, make_chain, notation, own_decision, decision_file, reading
+from hymnstring.slice_c.standin.readings import tokens_of
+from hymnstring.slice_c.standin.settle import reading_tokens
+from tests.test_slice_c_settle import (
+    P1,
+    P2,
+    decision_file,
+    edited,
+    make_chain,
+    notation,
+    own_decision,
+    reading,
+    reading_file,
+)
 
 LIGHT = edited(P1, 2, length=3)  # one syllable differs
 HEAVY = [(s, level, 3) for s, level, _ in P2]  # every syllable of p2 differs
@@ -42,7 +54,7 @@ def refs(**spec) -> dict[str, str | None]:
     return spec
 
 
-def write_review(folder: Path, chain: HymnString, plan: dict[str, str | None]) -> Path:
+def write_review(folder: Path, chain: HymnString, plan: dict[str, str | None], by: dict | None = None) -> Path:
     """plan: phrase -> a reference notation, or None for unreviewed."""
     settled = {}
     for p in chain.phrases:
@@ -51,7 +63,7 @@ def write_review(folder: Path, chain: HymnString, plan: dict[str, str | None]) -
             settled[p.phrase_id] = Settled(p.phrase_id, "unreviewed", None, None, None, "")
         else:
             from hymnstring.slice_c.standin.readings import tokens_of
-            settled[p.phrase_id] = Settled(p.phrase_id, "adjudicator", None, ref,
+            settled[p.phrase_id] = Settled(p.phrase_id, (by or {}).get(p.phrase_id, "adjudicator"), None, ref,
                                            tokens_of(ref) == tokens_of(p.notation), "")
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "settled.json").write_text(json.dumps(labelled("phrases", settled_to_json(settled))), encoding="utf-8")
@@ -186,8 +198,8 @@ def test_copy_share_and_no_harm_rows(tmp_path):
     v1 = write_review(tmp_path / "v1", chain1, {"p1": fixed, "p2": notation("p2", P2)})
     v2 = write_review(tmp_path / "v2", chain2, {"p1": fixed, "p2": notation("p2", P2)})
     rows = phrase_rows(r1, v1, r2, v2, entry_with(("p1", fixed)), ["p2"])
-    assert rows == (PhraseRow("p1", "corrected", "accepted", True, False),
-                    PhraseRow("p2", "accepted", "corrected", None, True))
+    assert rows == (PhraseRow("p1", "corrected", "accepted", True, False, True),
+                    PhraseRow("p2", "accepted", "corrected", None, True, False))
     lines = "\n".join(report_lines(DoneWhen(count(), count(corrected=0), ()), rows))
     assert "copy share: 1 of 1" in lines
     assert "accepted in run 1 but corrected in run 2: 1 (p2)" in lines
@@ -274,3 +286,107 @@ def test_compare_cli_exit_codes(tmp_path, capsys):
     assert cli.main(cli_args(tmp_path, r1, tmp_path / "missing", v1, v2)) == 2
     assert cli.main(cli_args(tmp_path, r1, r2, v1, v2, out=work_dir() / "slice-c" / "report.txt")) == 2
     assert "slice-c" in capsys.readouterr().err
+
+
+def test_asked_counts_phrases_c_settled_and_not_reused_in_both_directions(tmp_path):
+    chain = chain_with()
+    r1, r2 = write_run(tmp_path / "r1", chain), write_run(tmp_path / "r2", chain)
+    v1 = write_review(tmp_path / "v1", chain, {"p1": notation("p1", LIGHT), "p2": notation("p2", edited(P2, 1, length=3))})
+    # p1: C settled it and the chain was right (accepted); p2: A and B agreed on a different string (corrected)
+    v2 = write_review(tmp_path / "v2", chain, {"p1": notation("p1", P1), "p2": notation("p2", edited(P2, 1, length=3))},
+                      by={"p2": "agreement"})
+    rows = phrase_rows(r1, v1, r2, v2, None, [])
+    assert [(r.phrase_id, r.run2, r.asked) for r in rows] == [("p1", "accepted", True), ("p2", "corrected", False)]
+    assert not any(r.asked for r in phrase_rows(r1, v1, r2, v2, None, ["p1"]))  # reused, so not asked
+    text = "\n".join(report_lines(DoneWhen(count(), count(corrected=0), ()), rows))
+    assert "reused 0, asked 1" in text and "the other 1 phrases" in text
+
+
+def test_copy_share_counts_only_phrases_that_had_a_fix(tmp_path):
+    chain1 = chain_with()
+    fixed = notation("p1", LIGHT)
+    chain2 = HymnString.model_validate({"format_version": 1, "phrases": [
+        {"phrase_id": "p1", "direction": "ltr", "notation": fixed},
+        {"phrase_id": "p2", "direction": "ltr", "notation": "v " + notation("p2", P2)}]})
+    r1, r2 = write_run(tmp_path / "r1", chain1), write_run(tmp_path / "r2", chain2)
+    v1 = write_review(tmp_path / "v1", chain1, {"p1": fixed, "p2": None})  # p2 unreviewed in run 1
+    v2 = write_review(tmp_path / "v2", chain2, {"p1": fixed, "p2": notation("p2", P2)})
+    rows = phrase_rows(r1, v1, r2, v2, entry_with(("p1", fixed)), [])
+    text = "\n".join(report_lines(DoneWhen(count(), count(corrected=0), ()), rows))
+    assert "copy share: 1 of 1 newly accepted phrases that had a saved fix copy it exactly (p1)" in text
+    assert "newly accepted phrases without a saved fix: 1" in text
+
+
+def test_a_verdict_without_a_notation_is_refused(tmp_path):
+    chain = chain_with()
+    run = write_run(tmp_path / "run", chain)
+    review = write_review(tmp_path / "rev", chain, good_plan(chain))
+    data = json.loads((review / "settled.json").read_text(encoding="utf-8"))
+    data["phrases"]["p2"]["notation"] = None
+    (review / "settled.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SliceDError, match="p2"):
+        count_run(run, review)
+
+
+def test_corrections_of_the_wrong_content_are_refused(tmp_path):
+    chain = chain_with()
+    run = write_run(tmp_path / "run", chain)
+    review = write_review(tmp_path / "rev", chain, {"p1": notation("p1", LIGHT), "p2": notation("p2", P2)})
+    stored = json.loads((review / "corrections.json").read_text(encoding="utf-8"))
+    stored[0]["after"] = notation("p1", edited(P1, 0, length=3))
+    (review / "corrections.json").write_text(json.dumps(stored), encoding="utf-8")
+    with pytest.raises(SliceDError, match="does not match"):
+        count_run(run, review)
+
+
+def test_retest_refuses_a_phrase_the_old_files_lack(tmp_path):
+    old = decision_file(tmp_path, [{"phrase_id": "p1", "choice": "X", "note": ""}], "old.json")
+    new = decision_file(tmp_path, [{"phrase_id": "p1", "choice": "X", "note": ""},
+                                   {"phrase_id": "p2", "choice": "X", "note": ""}], "new.json")
+    with pytest.raises(SliceDError, match="p2"):
+        retest([old], [new], TEXT)
+
+
+def test_held_out_slots_are_the_longer_of_the_two_pooled_over_d_only(tmp_path):
+    chain = chain_with()
+    r1, r2 = write_run(tmp_path / "r1", chain), write_run(tmp_path / "r2", chain)
+    longer = [*P2, (11, 1, 2)]
+    d = reading_of({"p2": longer})  # D read only p2, and wrote one more note than the chain
+    a = reading_of({"p1": LIGHT, "p2": P2})  # A's p1 is outside D's phrases and must not count
+    got = held_out(r1, r2, d, a, a)
+    chain_tokens, d_tokens = tokens_of(chain.phrases[1].notation), reading_tokens(d.phrases["p2"])
+    assert len(d_tokens) > len(chain_tokens)
+    assert got["run 1"] == got["run 2"] == got["A"] == got["B"] != Agreement(0, 0)
+    assert got["run 1"].slots == len(d_tokens)
+    assert 0 < got["run 1"].matched <= len(chain_tokens)
+
+
+def test_the_cli_reads_reused_held_out_and_retest(tmp_path, capsys):
+    chain = chain_with()
+    plan = {"p1": notation("p1", P1), "p2": notation("p2", P2)}
+    r1 = write_run(tmp_path / "r1", chain)
+    r2 = write_run(tmp_path / "r2", chain, {"corrections": [fix_json()]})
+    for r in (r1, r2):
+        (r / "claude" / "round_trip_check.out.json").write_text(
+            json.dumps({"steps": [], "phrases": [], "notes": []}), encoding="utf-8")
+    v1 = write_review(tmp_path / "v1", chain, {"p1": notation("p1", LIGHT), "p2": notation("p2", P2)})
+    v2 = write_review(tmp_path / "v2", chain, plan)
+    reused = tmp_path / "reused.json"
+    reused.write_text(json.dumps({"decisions": [{"phrase_id": "p1", "choice": "X", "note": ""}]}), encoding="utf-8")
+    specs = {"p1": P1, "p2": P2}
+    d = reading_file(tmp_path, "d.json", "D", specs)
+    a = reading_file(tmp_path, "a.json", "A", specs, t0=1.01)
+    b = reading_file(tmp_path, "b.json", "B", specs, t0=1.02)
+    old = decision_file(tmp_path, [{"phrase_id": "p2", "choice": "X", "note": ""}], "old.json")
+    new = decision_file(tmp_path, [{"phrase_id": "p2", "choice": "X", "note": ""}], "new.json")
+    args = cli_args(tmp_path, r1, r2, v1, v2, reused=reused, a=a, b=b, d=d) + ["--retest-old", str(old),
+                                                                                "--retest-new", str(new)]
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert "reused 1, asked 1" in out
+    assert "same choice on 1 of 1 phrases" in out
+    slots = len(tokens_of(chain.phrases[0].notation)) + len(tokens_of(chain.phrases[1].notation))
+    assert f"run 1 {slots}/{slots}, run 2 {slots}/{slots}, A {slots}/{slots}, B {slots}/{slots}" in out
+    # a retest asked about a phrase the old files lack is bad input
+    wrong = decision_file(tmp_path, [{"phrase_id": "p1", "choice": "X", "note": ""}], "wrong.json")
+    assert cli.main([*args[:-3], str(wrong), "--retest-new", str(new)]) == 2

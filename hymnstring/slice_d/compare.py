@@ -64,9 +64,13 @@ def _settled(review: Path) -> dict[str, Settled]:
     if not isinstance(data, dict) or data.get("label") != STAND_IN or "phrases" not in data:
         raise SliceDError(f"{review / 'settled.json'}: not labelled {STAND_IN!r} with a 'phrases' field")
     try:
-        return settled_from_json(data["phrases"])
+        settled = settled_from_json(data["phrases"])
     except (KeyError, TypeError, ValueError) as error:
         raise SliceDError(f"{review / 'settled.json'}: bad file: {error!r}") from None
+    for pid, s in settled.items():
+        if s.accepted is not None and s.notation is None:
+            raise SliceDError(f"{review / 'settled.json'}: phrase {pid} has a verdict but no notation")
+    return settled
 
 
 def _status(s: Settled | None) -> str:
@@ -83,6 +87,10 @@ def count_run(run: Path, review: Path, interpreter: str = "claude") -> RunCount:
     if len(made) != len(stored):
         raise SliceDError(f"{review / 'corrections.json'} holds {len(stored)} corrections but settled.json implies "
                           f"{len(made)}")
+    keyed = [(e.get("phrase_id"), e.get("before"), e.get("after")) if isinstance(e, dict) else None for e in stored]
+    if keyed != [(r.phrase_id, r.before, r.after) for r in made]:
+        raise SliceDError(f"{review / 'corrections.json'} does not match the corrections settled.json implies "
+                          "for this run (a review of another run?)")
     got = acceptance(chain, settled, text)
     unreviewed = sum(1 for p in chain.phrases if _status(settled.get(p.phrase_id)) == "unreviewed")
     syllables = sum(line.last_syllable - line.first_syllable + 1 for line in text.lines)
@@ -125,6 +133,7 @@ class PhraseRow:
     run2: str
     copies_fix: bool | None
     reused: bool
+    asked: bool = False  # reader C settled it in run 2 (decided_by adjudicator) and its decision was not reused
 
 
 def phrase_rows(run1: Path, review1: Path, run2: Path, review2: Path, entry: LibraryEntry | None,
@@ -140,7 +149,10 @@ def phrase_rows(run1: Path, review1: Path, run2: Path, review2: Path, entry: Lib
             raise SliceDError(f"{pid}: run 2's string has no such phrase")
         afters = fix_afters(entry, pid)
         copies = None if not afters else tokens_of(notation2[pid]) in {tokens_of(a) for a in afters}
-        rows.append(PhraseRow(pid, _status(s1.get(pid)), _status(s2.get(pid)), copies, pid in set(reused)))
+        was_reused = pid in set(reused)
+        later = s2.get(pid)
+        rows.append(PhraseRow(pid, _status(s1.get(pid)), _status(later), copies, was_reused,
+                              later is not None and later.decided_by == "adjudicator" and not was_reused))
     return tuple(rows)
 
 
@@ -177,7 +189,7 @@ def retest(old_files: Sequence[Path], new_files: Sequence[Path], text: PreparedT
     for pid, entry in new.items():
         before = old.get(pid)
         if before is None:
-            continue
+            raise SliceDError(f"{pid}: C was asked again about it but the old decision files have no entry for it")
         a, b = before.get("choice"), entry.get("choice")
         if a != b:
             continue
@@ -221,15 +233,17 @@ def report_lines(done: DoneWhen, rows: Sequence[PhraseRow], held: dict[str, Agre
                                         if not done.evidence else "FAILS, the comparison is void: "
                                         + "; ".join(done.evidence)))
     new = [r for r in rows if r.run1 != "accepted" and r.run2 == "accepted"]
-    copies = [r.phrase_id for r in new if r.copies_fix]
-    lines.append(f"copy share: {len(copies)} of {len(new)} newly accepted phrases copy a saved fix exactly"
-                 + (f" ({' '.join(copies)})" if copies else ""))
+    fixed = [r for r in new if r.copies_fix is not None]
+    copies = [r.phrase_id for r in fixed if r.copies_fix]
+    lines.append(f"copy share: {len(copies)} of {len(fixed)} newly accepted phrases that had a saved fix copy it "
+                 f"exactly" + (f" ({' '.join(copies)})" if copies else "")
+                 + f"; newly accepted phrases without a saved fix: {len(new) - len(fixed)}")
     harm = [r.phrase_id for r in rows if r.run1 == "accepted" and r.run2 == "corrected"]
     lines.append(f"accepted in run 1 but corrected in run 2: {len(harm)}" + (f" ({' '.join(harm)})" if harm else ""))
     reused = sum(r.reused for r in rows)
-    asked = sum(1 for r in rows if not r.reused and r.run2 != "accepted")
-    lines.append(f"reader C's decisions reused {reused}, asked again {asked} (phrases not accepted in run 2 "
-                 "and not reused)")
+    asked = sum(r.asked for r in rows)
+    lines.append(f"reader C's decisions reused {reused}, asked {asked} (asked = settled by C in run 2, not reused; "
+                 f"the other {len(rows) - reused - asked} phrases were settled by A and B agreeing or left unreviewed)")
     lines.append("C's retest: not run" if retest is None else
                  f"C's retest (noise floor): same choice on {retest[0]} of {retest[1]} phrases asked again")
     if held is None:
