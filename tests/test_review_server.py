@@ -461,3 +461,39 @@ def test_every_response_carries_the_isolation_headers(tmp_path):
             headers = raw_get(port, path, extra)[1]
             assert headers["Cross-Origin-Resource-Policy"] == "same-origin", path
             assert headers["Content-Security-Policy"] == "frame-ancestors 'none'", path
+
+
+from hymnstring.library import LibraryError
+from hymnstring.review.fixes import FixRefused
+from hymnstring.review.server import save_fix
+
+
+def _entry_json(session):
+    return (session.library_root / library_text().fingerprint.removeprefix("sha256:") / "entry.json").read_text("utf-8")
+
+
+def test_save_fix_saves_what_the_page_saves(tmp_path):
+    page, direct = session_for(tmp_path / "page"), session_for(tmp_path / "direct")
+    with running(page) as (_, port):
+        assert post_fix(port, fix_payload(page))[0] == 200
+    record, notation = save_fix(direct, **fix_payload(direct))
+    assert _entry_json(page) == _entry_json(direct)
+    assert direct.string == page.string and notation == ascii_fix_of(fixture_string())
+    assert record.reviewer == "Mark" and record.caused_by is None
+
+
+def test_save_fix_refused_changes_nothing(tmp_path):
+    session = session_for(tmp_path)
+    original = session.string
+    with pytest.raises(FixRefused):
+        save_fix(session, phrase_id="p1", after="2 ^ (", comment="", reviewer="Mark")
+    assert session.string == original and not (tmp_path / "lib").exists()
+
+
+def test_save_fix_library_failure_keeps_the_string(tmp_path):
+    (tmp_path / "lib").write_text("a file, not a folder", "utf-8")
+    session = session_for(tmp_path)
+    original = session.string
+    with pytest.raises((LibraryError, OSError)):
+        save_fix(session, **fix_payload(session))
+    assert session.string == original

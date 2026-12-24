@@ -7,7 +7,7 @@ Writes the page to the input's out_path (a local file for read-only playback), t
 the recording on 127.0.0.1 and prints one line, the page's address. Ctrl-C stops it.
 
 After a restart the page starts from the --in string, not from the saved fixes, so corrections do not
-chain across restarts. Nothing reads the saved corrections yet.
+chain across restarts. A Slice C run given `--library DIR` shows them to the interpreter (Slice D).
 """
 
 import argparse

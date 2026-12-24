@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from hymnstring.contracts.audio import Recording, SyllableTimes
-from hymnstring.contracts.judgement import HymnString, RoundTripReport
+from hymnstring.contracts.judgement import HymnString, ReviewRecord, RoundTripReport
 from hymnstring.contracts.text import PreparedText
 from hymnstring.library import Library, LibraryError
 from hymnstring.review.fixes import FixRefused, apply_fix
@@ -40,6 +40,27 @@ class Session:
     recording: Recording | None = None
     syllable_times: SyllableTimes | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+def save_fix(session: Session, *, phrase_id: str, after: str, comment: str, reviewer: str) -> tuple[ReviewRecord, str]:
+    """The one write path for a fix: apply it, record it in the library, then update the session.
+
+    Raises FixRefused, LibraryError or OSError unchanged; when it raises, session.string is unchanged.
+    Returns the review record and the phrase's new canonical notation.
+    """
+    with session.lock:
+        new, record = apply_fix(
+            session.string,
+            session.text,
+            phrase_id=phrase_id,
+            after=after,
+            comment=comment,
+            reviewer=reviewer,
+        )
+        Library(session.library_root).add_correction(session.text, record)
+        session.string = new
+    notation = next(p.notation for p in new.phrases if p.phrase_id == record.phrase_id)
+    return record, notation
 
 
 def check_origin(host: str | None, origin: str | None, port: int) -> bool:
@@ -152,26 +173,16 @@ def _handler_for(session: Session):
             if not phrase_id.strip() or not reviewer.strip():
                 self._json(400, {"error": "phrase_id and reviewer must not be empty"})
                 return
-            with session.lock:
-                try:
-                    new, record = apply_fix(
-                        session.string,
-                        session.text,
-                        phrase_id=phrase_id.strip(),
-                        after=after,
-                        comment=comment,
-                        reviewer=reviewer.strip(),
-                    )
-                except FixRefused as refused:
-                    self._json(422, {"error": str(refused)})
-                    return
-                try:
-                    Library(session.library_root).add_correction(session.text, record)
-                except (LibraryError, OSError):
-                    self._json(500, {"error": "the fix could not be saved to the library"})
-                    return
-                session.string = new
-            notation = next(p.notation for p in new.phrases if p.phrase_id == record.phrase_id)
+            try:
+                record, notation = save_fix(
+                    session, phrase_id=phrase_id.strip(), after=after, comment=comment, reviewer=reviewer.strip()
+                )
+            except FixRefused as refused:
+                self._json(422, {"error": str(refused)})
+                return
+            except (LibraryError, OSError):
+                self._json(500, {"error": "the fix could not be saved to the library"})
+                return
             self._json(200, {"saved": True, "phrase_id": record.phrase_id, "notation": notation})
 
         def _page(self) -> None:
