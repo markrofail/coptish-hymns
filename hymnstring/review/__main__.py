@@ -1,17 +1,18 @@
 """The review page from the command line.
 
-    python -m hymnstring.review --in render_input.json --text prepared_text.json --library DIR [--port N]
+    python -m hymnstring.review --in render_input.json --text prepared_text.json --library DIR [--recording SHA] [--port N]
     python -m hymnstring.review demo [--out DIR]     a synthetic session to try the page on
 
 Writes the page to the input's out_path (a local file for read-only playback), then serves it and
 the recording on 127.0.0.1 and prints one line, the page's address. Ctrl-C stops it.
 
 After a restart the page starts from the --in string, not from the saved fixes, so corrections do not
-chain across restarts. Nothing reads the saved corrections yet.
+chain across restarts. A Slice C run given `--library DIR` shows them to the interpreter (Slice D).
 """
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import TypeVar
@@ -58,6 +59,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--in", dest="input", type=Path, required=True, help="a RenderInput JSON file")
     parser.add_argument("--text", type=Path, required=True, help="a PreparedText JSON file")
     parser.add_argument("--library", type=Path, default=None, help="the hymn library folder (default: the usual one)")
+    parser.add_argument("--recording", default=None, help="the audio file's sha256 (64 lowercase hex): fixes name it and the page can mark phrases right")
     parser.add_argument("--port", type=int, default=0, help="the port on 127.0.0.1 (default: any free one)")
     return parser
 
@@ -75,6 +77,20 @@ def _check_text_for_library(path: Path, text: PreparedText) -> None:
         raise CommandError(f"{path}: text prep refuses it: {_one_line(error)}") from error
 
 
+def _check_recording(claimed: str, given: RenderInput) -> None:
+    """--recording must be the digest of the audio this page serves, or fixes would name the wrong recording."""
+    if given.recording is None:
+        raise CommandError("--recording: the input names no recording to check it against")
+    from hymnstring.slice_c.stages import audio_digest
+
+    try:
+        actual = audio_digest(Path(given.recording.path))
+    except OSError as error:
+        raise CommandError(f"--recording: cannot read the audio {given.recording.path}: {_one_line(error)}") from error
+    if actual != claimed:
+        raise CommandError(f"--recording {claimed}: the audio {given.recording.path} has sha256 {actual}")
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["demo"]:
@@ -86,6 +102,10 @@ def main(argv: list[str] | None = None) -> int:
         given = _load(args.input, RenderInput)
         text = _load(args.text, PreparedText)
         _check_text_for_library(args.text, text)
+        if args.recording is not None and not re.fullmatch(r"[0-9a-f]{64}", args.recording):
+            raise CommandError("--recording: not a sha256 (64 lowercase hex characters)")
+        if args.recording is not None:
+            _check_recording(args.recording, given)
         if not 0 <= args.port <= 65535:
             raise CommandError(f"--port {args.port}: not a port")
         if 0 < args.port < 1024:
@@ -101,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
             report=given.report,
             recording=given.recording,
             syllable_times=given.syllable_times,
+            recording_sha256=args.recording,
         )
         try:
             server = make_server(session, port=args.port)

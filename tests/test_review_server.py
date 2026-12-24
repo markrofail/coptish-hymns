@@ -461,3 +461,161 @@ def test_every_response_carries_the_isolation_headers(tmp_path):
             headers = raw_get(port, path, extra)[1]
             assert headers["Cross-Origin-Resource-Policy"] == "same-origin", path
             assert headers["Content-Security-Policy"] == "frame-ancestors 'none'", path
+
+
+from hymnstring.library import LibraryError
+from hymnstring.review.fixes import FixRefused
+from hymnstring.review.server import save_fix
+
+
+def _entry_json(session):
+    return (session.library_root / library_text().fingerprint.removeprefix("sha256:") / "entry.json").read_text("utf-8")
+
+
+def test_save_fix_saves_what_the_page_saves(tmp_path):
+    page, direct = session_for(tmp_path / "page"), session_for(tmp_path / "direct")
+    with running(page) as (_, port):
+        assert post_fix(port, fix_payload(page))[0] == 200
+    record, notation = save_fix(direct, **fix_payload(direct))
+    assert _entry_json(page) == _entry_json(direct)
+    assert direct.string == page.string and notation == ascii_fix_of(fixture_string())
+    assert record.reviewer == "Mark" and record.caused_by is None
+
+
+def test_save_fix_refused_changes_nothing(tmp_path):
+    session = session_for(tmp_path)
+    original = session.string
+    with pytest.raises(FixRefused):
+        save_fix(session, phrase_id="p1", after="2 ^ (", comment="", reviewer="Mark")
+    assert session.string == original and not (tmp_path / "lib").exists()
+
+
+def test_save_fix_library_failure_keeps_the_string(tmp_path):
+    (tmp_path / "lib").write_text("a file, not a folder", "utf-8")
+    session = session_for(tmp_path)
+    original = session.string
+    with pytest.raises((LibraryError, OSError)):
+        save_fix(session, **fix_payload(session))
+    assert session.string == original
+
+
+# ---- Slice D addendum, Task 9: the recording on fixes, and "Mark as right" ----
+
+from hymnstring.review.fixes import FixRefused
+from hymnstring.review.server import approve, save_fix
+
+DIGEST = "ab" * 32
+
+
+def post_to(port, path, payload, headers=None):
+    sent = {"Content-Type": "application/json", **(headers or {})}
+    status, _, answer = raw_request(port, "POST", path, sent, json.dumps(payload).encode("utf-8"))
+    try:
+        return status, json.loads(answer)
+    except ValueError:
+        return status, answer
+
+
+def recorded_session(tmp_path):
+    session = session_for(tmp_path)
+    session.recording_sha256 = DIGEST
+    return session
+
+
+def test_save_fix_stores_the_recording(tmp_path):
+    session = session_for(tmp_path)
+    record, _ = save_fix(
+        session, phrase_id="p1", after=ascii_fix_of(session.string), comment="", reviewer="Mark", recording=DIGEST
+    )
+    assert record.recording == DIGEST
+    assert Library(tmp_path / "lib").lookup(session.text).corrections[-1].recording == DIGEST
+
+
+def test_save_fix_without_a_recording_stores_none(tmp_path):
+    session = session_for(tmp_path)
+    record, _ = save_fix(session, phrase_id="p1", after=ascii_fix_of(session.string), comment="", reviewer="Mark")
+    assert record.recording is None
+
+
+def test_approve_stores_the_current_notation_with_the_recording(tmp_path):
+    session = session_for(tmp_path)
+    approval = approve(session, phrase_id="p1", reviewer="Mark", recording=DIGEST)
+    assert approval.notation == session.string.phrases[0].notation
+    assert approval.recording == DIGEST and approval.reviewer == "Mark"
+    assert Library(tmp_path / "lib").lookup(session.text).approvals[-1] == approval
+
+
+def test_approve_after_a_fix_stores_the_fixed_notation(tmp_path):
+    session = session_for(tmp_path)
+    after = ascii_fix_of(session.string)
+    save_fix(session, phrase_id="p1", after=after, comment="", reviewer="Mark", recording=DIGEST)
+    approval = approve(session, phrase_id="p1", reviewer="Mark", recording=DIGEST)
+    assert approval.notation == after
+
+
+def test_approve_refuses_an_unknown_phrase_and_a_session_without_a_library(tmp_path):
+    session = session_for(tmp_path)
+    with pytest.raises(FixRefused):
+        approve(session, phrase_id="nope", reviewer="Mark", recording=DIGEST)
+    session.library_root = None
+    with pytest.raises(FixRefused):
+        approve(session, phrase_id="p1", reviewer="Mark", recording=DIGEST)
+
+
+def test_post_approve_works_and_a_post_fix_carries_the_recording(tmp_path):
+    session = recorded_session(tmp_path)
+    with running(session) as (_, port):
+        status, answer = post_to(port, "/approve", {"phrase_id": "p1", "reviewer": "Mark"})
+        assert status == 200 and answer["approved"] is True and answer["phrase_id"] == "p1"
+        assert post_to(port, "/fix", fix_payload(session))[0] == 200
+    entry = Library(tmp_path / "lib").lookup(session.text)
+    assert entry.approvals[-1].recording == DIGEST
+    assert entry.corrections[-1].recording == DIGEST
+
+
+def test_post_approve_refuses_a_foreign_origin(tmp_path):
+    session = recorded_session(tmp_path)
+    with running(session) as (_, port):
+        status, _ = post_to(port, "/approve", {"phrase_id": "p1", "reviewer": "Mark"}, {"Origin": "http://evil.example"})
+        assert status == 403
+    assert not (tmp_path / "lib").exists()
+
+
+def test_post_approve_bad_bodies(tmp_path):
+    session = recorded_session(tmp_path)
+    with running(session) as (_, port):
+        assert post_to(port, "/approve", {"phrase_id": "p1", "reviewer": " "})[0] == 400
+        assert post_to(port, "/approve", {"phrase_id": 3, "reviewer": "Mark"})[0] == 400
+        assert post_to(port, "/approve", {"phrase_id": "zz", "reviewer": "Mark"})[0] == 422
+
+
+def test_without_a_recording_the_button_is_absent_and_approve_answers_400(tmp_path):
+    session = session_for(tmp_path)
+    with running(session) as (_, port):
+        assert b'class="approve"' not in raw_get(port, "/")[2]
+        status, answer = post_to(port, "/approve", {"phrase_id": "p1", "reviewer": "Mark"})
+        assert status == 400 and answer["error"]
+    assert not (tmp_path / "lib").exists()
+
+
+def test_with_a_recording_the_page_has_a_button_per_phrase(tmp_path):
+    session = recorded_session(tmp_path)
+    with running(session) as (_, port):
+        page = raw_get(port, "/")[2].decode("utf-8")
+    assert page.count('class="approve"') == len(session.string.phrases) and "Mark as right" in page
+
+
+def test_a_failed_approve_says_the_phrase_could_not_be_marked_and_a_failed_fix_says_fix(tmp_path, monkeypatch):
+    import hymnstring.review.server as server_module
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(server_module, "approve", boom)
+    monkeypatch.setattr(server_module, "save_fix", boom)
+    session = recorded_session(tmp_path)
+    with running(session) as (_, port):
+        status, answer = post_to(port, "/approve", {"phrase_id": "p1", "reviewer": "Mark"})
+        assert status == 500 and answer["error"] == "the phrase could not be marked as right"
+        status, answer = post_to(port, "/fix", {"phrase_id": "p1", "after": "x", "comment": "", "reviewer": "Mark"})
+        assert status == 500 and answer["error"] == "the fix could not be saved"

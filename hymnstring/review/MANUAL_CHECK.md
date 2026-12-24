@@ -33,6 +33,8 @@ The Done-when itself ("a fix made on the page appears in the next run's library 
     Expected: the page shows a warning banner about the missing times, and still loads.
 13. Right-to-left: edit `render_input.json` so the phrase `direction` is `"rtl"` and serve it again.
     Expected: the phrase reads right to left, and playback highlights each syllable in the right place, moving leftward.
+14. Serve with the recording's digest (`--recording $(shasum -a 256 <audio file> | cut -d' ' -f1)` added to the step 2 command) and reload.
+    Expected: each phrase has a "Mark as right" button (without `--recording` there is none). Enter a name in a Fix form, press the button: "marked as right" appears, and `library lookup` (step 11) then lists an approval for that phrase whose `recording` is the digest. A fix saved now also carries that `recording`.
 
 Record the date, browser and result here when done:
 

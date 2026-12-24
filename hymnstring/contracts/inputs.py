@@ -14,7 +14,7 @@ from hymnstring.contracts.audio import (
     SyllableTimes,
     Voice,
 )
-from hymnstring.contracts.base import Contract, NonEmpty
+from hymnstring.contracts.base import Contract, NonEmpty, Sha256
 from hymnstring.contracts.judgement import HymnString, LibraryEntry, Patterns, RoundTripReport
 from hymnstring.contracts.text import PreparedText, Sounds
 
@@ -77,6 +77,7 @@ class InterpreterInput(Contract):
     library: LibraryEntry | None
     last_try: HymnString | None
     last_report: RoundTripReport | None
+    recording: Sha256 | None = None  # sha256 of the audio file; lets reviewed phrases on it be reused
 
     @model_validator(mode="after")
     def a_try_comes_with_its_report(self) -> Self:
