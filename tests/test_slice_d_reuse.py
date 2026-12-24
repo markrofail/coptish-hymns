@@ -196,6 +196,7 @@ def test_stand_in_label_has_one_definition():
 
 
 def test_cli_settle_packet_and_retest_packet(case, capsys, monkeypatch):
+    monkeypatch.setenv("HYMNSTRING_WORK", str(case["tmp_path"] / "work"))
     t = case["tmp_path"]
     monkeypatch.setattr(cli, "read_reading", lambda paths, text: case["a"] if Path(paths[0]).name == "a.json" else case["b"])
     key1 = t / "key1.json"
@@ -212,3 +213,11 @@ def test_cli_settle_packet_and_retest_packet(case, capsys, monkeypatch):
     assert cli.main(["retest-packet", "--run", str(case["run1"]), *base, "--phrases", "p1",
                      "--out", str(work_dir() / "slice-c" / "o"), "--key", str(t / "k4.json")]) == 2
     assert "slice-c" in capsys.readouterr().err
+
+
+def test_settle_packet_refuses_a_reused_path_inside_out(case):
+    t = case["tmp_path"]
+    with pytest.raises(SliceDError, match="--reused"):
+        write_run2_packet(case["run2"], "claude", case["packet"], case["a"], case["b"], case["old_key"], [case["old"]],
+                          t / "s3", t / "keys" / "k3.json", t / "s3" / "reused.json")
+    assert not (t / "s3" / "reused.json").exists()

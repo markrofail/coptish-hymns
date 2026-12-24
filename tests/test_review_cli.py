@@ -139,3 +139,42 @@ def test_a_malformed_recording_exits_2(tmp_path):
     for bad in ("xyz", "AB" * 32, "ab" * 31):
         done = run_once("--in", in_path, "--text", text_path, "--library", tmp_path / "lib", "--recording", bad)
         assert done.returncode == 2 and "--recording" in done.stderr
+
+
+def _digest(path):
+    import hashlib
+
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def test_a_recording_digest_matching_the_served_audio_is_accepted(tmp_path):
+    in_path, text_path = files(tmp_path)
+    proc = run_cli("--in", in_path, "--text", text_path, "--library", tmp_path / "lib",
+                   "--recording", _digest(tmp_path / "rec.wav"))
+    try:
+        line = proc.stdout.readline()
+        assert re.fullmatch(r"http://127\.0\.0\.1:\d+/\n", line), line
+        proc.send_signal(signal.SIGINT)
+        assert proc.wait(10) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+        proc.stderr.close()
+
+
+def test_a_recording_digest_of_other_audio_exits_2(tmp_path):
+    in_path, text_path = files(tmp_path)
+    done = run_once("--in", in_path, "--text", text_path, "--library", tmp_path / "lib", "--recording", "ab" * 32)
+    assert done.returncode == 2 and done.stdout == ""
+    assert len(done.stderr.strip().splitlines()) == 1 and "--recording" in done.stderr and "Traceback" not in done.stderr
+
+
+def test_a_recording_digest_with_a_missing_audio_file_exits_2(tmp_path):
+    in_path, text_path = files(tmp_path)
+    digest = _digest(tmp_path / "rec.wav")
+    (tmp_path / "rec.wav").unlink()
+    done = run_once("--in", in_path, "--text", text_path, "--library", tmp_path / "lib", "--recording", digest)
+    assert done.returncode == 2 and done.stdout == ""
+    assert len(done.stderr.strip().splitlines()) == 1 and "--recording" in done.stderr and "Traceback" not in done.stderr

@@ -603,3 +603,19 @@ def test_with_a_recording_the_page_has_a_button_per_phrase(tmp_path):
     with running(session) as (_, port):
         page = raw_get(port, "/")[2].decode("utf-8")
     assert page.count('class="approve"') == len(session.string.phrases) and "Mark as right" in page
+
+
+def test_a_failed_approve_says_the_phrase_could_not_be_marked_and_a_failed_fix_says_fix(tmp_path, monkeypatch):
+    import hymnstring.review.server as server_module
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(server_module, "approve", boom)
+    monkeypatch.setattr(server_module, "save_fix", boom)
+    session = recorded_session(tmp_path)
+    with running(session) as (_, port):
+        status, answer = post_to(port, "/approve", {"phrase_id": "p1", "reviewer": "Mark"})
+        assert status == 500 and answer["error"] == "the phrase could not be marked as right"
+        status, answer = post_to(port, "/fix", {"phrase_id": "p1", "after": "x", "comment": "", "reviewer": "Mark"})
+        assert status == 500 and answer["error"] == "the fix could not be saved"

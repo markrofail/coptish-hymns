@@ -57,3 +57,27 @@ def test_a_prepared_folder_reuses_every_audio_stage(run1, tmp_path):
     outcome = command.run_hymn(run1.wav, run1.hymn, prepared, interpreter="baseline", store=run1.store, max_calls=None)
     assert outcome.status == "done"
     assert run1.calls == before
+
+
+def test_the_slice_c_guard_ignores_case(run1):
+    (work_dir() / "slice-c").mkdir(parents=True, exist_ok=True)
+    for variant in ("Slice-C", "SLICE-C"):
+        with pytest.raises(SliceDError, match="(?i)slice-c"):
+            refuse_inside_slice_c(work_dir() / variant / "x", "--out")
+        with pytest.raises(SliceDError, match="(?i)slice-c"):
+            refuse_inside_slice_c(work_dir() / variant, "--out")
+    with pytest.raises(SliceDError, match="(?i)slice-c"):
+        refuse_inside_slice_c(str(work_dir()).upper() + "/slice-c/x", "--out")
+
+
+def test_the_slice_c_guard_accepts_ordinary_paths_and_lookalikes(run1, tmp_path):
+    for ok in (tmp_path / "elsewhere", work_dir() / "slice-d" / "x", work_dir() / "slice-cc" / "x"):
+        refuse_inside_slice_c(ok, "--out")
+
+
+def test_the_slice_c_guard_refuses_a_path_under_a_symlink_to_it(run1, tmp_path):
+    (work_dir() / "slice-c").mkdir(parents=True, exist_ok=True)
+    link = tmp_path / "link"
+    link.symlink_to(work_dir() / "slice-c", target_is_directory=True)
+    with pytest.raises(SliceDError, match="(?i)slice-c"):
+        refuse_inside_slice_c(link / "x" / "y", "--out")

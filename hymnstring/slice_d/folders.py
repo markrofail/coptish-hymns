@@ -1,5 +1,6 @@
 """Folder rules for Slice D: nothing is written inside work/slice-c, and run 2 starts from run 1's stage files."""
 
+import os
 import shutil
 from pathlib import Path
 
@@ -10,10 +11,27 @@ class SliceDError(ValueError):
     """A refusal; the message names the file, phrase or path."""
 
 
+def is_same_or_inside(path: Path, protected: Path) -> bool:
+    """True when `path` is `protected` or below it. The disk may ignore case, so the resolved paths are
+    compared casefolded, and an existing ancestor of `path` that is the same file as `protected` (or as
+    a folder on the way down to it) also counts."""
+    resolved, guarded = Path(path).resolve(), Path(protected).resolve()
+    folded, guarded_folded = resolved.as_posix().casefold(), guarded.as_posix().casefold()
+    if folded == guarded_folded or folded.startswith(guarded_folded.rstrip("/") + "/"):
+        return True
+    if guarded.exists():
+        for ancestor in (resolved, *resolved.parents):
+            try:
+                if ancestor.exists() and os.path.samefile(ancestor, guarded):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 def refuse_inside_slice_c(path: Path, what: str) -> None:
     protected = (work_dir() / "slice-c").resolve()
-    resolved = Path(path).resolve()
-    if resolved == protected or protected in resolved.parents:
+    if is_same_or_inside(path, protected):
         raise SliceDError(f"{what} {path}: inside {protected}, which Slice D only reads")
 
 

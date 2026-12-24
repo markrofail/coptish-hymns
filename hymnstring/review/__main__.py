@@ -77,6 +77,20 @@ def _check_text_for_library(path: Path, text: PreparedText) -> None:
         raise CommandError(f"{path}: text prep refuses it: {_one_line(error)}") from error
 
 
+def _check_recording(claimed: str, given: RenderInput) -> None:
+    """--recording must be the digest of the audio this page serves, or fixes would name the wrong recording."""
+    if given.recording is None:
+        raise CommandError("--recording: the input names no recording to check it against")
+    from hymnstring.slice_c.stages import audio_digest
+
+    try:
+        actual = audio_digest(Path(given.recording.path))
+    except OSError as error:
+        raise CommandError(f"--recording: cannot read the audio {given.recording.path}: {_one_line(error)}") from error
+    if actual != claimed:
+        raise CommandError(f"--recording {claimed}: the audio {given.recording.path} has sha256 {actual}")
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["demo"]:
@@ -90,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
         _check_text_for_library(args.text, text)
         if args.recording is not None and not re.fullmatch(r"[0-9a-f]{64}", args.recording):
             raise CommandError("--recording: not a sha256 (64 lowercase hex characters)")
+        if args.recording is not None:
+            _check_recording(args.recording, given)
         if not 0 <= args.port <= 65535:
             raise CommandError(f"--port {args.port}: not a port")
         if 0 < args.port < 1024:

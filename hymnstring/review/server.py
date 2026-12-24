@@ -167,7 +167,8 @@ def _handler_for(session: Session):
             except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 raise
             except Exception:
-                self._json(500, {"error": "the fix could not be saved"})
+                what = "the fix could not be saved" if route == "/fix" else "the phrase could not be marked as right"
+                self._json(500, {"error": what})
 
         def _body(self) -> dict | None:
             """The JSON object posted, or None after answering the client with the reason."""

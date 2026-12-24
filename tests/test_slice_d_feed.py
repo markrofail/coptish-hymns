@@ -207,3 +207,13 @@ def test_feed_refuses_an_accepted_phrase_that_also_has_a_fix(run1, tmp_path):
     with pytest.raises(SliceDError, match="p1"):
         feed(run1.out, [record(run1)], lib, interpreter="baseline", approvals=settled)
     assert not lib.exists()
+
+
+def test_feed_refuses_case_variants_of_the_default_library_and_slice_c(run1):
+    for lib in (work_dir() / "Library", work_dir() / "LIBRARY" / "sub", work_dir() / "Slice-C" / "lib"):
+        with pytest.raises(SliceDError):
+            feed(run1.out, [record(run1)], lib, interpreter="baseline")
+
+
+def test_feed_accepts_an_ordinary_library_next_to_them(run1, tmp_path):
+    feed(run1.out, [record(run1)], tmp_path / "libs" / "mine", interpreter="baseline")

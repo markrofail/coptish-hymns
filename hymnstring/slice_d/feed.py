@@ -17,7 +17,7 @@ from hymnstring.review.server import Session, save_fix
 from hymnstring.slice_a.run import work_dir
 from hymnstring.slice_c.standin.readings import tokens_of
 from hymnstring.text import TextError
-from hymnstring.slice_d.folders import SliceDError, refuse_inside_slice_c
+from hymnstring.slice_d.folders import SliceDError, is_same_or_inside, refuse_inside_slice_c
 
 
 @dataclass(frozen=True)
@@ -97,9 +97,8 @@ def feed(run: Path, records: Sequence[ReviewRecord], library: Path, *, interpret
     for pid in sorted(set(ids)):
         if ids.count(pid) > 1:
             raise SliceDError(f"{pid}: more than one fix for the phrase")
-    here = library.resolve()
     for default in (default_root().resolve(), (work_dir() / "library").resolve()):
-        if here == default or default in here.parents:
+        if is_same_or_inside(library, default):
             raise SliceDError(f"--library {library}: that is, or is inside, the default library {default}; "
                               "stand-in fixes go to a separate one")
     refuse_inside_slice_c(library, "--library")

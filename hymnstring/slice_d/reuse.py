@@ -19,7 +19,7 @@ from hymnstring.slice_c.standin.settle import (
     settling_key,
     write_settling_packet,
 )
-from hymnstring.slice_d.folders import SliceDError, refuse_inside_slice_c
+from hymnstring.slice_d.folders import SliceDError, is_same_or_inside, refuse_inside_slice_c
 from hymnstring.slice_b.stages import write_json
 
 SALT = "slice-c"
@@ -89,6 +89,8 @@ def write_run2_packet(run: Path, interpreter: str, packet: Path, a: Reading, b: 
     every phrase A and B disagree on. C's old decisions for the rest go to `reused_out`."""
     for path, what in ((out, "--out"), (key, "--key"), (reused_out, "--reused")):
         refuse_inside_slice_c(path, what)
+    if is_same_or_inside(reused_out, out):
+        raise SliceDError(f"--reused {reused_out}: inside --out {out}, the packet C sees")
     chain, text, sounds = _read_run(run, interpreter)
     reused, ask = split_by_key(old_key, _key_now(chain, a, b, text, sounds))
     if not ask:

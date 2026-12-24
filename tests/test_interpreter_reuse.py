@@ -3,10 +3,11 @@
 from hymnstring.contracts import LibraryEntry, ReviewRecord
 from hymnstring.contracts.judgement import PhraseApproval
 from hymnstring.library import STAND_IN
-from hymnstring.nodes.hazzat_interpreter.loop import interpret
+from hymnstring.nodes.hazzat_interpreter.loop import _round_trip, interpret
 from hymnstring.nodes.hazzat_interpreter.prompt import (
     CANTOR_APPROVAL, STAND_IN_APPROVAL, STAND_IN_FIX, reviewed, user_message)
 from tests.interpreter_helpers import FakeWriter, given
+from tests.miner_helpers import hymn_string
 
 LINES = ["ⲁ:2 ^ ⲉ:2", "v ⲟ:4 ^ 2"]
 FIX = "v ⲟ:4 ^3 2"  # parses, and fails the round trip on this audio
@@ -34,10 +35,6 @@ def data(lib, recording=REC):
 class NoCalls:
     def write(self, request):
         raise AssertionError("the writer must not be called")
-
-
-class P1Only(FakeWriter):
-    pass
 
 
 def only_p1():
@@ -100,3 +97,35 @@ def test_a_reviewed_notation_that_does_not_fit_the_syllables_is_ignored():
     writer = FakeWriter({"p1": [LINES[0]], "p2": [LINES[1]]})
     interp = interpret(data(entry([fix(after=bad)])), writer)
     assert interp.phrases[1].reused is None and len(writer.requests) == 2
+
+
+def test_a_same_recording_fix_beats_d12s_kept_try():
+    base = data(entry([fix()]))
+    kept = hymn_string(LINES)
+    report = _round_trip(kept, 1, base)
+    assert report.phrases[1].passed  # the kept try passes, so D12 alone would keep LINES[1]
+    plain = interpret(base.model_copy(update={"library": None, "last_try": kept, "last_report": report}), NoCalls())
+    assert plain.string.phrases[1].notation == LINES[1] and plain.phrases[1].reused is None
+    interp = interpret(base.model_copy(update={"last_try": kept, "last_report": report}), only_p1())
+    assert interp.string.phrases[1].notation == FIX and interp.phrases[1].reused == STAND_IN_FIX
+
+
+def test_a_reused_phrase_reaches_the_next_phrases_request():
+    first = "ⲁ:2 ^ ⲉ:4"
+    lines = ["ⲁ:2 ^ ⲉ:2", "v ⲟ:4 ^ 2", "ⲁ:2 ^ ⲉ:2"]
+    reused_p1 = ReviewRecord(format_version=1, fingerprint="f", phrase_id="p1", before=lines[0], after=first,
+                             comment="", reviewer=STAND_IN, caused_by=None, recording=REC)
+    base = given(lines).model_copy(update={"library": entry([reused_p1]), "recording": REC})
+    writer = FakeWriter({"p2": [lines[1]], "p3": [lines[2]]})
+    interp = interpret(base, writer)
+    assert interp.phrases[0].reused == STAND_IN_FIX
+    written = interp.string.phrases[0].notation
+    assert written != lines[0]
+    assert [p.notation for p in writer.requests[0].so_far] == [written]
+    assert writer.requests[0].evidence.phrase_id == "p2"
+
+
+def test_the_last_of_two_approvals_wins():
+    other = "v ⲟ:4 ^ 3"
+    assert reviewed(entry(approvals=[ok(), ok(notation=other)]), "p2", REC)[0] == other
+    assert reviewed(entry(approvals=[ok(notation=other), ok()]), "p2", REC)[0] == LINES[1]

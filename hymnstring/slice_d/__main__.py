@@ -126,6 +126,9 @@ def main(argv: list[str] | None = None) -> int:
     except (SliceDError, ReadingError, SettleError, FixRefused, LibraryError, OSError, ValueError) as error:
         print(f"error: {' '.join(str(error).split())}", file=sys.stderr)
         return 2
+    except Exception as error:  # exit 1 means "does not hold", so a crash must not look like a result
+        print(f"error: unexpected {type(error).__name__}: {' '.join(str(error).split())}", file=sys.stderr)
+        return 2
     return 0
 
 

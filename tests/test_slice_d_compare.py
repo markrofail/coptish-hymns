@@ -265,7 +265,8 @@ def cli_args(tmp_path, r1, r2, v1, v2, **more):
     return args
 
 
-def test_compare_cli_exit_codes(tmp_path, capsys):
+def test_compare_cli_exit_codes(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("HYMNSTRING_WORK", str(tmp_path / "work"))
     chain = chain_with()
     plan1 = {"p1": notation("p1", LIGHT), "p2": notation("p2", P2)}
     plan2 = {"p1": notation("p1", P1), "p2": notation("p2", P2)}
@@ -484,3 +485,17 @@ def test_run_1_digest_must_be_64_lowercase_hex(tmp_path):
         if bad is not None:
             with_digest(r1, bad)
         assert any("audio.sha256" in f for f in evidence_differences(r1, r2))
+
+
+def test_an_unexpected_error_in_compare_exits_2_not_1(tmp_path, capsys):
+    chain = chain_with()
+    r1 = with_digest(write_run(tmp_path / "r1", chain))
+    r2 = write_run(tmp_path / "r2", chain, {"corrections": [fix_json()]}, {"recording": SHA1})
+    (r2 / "claude" / "summary.json").write_text("[]", encoding="utf-8")  # a list, not an object
+    for r in (r1, r2):
+        (r / "claude" / "round_trip_check.out.json").write_text(
+            json.dumps({"steps": [], "phrases": [], "notes": []}), encoding="utf-8")
+    v1 = write_review(tmp_path / "v1", chain, {"p1": notation("p1", LIGHT), "p2": notation("p2", P2)})
+    v2 = write_review(tmp_path / "v2", chain, {"p1": notation("p1", P1), "p2": notation("p2", P2)})
+    assert cli.main(cli_args(tmp_path, r1, r2, v1, v2)) == 2
+    assert "Traceback" not in capsys.readouterr().err
