@@ -1,0 +1,276 @@
+"""Slice D: compare, the Done-when and the honesty figures (stand-in, not a cantor)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from hymnstring.contracts import HymnString, LibraryEntry
+from hymnstring.library import reviewers
+from hymnstring.slice_a.run import work_dir
+from hymnstring.slice_c.standin.readings import STAND_IN, Reading
+from hymnstring.slice_c.standin.settle import Settled, corrections
+from hymnstring.slice_c.standin.trace import labelled, settled_to_json
+from hymnstring.slice_d import __main__ as cli
+from hymnstring.slice_d import compare
+from hymnstring.slice_d.compare import (
+    EVIDENCE,
+    Agreement,
+    DoneWhen,
+    PhraseRow,
+    RunCount,
+    count_run,
+    evidence_differences,
+    held_out,
+    phrase_rows,
+    report_lines,
+    retest,
+)
+from hymnstring.slice_d.folders import SliceDError
+from tests.test_slice_c_readings import SOUNDS, TEXT
+from tests.test_slice_c_settle import P1, P2, edited, make_chain, notation, own_decision, decision_file, reading
+
+LIGHT = edited(P1, 2, length=3)  # one syllable differs
+HEAVY = [(s, level, 3) for s, level, _ in P2]  # every syllable of p2 differs
+
+
+def chain_with(p1=P1, p2=P2) -> HymnString:
+    return make_chain(p1, p2)
+
+
+def refs(**spec) -> dict[str, str | None]:
+    return spec
+
+
+def write_review(folder: Path, chain: HymnString, plan: dict[str, str | None]) -> Path:
+    """plan: phrase -> a reference notation, or None for unreviewed."""
+    settled = {}
+    for p in chain.phrases:
+        ref = plan[p.phrase_id]
+        if ref is None:
+            settled[p.phrase_id] = Settled(p.phrase_id, "unreviewed", None, None, None, "")
+        else:
+            from hymnstring.slice_c.standin.readings import tokens_of
+            settled[p.phrase_id] = Settled(p.phrase_id, "adjudicator", None, ref,
+                                           tokens_of(ref) == tokens_of(p.notation), "")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "settled.json").write_text(json.dumps(labelled("phrases", settled_to_json(settled))), encoding="utf-8")
+    made = [r.model_dump(mode="json") for r in corrections(chain, settled, TEXT)]
+    (folder / "corrections.json").write_text(json.dumps(made), encoding="utf-8")
+    return folder
+
+
+def write_run(folder: Path, chain: HymnString, library=None, extra=None) -> Path:
+    (folder / "claude").mkdir(parents=True)
+    (folder / "text_prep.out.json").write_text(TEXT.model_dump_json(), encoding="utf-8")
+    (folder / "claude" / "hazzat_interpreter.out.json").write_text(chain.model_dump_json(), encoding="utf-8")
+    for stage in EVIDENCE[1:]:
+        (folder / f"{stage}.out.json").write_text(json.dumps({"stage": stage}), encoding="utf-8")
+    given = {"text": "same", "patterns": [], "library": library, **(extra or {})}
+    (folder / "claude" / "hazzat_interpreter.in.json").write_text(json.dumps(given), encoding="utf-8")
+    return folder
+
+
+def fix_json(reviewer=STAND_IN) -> dict:
+    return {"phrase_id": "p1", "reviewer": reviewer, "before": "x", "after": "y"}
+
+
+def count(**kw) -> RunCount:
+    base = dict(phrases=2, corrected=1, unreviewed=0, syllables=12, syllables_accepted=8, tokens_matched=5,
+                tokens_slots=9)
+    return RunCount(**{**base, **kw})
+
+
+def counted(tmp_path, name, chain, plan) -> RunCount:
+    run = write_run(tmp_path / f"run-{name}", chain)
+    return count_run(run, write_review(tmp_path / f"rev-{name}", chain, plan))
+
+
+def good_plan(chain):
+    return {"p1": notation("p1", P1), "p2": notation("p2", P2)}
+
+
+def test_fewer_phrases_and_no_more_syllables_holds(tmp_path):
+    chain = chain_with()
+    one = counted(tmp_path, "1", chain, {"p1": notation("p1", LIGHT), "p2": notation("p2", edited(P2, 1, length=3))})
+    two = counted(tmp_path, "2", chain, {"p1": notation("p1", P1), "p2": notation("p2", edited(P2, 1, length=3))})
+    assert (one.not_accepted, two.not_accepted) == (2, 1)
+    assert one.phrases == 2 and one.syllables == 12 and one.corrected == 2
+    assert two.syllables_not_accepted <= one.syllables_not_accepted
+    assert DoneWhen(one, two, ()).holds
+
+
+def test_equal_phrase_counts_do_not_hold():
+    assert not DoneWhen(count(), count(syllables_accepted=12), ()).holds
+
+
+def test_fewer_phrases_but_more_syllables_do_not_hold(tmp_path):
+    chain = chain_with()
+    one = counted(tmp_path, "1", chain, {"p1": notation("p1", LIGHT), "p2": notation("p2", edited(P2, 1, length=3))})
+    two = counted(tmp_path, "2", chain, {"p1": notation("p1", P1), "p2": notation("p2", HEAVY)})
+    assert two.not_accepted < one.not_accepted and two.syllables_not_accepted > one.syllables_not_accepted
+    assert not DoneWhen(one, two, ()).holds
+
+
+def test_an_unreviewed_phrase_counts_as_not_accepted(tmp_path):
+    chain = chain_with()
+    got = counted(tmp_path, "1", chain, {"p1": None, "p2": notation("p2", P2)})
+    assert (got.corrected, got.unreviewed, got.not_accepted) == (0, 1, 1)
+    assert got.syllables_not_accepted == 5  # p1's five syllables
+
+
+def test_corrections_file_must_match_settled(tmp_path):
+    chain = chain_with()
+    run = write_run(tmp_path / "run", chain)
+    review = write_review(tmp_path / "rev", chain, {"p1": notation("p1", LIGHT), "p2": notation("p2", P2)})
+    (review / "corrections.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(SliceDError, match="corrections"):
+        count_run(run, review)
+
+
+def pair(tmp_path, library2=None, extra1=None, extra2=None):
+    chain = chain_with()
+    return (write_run(tmp_path / "r1", chain, None, extra1),
+            write_run(tmp_path / "r2", chain, library2 if library2 is not None else {"corrections": [fix_json()]},
+                      extra2))
+
+
+def test_identical_evidence_has_no_differences(tmp_path):
+    assert evidence_differences(*pair(tmp_path)) == []
+
+
+def test_a_differing_stage_output_voids_the_comparison(tmp_path):
+    r1, r2 = pair(tmp_path)
+    path = r2 / "note_onsets.out.json"
+    path.write_bytes(path.read_bytes() + b" ")
+    found = evidence_differences(r1, r2)
+    assert "note_onsets" in found
+    assert not DoneWhen(count(), count(corrected=0, syllables_accepted=12), tuple(found)).holds
+
+
+def test_an_interpreter_input_differing_beyond_the_library_voids_it(tmp_path):
+    r1, r2 = pair(tmp_path, extra2={"patterns": ["new"]})
+    assert "interpreter input differs beyond the library" in evidence_differences(r1, r2)
+
+
+def test_run1_must_have_read_no_library(tmp_path):
+    chain = chain_with()
+    r1 = write_run(tmp_path / "r1", chain, {"corrections": [fix_json()]})
+    r2 = write_run(tmp_path / "r2", chain, {"corrections": [fix_json()]})
+    assert evidence_differences(r1, r2) == ["run 1 read a library"]
+
+
+def test_run2_needs_a_stand_in_fix_in_its_library(tmp_path):
+    r1, r2 = pair(tmp_path, library2={"corrections": [fix_json("Mark")]})
+    assert evidence_differences(r1, r2) == ["run 2 read no stand-in fix"]
+    r1, r2 = pair(tmp_path / "again", library2={"corrections": [fix_json("Mark"), fix_json()]})
+    assert evidence_differences(r1, r2) == []
+    assert reviewers.is_stand_in(STAND_IN)
+
+
+def entry_with(*afters) -> LibraryEntry:
+    from hymnstring.contracts import ReviewRecord
+    return LibraryEntry(fingerprint=TEXT.fingerprint, strings=(), corrections=tuple(
+        ReviewRecord(format_version=1, fingerprint=TEXT.fingerprint, phrase_id=pid, before=notation("p1", P1), after=after,
+                     comment="", reviewer=STAND_IN, caused_by=None) for pid, after in afters))
+
+
+def test_copy_share_and_no_harm_rows(tmp_path):
+    chain1 = chain_with()
+    fixed = notation("p1", LIGHT)
+    chain2 = HymnString.model_validate({"format_version": 1, "phrases": [
+        {"phrase_id": "p1", "direction": "ltr", "notation": fixed},
+        {"phrase_id": "p2", "direction": "ltr", "notation": "v " + notation("p2", HEAVY)}]})
+    r1, r2 = write_run(tmp_path / "r1", chain1), write_run(tmp_path / "r2", chain2)
+    # run 1: p1 corrected (reference = LIGHT), p2 accepted; run 2: p1 accepted, p2 corrected (reference = P2)
+    v1 = write_review(tmp_path / "v1", chain1, {"p1": fixed, "p2": notation("p2", P2)})
+    v2 = write_review(tmp_path / "v2", chain2, {"p1": fixed, "p2": notation("p2", P2)})
+    rows = phrase_rows(r1, v1, r2, v2, entry_with(("p1", fixed)), ["p2"])
+    assert rows == (PhraseRow("p1", "corrected", "accepted", True, False),
+                    PhraseRow("p2", "accepted", "corrected", None, True))
+    lines = "\n".join(report_lines(DoneWhen(count(), count(corrected=0), ()), rows))
+    assert "copy share: 1 of 1" in lines
+    assert "accepted in run 1 but corrected in run 2: 1 (p2)" in lines
+    # a fix whose tokens run 2 does not reproduce is no copy
+    other = phrase_rows(r1, v1, r2, v2, entry_with(("p1", notation("p1", edited(P1, 0, length=3)))), [])
+    assert other[0].copies_fix is False
+
+
+def reading_of(specs) -> Reading:
+    return Reading("D", {pid: reading(pid, spec) for pid, spec in specs.items()})
+
+
+def test_held_out_reader_pools_tokens(tmp_path):
+    chain1 = chain_with()
+    chain2 = chain_with(p1=LIGHT, p2=HEAVY)
+    r1, r2 = write_run(tmp_path / "r1", chain1), write_run(tmp_path / "r2", chain2)
+    d = reading_of({"p1": LIGHT, "p2": HEAVY})
+    got = held_out(r1, r2, d, reading_of({"p1": LIGHT, "p2": P2}), reading_of({"p1": P1, "p2": HEAVY}))
+    assert got["run 2"].matched == got["run 2"].slots
+    assert got["run 1"].matched < got["run 1"].slots and got["run 1"].matched < got["run 2"].matched
+    assert set(got) == {"run 1", "run 2", "A", "B"} and got["A"].slots >= got["A"].matched
+
+
+def test_retest_counts_same_choices(tmp_path):
+    old = decision_file(tmp_path, [{"phrase_id": "p1", "choice": "X", "note": ""},
+                                   own_decision("p2", P2),
+                                   {"phrase_id": "p3", "choice": "none", "note": ""}], "old.json")
+    new = decision_file(tmp_path, [{"phrase_id": "p1", "choice": "Y", "note": ""},
+                                   own_decision("p2", P2),
+                                   {"phrase_id": "p3", "choice": "none", "note": ""}], "new.json")
+    assert retest([old], [new], TEXT) == (2, 3)
+    other = decision_file(tmp_path, [own_decision("p2", edited(P2, 1, length=3))], "other.json")
+    assert retest([old], [other], TEXT) == (0, 1)
+
+
+def lines_for(done, **kw):
+    rows = (PhraseRow("p1", "corrected", "accepted", True, False),)
+    return report_lines(done, rows, **kw)
+
+
+def test_report_is_labelled_stand_in_and_states_the_circularity():
+    holds = lines_for(DoneWhen(count(), count(corrected=0, syllables_accepted=12), ()),
+                      held={"run 1": Agreement(3, 9), "run 2": Agreement(9, 9), "A": Agreement(8, 9),
+                            "B": Agreement(7, 9)}, retest=(2, 3), round_trip=(13, 15, 16))
+    assert holds[0] == "Slice D Done-when (stand-in, not a cantor): HOLDS"
+    text = "\n".join(holds)
+    assert "label: " + STAND_IN in text
+    assert ("Same recording, same stand-in: the saved fixes are the references reader C chose, so this gain is an "
+            "upper bound, not evidence that fixes carry to another recording.") in holds
+    for needle in ("phrases not accepted", "tokens matched / slots", "evidence check", "copy share",
+                   "accepted in run 1 but corrected", "decisions reused", "retest", "held-out reader D",
+                   "round trip: run 1 13/16 pass, run 2 15/16 pass"):
+        assert needle in text, needle
+    void = lines_for(DoneWhen(count(), count(corrected=0), ("note_onsets",)))
+    assert void[0].endswith("DOES NOT HOLD") and "note_onsets" in "\n".join(void)
+
+
+def cli_args(tmp_path, r1, r2, v1, v2, **more):
+    args = ["compare", "--run1", str(r1), "--review1", str(v1), "--run2", str(r2), "--review2", str(v2),
+            "--library", str(tmp_path / "lib")]
+    for key, value in more.items():
+        args += [f"--{key}", str(value)]
+    return args
+
+
+def test_compare_cli_exit_codes(tmp_path, capsys):
+    chain = chain_with()
+    plan1 = {"p1": notation("p1", LIGHT), "p2": notation("p2", P2)}
+    plan2 = {"p1": notation("p1", P1), "p2": notation("p2", P2)}
+    r1 = write_run(tmp_path / "r1", chain)
+    r2 = write_run(tmp_path / "r2", chain, {"corrections": [fix_json()]})
+    for r in (r1, r2):
+        (r / "claude" / "round_trip_check.out.json").write_text(
+            json.dumps({"steps": [], "phrases": [], "notes": []}), encoding="utf-8")
+    v1, v2 = write_review(tmp_path / "v1", chain, plan1), write_review(tmp_path / "v2", chain, plan2)
+    out = tmp_path / "out" / "report.txt"
+    assert cli.main(cli_args(tmp_path, r1, r2, v1, v2, out=out)) == 0
+    assert out.read_text(encoding="utf-8").startswith("Slice D Done-when (stand-in, not a cantor): HOLDS")
+    assert "HOLDS" in capsys.readouterr().out
+    # run 2 no better: exit 1
+    v2b = write_review(tmp_path / "v2b", chain, plan1)
+    assert cli.main(cli_args(tmp_path, r1, r2, v1, v2b)) == 1
+    # bad input: exit 2, and a refused --out inside work/slice-c
+    assert cli.main(cli_args(tmp_path, r1, tmp_path / "missing", v1, v2)) == 2
+    assert cli.main(cli_args(tmp_path, r1, r2, v1, v2, out=work_dir() / "slice-c" / "report.txt")) == 2
+    assert "slice-c" in capsys.readouterr().err

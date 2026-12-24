@@ -1,15 +1,17 @@
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from hymnstring.contracts import PreparedText
-from hymnstring.library import LibraryError
+from hymnstring.library import Library, LibraryError
+from hymnstring.slice_d import compare as cmp
 from hymnstring.review.fixes import FixRefused
 from hymnstring.slice_d.feed import feed, read_corrections
 from hymnstring.slice_c.standin.readings import ReadingError, read_reading
 from hymnstring.slice_c.standin.settle import SettleError, read_key
 from hymnstring.slice_d.reuse import write_retest_packet, write_run2_packet
-from hymnstring.slice_d.folders import SliceDError, prepare_run
+from hymnstring.slice_d.folders import SliceDError, prepare_run, refuse_inside_slice_c
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -23,6 +25,17 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("prepare", help="copy run 1's stage files into a run-2 folder")
     p.add_argument("--from", dest="source", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
+    k = sub.add_parser("compare", help="the Done-when and the honesty figures for run 2 against run 1")
+    for flag in ("run1", "review1", "run2", "review2", "library"):
+        k.add_argument(f"--{flag}", type=Path, required=True)
+    k.add_argument("--reused", type=Path)
+    k.add_argument("--a", nargs="+", type=Path)
+    k.add_argument("--b", nargs="+", type=Path)
+    k.add_argument("--d", nargs="+", type=Path)
+    k.add_argument("--retest-old", nargs="+", type=Path)
+    k.add_argument("--retest-new", nargs="+", type=Path)
+    k.add_argument("--interpreter", default="claude")
+    k.add_argument("--out", type=Path)
     for name, helptext in (("settle-packet", "run 2's packet: ask C only about phrases whose proposals changed"),
                            ("retest-packet", "run 1's packet for chosen phrases, to ask C again")):
         c = sub.add_parser(name, help=helptext)
@@ -50,6 +63,40 @@ def _readers(args):
     return read_reading(args.a, text), read_reading(args.b, text)
 
 
+def _compare(args) -> int:
+    if args.out is not None:
+        refuse_inside_slice_c(args.out, "--out")
+    if bool(args.retest_old) != bool(args.retest_new):
+        raise SliceDError("--retest-old and --retest-new go together")
+    if args.d and not (args.a and args.b):
+        raise SliceDError("--d needs --a and --b (the ceiling)")
+    count1 = cmp.count_run(args.run1, args.review1, args.interpreter)
+    count2 = cmp.count_run(args.run2, args.review2, args.interpreter)
+    evidence = cmp.evidence_differences(args.run1, args.run2, args.interpreter)
+    text = PreparedText.model_validate_json((args.run2 / "text_prep.out.json").read_text(encoding="utf-8"))
+    entry = Library(args.library).lookup(text)
+    reused: list[str] = []
+    if args.reused:
+        try:
+            reused = [e["phrase_id"] for e in json.loads(args.reused.read_text(encoding="utf-8"))["decisions"]]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise SliceDError(f"{args.reused}: not a decisions file: {error!r}") from None
+    rows = cmp.phrase_rows(args.run1, args.review1, args.run2, args.review2, entry, reused, args.interpreter)
+    held = None
+    if args.d:
+        d, a, b = (read_reading(files, text) for files in (args.d, args.a, args.b))
+        held = cmp.held_out(args.run1, args.run2, d, a, b, args.interpreter)
+    again = cmp.retest(args.retest_old, args.retest_new, text) if args.retest_old else None
+    (p1, n), (p2, _) = (cmp.round_trip_passed(r, args.interpreter) for r in (args.run1, args.run2))
+    done = cmp.DoneWhen(count1, count2, tuple(evidence))
+    report = "\n".join(cmp.report_lines(done, rows, held, again, (p1, p2, n))) + "\n"
+    print(report, end="")
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(report, encoding="utf-8")
+    return 0 if done.holds else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     try:
@@ -57,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
             fed = feed(args.run, read_corrections(args.corrections), args.library, interpreter=args.interpreter)
             print(f"saved {len(fed.phrases)} stand-in corrections (stand-in, not a cantor) to {fed.library}: "
                   f"{' '.join(fed.phrases)}")
+        elif args.command == "compare":
+            return _compare(args)
         elif args.command == "settle-packet":
             a, b = _readers(args)
             got = write_run2_packet(args.run, args.interpreter, args.packet, a, b, read_key(args.old_key),
