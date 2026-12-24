@@ -22,6 +22,7 @@ from hymnstring.harness import run_node
 from hymnstring.nodes import round_trip_check
 from hymnstring.nodes.lyric_aligner.evaluate import read_taps
 from hymnstring.slice_b.stages import write_json
+from hymnstring.slice_c.standin.compare import reader_step_by_verse, with_verse_steps, without_joins
 from hymnstring.slice_c.standin.done import CORRECTIONS, REPORT, SETTLED, TRACES, check_done
 from hymnstring.slice_c.standin.packets import packet_from_run
 from hymnstring.slice_c.standin.pictures import PictureError
@@ -127,21 +128,47 @@ def _pct(part: int, whole: int) -> str:
     return f"{part}/{whole}" + (f" ({100 * part / whole:.1f}%)" if whole else "")
 
 
-def _stand_in_round_trip(run: Path, interpreter: str, chain: HymnString, settled) -> str:
+def _round_trip(files, string: HymnString) -> tuple[int, int, list[str]]:
+    """The round-trip node on `string` with the step and pulse of `files`: passed, total, failed phrase ids."""
+    report = RoundTripReport.model_validate(run_node(round_trip_check.NODE, {
+        "string": string.model_dump(mode="json"), "text": files.text.model_dump(mode="json"),
+        "pitch_track": files.track.model_dump(mode="json"), "pulse_unit": files.pulse.model_dump(mode="json"),
+        "step_size": files.step.model_dump(mode="json"), "syllable_times": files.times.model_dump(mode="json")}))
+    failed = [c.phrase_id for c in report.phrases if not c.passed]
+    return len(report.phrases) - len(failed), len(report.phrases), failed
+
+
+def _shown(figures: tuple[int, int, list[str]]) -> str:
+    passed, total, failed = figures
+    return f"{passed}/{total}" + (f" (fail: {', '.join(failed)})" if failed else "")
+
+
+def _round_trip_lines(run: Path, interpreter: str, chain: HymnString, settled, a, b) -> list[str]:
+    """The round trip of the stand-in's string against the chain's, joined as written and like for like (D14 ledger,
+    final review I1). Reported only: stand-in, not a cantor, and not a quality comparison."""
     string, why = stand_in_string(chain, settled)
     if string is None:
-        return f"not assembled, so not checked: {why}"
+        return [f"Stand-in string round trip (joined, as the chain's): not assembled, so not checked: {why}"]
     files = load_run(run, interpreter)
     try:
-        report = RoundTripReport.model_validate(run_node(round_trip_check.NODE, {
-            "string": string.model_dump(mode="json"), "text": files.text.model_dump(mode="json"),
-            "pitch_track": files.track.model_dump(mode="json"), "pulse_unit": files.pulse.model_dump(mode="json"),
-            "step_size": files.step.model_dump(mode="json"), "syllable_times": files.times.model_dump(mode="json")}))
+        joined = (_round_trip(files, string), _round_trip(files, chain))
+        flat = (_round_trip(files, without_joins(string)), _round_trip(files, without_joins(chain)))
+        own = with_verse_steps(files, reader_step_by_verse(a, b, files.text))
+        redrawn = (_round_trip(own, without_joins(string)), _round_trip(own, without_joins(chain)))
     except Exception as error:  # noqa: BLE001 - reported, never fatal to the review files
-        return f"assembled but the round trip could not run: {type(error).__name__}: {error}"
-    failed = [c.phrase_id for c in report.phrases if not c.passed]
-    return (f"{_pct(len(report.phrases) - len(failed), len(report.phrases))} phrases pass"
-            + (f"; fail: {', '.join(failed)}" if failed else ""))
+        return [f"Stand-in string round trip: assembled but the round trip could not run: "
+                f"{type(error).__name__}: {error}"]
+    return [
+        f"Stand-in string round trip (joined, as the chain's; the chain's joins are kept on phrase-relative readings, "
+        f"so drift builds up and this is not like for like): stand-in string {_shown(joined[0])}; "
+        f"chain's string {_shown(joined[1])}",
+        f"Round trip, like for like, joins dropped (every phrase its own chain; stand-in, not a cantor): "
+        f"stand-in string {_shown(flat[0])}; chain's string {_shown(flat[1])}",
+        f"Round trip, joins dropped and redrawn with the stand-in's own step (the median of the readers' step_cents "
+        f"for each verse): stand-in string {_shown(redrawn[0])}; chain's string {_shown(redrawn[1])}",
+        "The interpreter retried each phrase (up to 3 tries) against this very round trip, so the chain's string was "
+        "selected against it and the stand-in's was not: neither figure is a quality comparison.",
+    ]
 
 
 def _settle(args) -> int:
@@ -196,7 +223,7 @@ def _settle(args) -> int:
         "Skipped aligner checks (no reference start): " + (", ".join(skipped) or "none"),
         "Corrections by node: " + ", ".join(
             f"{node} {len(ids)}" + (f" ({', '.join(ids)})" if ids else "") for node, ids in by_node.items()),
-        f"Stand-in string round trip: {_stand_in_round_trip(args.run, args.interpreter, chain, settled)}",
+        *_round_trip_lines(args.run, args.interpreter, chain, settled, a, b),
     ]
     (out / REPORT).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))

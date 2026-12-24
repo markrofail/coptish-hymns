@@ -435,3 +435,51 @@ def test_an_untapped_reference_start_is_a_recorded_skip(tmp_path):
     nxt = trace_phrase(run, "p1", ref, [None if i == 2 else t for i, t in enumerate(starts)])
     assert "syllable 2" in checks_of(nxt, 1)["lyric_aligner"].skipped
     assert Trace.from_json(json.loads(json.dumps(trace.to_json()))) == trace
+
+
+# -- the final wave: M1 (abrupt marks are not step), M2 (a stale review fails), M3 (unreviewed count), I1
+
+
+def test_an_abrupt_mark_alone_is_not_blamed_on_the_step(tmp_path):
+    run, ref, starts = make_run(tmp_path, P1)
+    events = tuple(dataclasses.replace(e, abrupt=True) if i == 2 else e for i, e in enumerate(ref.events))
+    abrupt = dataclasses.replace(ref, events=events, step_cents=113.0)
+    trace = trace_phrase(with_step(run, 148.0), "p1", abrupt, starts)
+    assert trace.syllables and node_of(trace, 2) == "hazzat_interpreter"
+    assert checks_of(trace, 2)["step_size"].chain["moves_differ"] is False
+    # a different size of move still counts
+    other = dataclasses.replace(ref, step_cents=113.0)
+    moved_run, _, starts2 = make_run(tmp_path, moved(P1, 2, 3))
+    assert node_of(trace_phrase(with_step(moved_run, 148.0), "p1", other, starts2), 2) == "step_size"
+
+
+def test_a_stale_review_fails_done(settled_run, tmp_path):
+    run, review, starts, _ = settled_run
+    r1, v1 = copy_of(run, review, tmp_path, "stale-accepted")
+    wrapper = read_json(v1 / "settled.json")
+    wrapper["phrases"]["p1"]["accepted"] = True
+    (v1 / "settled.json").write_text(json.dumps(wrapper), encoding="utf-8")
+    bad = check_done(r1, v1, starts, "baseline")
+    assert not bad.holds and any("p1" in p and "accepted" in p for p in bad.problems)
+
+    r2, v2 = copy_of(run, review, tmp_path, "stale-before")
+    records = read_json(v2 / "corrections.json")
+    records[0]["before"] = records[0]["before"].replace(":2", ":4", 1)
+    (v2 / "corrections.json").write_text(json.dumps(records), encoding="utf-8")
+    bad = check_done(r2, v2, starts, "baseline")
+    assert not bad.holds and any("p1" in p and "before" in p for p in bad.problems)
+
+
+def test_done_prints_the_unreviewed_count(settled_run, capsys):
+    run, review, starts, reference = settled_run
+    capsys.readouterr()
+    assert standin_cli.main(done_args(run, review, reference)) == 0
+    assert "unreviewed 0" in capsys.readouterr().out
+
+
+def test_the_report_has_like_for_like_round_trips(settled_run):
+    _, review, _, _ = settled_run
+    text = (review / "review_report.txt").read_text(encoding="utf-8")
+    assert "Stand-in string round trip (joined, as the chain's" in text
+    assert "joins dropped" in text and "own step" in text and "retried" in text
+    assert text.count("stand-in string") >= 2 and "chain's string" in text

@@ -208,8 +208,9 @@ def _lengths(tokens: Sequence[Token]) -> Counter:
     return Counter((t[0], t[1]) for t in tokens if t[0] != "move")
 
 
-def _moves(tokens: Sequence[Token]) -> list[Token]:
-    return [t for t in tokens if t[0] == "move"]
+def _moves(tokens: Sequence[Token]) -> list:
+    """The sizes of the moves. An abrupt mark is not the step's business, so it is left out."""
+    return [t[2] for t in tokens if t[0] == "move"]
 
 
 def _start_of(run: RunFiles, starts: Sequence[float | None], s: int) -> float | None:

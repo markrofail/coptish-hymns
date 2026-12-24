@@ -9,7 +9,7 @@ from pathlib import Path
 
 from hymnstring.contracts import ReviewRecord, RoundTripReport
 from hymnstring.slice_c.chain import flagged_phrases
-from hymnstring.slice_c.standin.readings import STAND_IN
+from hymnstring.slice_c.standin.readings import STAND_IN, tokens_of
 from hymnstring.slice_c.standin.trace import (
     BLAME_ORDER,
     TraceError,
@@ -32,6 +32,8 @@ class DoneReport:
     corrections: int
     traced: int
     problems: tuple[str, ...]
+    unreviewed: tuple[str, ...] = ()
+    skipped: int = 0
 
     @property
     def holds(self) -> bool:
@@ -42,6 +44,8 @@ class DoneReport:
                  f"phrases {self.phrases}: passed the round trip {self.passed}, failed and flagged {self.flagged}, "
                  f"failed and not flagged {len(self.unflagged_failures)}",
                  f"stand-in corrections {self.corrections}: traced to a node {self.traced}"]
+        named = f" ({', '.join(self.unreviewed)})" if self.unreviewed else ""
+        lines.append(f"unreviewed {len(self.unreviewed)}{named}; skipped aligner checks {self.skipped}")
         lines += [f"problem: {p}" for p in self.problems]
         return lines
 
@@ -130,14 +134,19 @@ def check_done(run: Path, review: Path, starts: Sequence[float | None], interpre
     # 4. the traces recomputed from the files equal traces.json
     settled_raw = _unwrap(_load(review / SETTLED, problems, "settled"), "phrases", SETTLED, problems)
     settled = None
+    unreviewed: list[str] = []
+    skipped = sum(1 for t in raw_traces if isinstance(t, dict) for y in t.get("syllables", [])
+                  for c in y.get("checks", []) if isinstance(c, dict) and c.get("skipped"))
     if isinstance(settled_raw, dict):
         try:
             settled = settled_from_json(settled_raw)
         except (KeyError, TypeError, ValueError) as error:
             problems.append(f"settled: bad {SETTLED}: {error!r}")
     if settled is not None:
+        files = None
         try:
-            now = {t["phrase_id"]: t for t in traces_json(trace_all(load_run(run, interpreter), settled, starts))}
+            files = load_run(run, interpreter)
+            now = {t["phrase_id"]: t for t in traces_json(trace_all(files, settled, starts))}
         except (TraceError, KeyError, TypeError, ValueError, IndexError) as error:
             problems.append(f"cannot recompute the traces from the files: {error}")
         else:
@@ -152,6 +161,23 @@ def check_done(run: Path, review: Path, starts: Sequence[float | None], interpre
             problems.append(f"{len(unreviewed)} phrases are unreviewed ({', '.join(unreviewed)}); more than "
                             f"{MAX_UNREVIEWED} is a problem (D12 rule 6)")
         corrected = {r.phrase_id for r in records}
+        # a stale review: `accepted` and each correction's `before` must still agree with the current chain
+        current = {p.phrase_id: p.notation for p in files.string.phrases} if files is not None else {}
+        for pid, s in settled.items():
+            if s.notation is None or s.accepted is None or pid not in current:
+                continue
+            try:
+                same = tokens_of(s.notation) == tokens_of(current[pid])
+            except Exception as error:  # noqa: BLE001 - reported as a problem
+                problems.append(f"{pid}: cannot compare the reference with the chain's string: {error}")
+                continue
+            if s.accepted != same:
+                problems.append(f"{pid}: accepted is {s.accepted} in {SETTLED} but the current chain string "
+                                f"{'matches' if same else 'does not match'} the reference (stale review?)")
+        for record in records:
+            if record.phrase_id in current and record.before != current[record.phrase_id]:
+                problems.append(f"{record.phrase_id}: the correction's before is not the current chain string "
+                                f"(stale review?)")
         for pid, s in settled.items():
             if s.accepted is False and pid not in corrected:
                 problems.append(f"{pid}: the reference differs from the chain but there is no correction")
@@ -160,4 +186,5 @@ def check_done(run: Path, review: Path, starts: Sequence[float | None], interpre
                 if check.phrase_id not in settled:
                     problems.append(f"{check.phrase_id}: not listed in {SETTLED} (neither reviewed nor unreviewed)")
 
-    return DoneReport(phrases, passed, flagged, tuple(unflagged), len(records), traced, tuple(problems))
+    return DoneReport(phrases, passed, flagged, tuple(unflagged), len(records), traced, tuple(problems),
+                      tuple(unreviewed), skipped)
