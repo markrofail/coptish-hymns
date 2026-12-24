@@ -3,7 +3,7 @@ import json
 import pytest
 
 from hymnstring.contracts import ReviewRecord
-from hymnstring.library import STAND_IN, Library
+from hymnstring.library import STAND_IN, Library, default_root
 from hymnstring.slice_a.run import work_dir
 from hymnstring.slice_c import command
 from hymnstring.slice_d.__main__ import main
@@ -74,6 +74,21 @@ def test_feed_refuses_two_fixes_of_one_phrase(run1, tmp_path):
     with pytest.raises(SliceDError, match="p1"):
         feed(run1.out, [record(run1), record(run1)], lib, interpreter="baseline")
     assert not lib.exists()
+
+
+def test_feed_refuses_a_bad_second_fix_before_saving_the_first(run1, tmp_path):
+    lib = tmp_path / "lib"
+    two = [record(run1), record(run1).model_copy(update={"phrase_id": "p2", "before": run1.string.phrases[1].notation, "after": "  "})]
+    with pytest.raises(SliceDError, match="p2"):
+        feed(run1.out, two, lib, interpreter="baseline")
+    assert not lib.exists()
+
+
+def test_feed_refuses_a_library_inside_the_default(run1):
+    for lib in (work_dir() / "library" / "sub", default_root() / "sub"):
+        with pytest.raises(SliceDError):
+            feed(run1.out, [record(run1)], lib, interpreter="baseline")
+        assert not lib.exists()
 
 
 def test_feed_refuses_the_default_library_and_slice_c(run1):

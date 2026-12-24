@@ -53,6 +53,7 @@ def test_a_prepared_folder_reuses_every_audio_stage(run1, tmp_path):
     prepared = tmp_path / "run2"
     prepare_run(run1.out, prepared)
     before = dict(run1.calls)
+    assert all(n > 0 for n in before.values())
     outcome = command.run_hymn(run1.wav, run1.hymn, prepared, interpreter="baseline", store=run1.store, max_calls=None)
     assert outcome.status == "done"
     assert run1.calls == before
