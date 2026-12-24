@@ -94,3 +94,5 @@ The result therefore says the Done-when holds, not that any node is at fault. Th
 ## The review page's manual check (Q4)
 
 The page's in-browser check, `hymnstring/review/MANUAL_CHECK.md` (about 15 minutes), is still open. Please walk through it the first time you open your own page.
+
+See also `docs/app.md`: a local page that runs this pipeline with a step-by-step status and opens the review page.

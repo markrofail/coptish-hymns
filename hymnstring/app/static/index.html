@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hymn to string notation</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Hymn to string notation</h1>
+    <p class="lead">Add a recording and its Coptic text. The app works out the notation and shows it on the review page.</p>
+  </header>
+
+  <section id="form-section" aria-labelledby="form-title">
+    <h2 id="form-title"><span class="num">1</span> Your hymn</h2>
+    <form id="form">
+      <label class="field">
+        <span class="label">Recording</span>
+        <input id="audio" type="file" accept=".mp3,.wav,.flac,.m4a,.ogg,audio/*">
+        <span class="hint">An mp3, wav, flac, m4a or ogg file.</span>
+      </label>
+      <div class="field">
+        <label class="label" for="text">Text</label>
+        <textarea id="text" rows="9" lang="cop" spellcheck="false" placeholder="Paste the Coptic text here, or choose a text file below."></textarea>
+        <label class="inline">
+          <span class="hint">Or load it from a file:</span>
+          <input id="text-file" type="file" accept=".txt">
+        </label>
+        <span class="hint">Greco-Bohairic Coptic, one hymn line per line. No title, verse numbers or Latin letters.</span>
+      </div>
+      <div class="actions">
+        <button type="submit" id="check" class="primary">Check</button>
+      </div>
+      <p id="form-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="plan-section" aria-labelledby="plan-title" hidden>
+    <h2 id="plan-title"><span class="num">2</span> Before it runs</h2>
+    <p id="plan-summary" class="big"></p>
+    <div class="choices">
+      <button type="button" id="run-claude" class="primary"></button>
+      <button type="button" id="run-rules"></button>
+    </div>
+    <p id="plan-error" class="error" role="alert"></p>
+    <p><a href="#" id="back" class="link">Back</a></p>
+  </section>
+
+  <section id="progress-section" aria-labelledby="progress-title" hidden>
+    <h2 id="progress-title"><span class="num">3</span> Working on it</h2>
+    <p class="elapsed">Time so far: <span id="elapsed">0:00</span></p>
+    <ol id="steps" class="steps"></ol>
+    <div class="actions"><button type="button" id="cancel">Cancel</button></div>
+    <p id="progress-error" class="error" role="alert"></p>
+  </section>
+
+  <section id="result-section" aria-labelledby="result-title" hidden>
+    <h2 id="result-title"><span class="num">4</span> <span id="result-heading">Result</span></h2>
+    <p id="result-text" class="big"></p>
+    <p id="result-status" class="note"></p>
+    <p id="result-message" class="message"></p>
+    <div class="actions">
+      <a id="review-link" class="button primary" target="_blank" rel="noopener" hidden>Open the review page</a>
+      <button type="button" id="resume" hidden>Resume</button>
+      <button type="button" id="again" hidden>Start again</button>
+    </div>
+    <p id="result-error" class="error" role="alert"></p>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
