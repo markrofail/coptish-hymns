@@ -24,6 +24,8 @@ SCHEMA = {
 
 STAND_IN_FIX = "stand-in correction (not a cantor)"
 CANTOR_FIX = "cantor correction"
+STAND_IN_APPROVAL = "stand-in approval (not a cantor)"
+CANTOR_APPROVAL = "cantor approval"
 DOUBTS = "Doubts about the step and pulse measurements (not faults in your string):"
 # report notes that say nothing about the step or pulse: the check's fixed resolution, and a syllable mismatch that
 # the try's own `text:` error already names
@@ -78,6 +80,20 @@ def fix_afters(entry: LibraryEntry | None, phrase_id: str) -> tuple[str, ...]:
     if entry is None:
         return ()
     return tuple(fix.after for fix in entry.corrections if fix.phrase_id == phrase_id)
+
+
+def reviewed(entry: LibraryEntry | None, phrase_id: str, recording: str | None) -> tuple[str, str] | None:
+    """(notation, label) of what a reviewer settled for this phrase on this recording: the last correction made on it,
+    else the last approval. None with no entry or recording, or when nothing matches."""
+    if entry is None or recording is None:
+        return None
+    for fix in reversed(entry.corrections):
+        if fix.phrase_id == phrase_id and fix.recording == recording:
+            return fix.after, STAND_IN_FIX if is_stand_in(fix.reviewer) else CANTOR_FIX
+    for approval in reversed(entry.approvals):
+        if approval.phrase_id == phrase_id and approval.recording == recording:
+            return approval.notation, STAND_IN_APPROVAL if is_stand_in(approval.reviewer) else CANTOR_APPROVAL
+    return None
 
 
 def _try_text(number: int, attempt: Try) -> str:

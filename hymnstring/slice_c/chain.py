@@ -225,7 +225,7 @@ def interpreter_input(heard: Heard) -> InterpreterInput:
     return InterpreterInput(
         text=heard.text, sounds=heard.sounds, pitch_track=heard.track, pulse_unit=heard.pulse, step_size=heard.step,
         note_starts=heard.notes, syllable_times=heard.times, patterns=heard.patterns, library=heard.library,
-        last_try=None, last_report=None)
+        last_try=None, last_report=None, recording=stages.audio_digest(heard.audio))
 
 
 @dataclass(frozen=True)
@@ -237,10 +237,12 @@ class PhraseStatus:
     tries: int
     errors: tuple[str, ...]
     caveats: tuple[str, ...]
+    reused: str | None = None  # the label of the reviewed phrase written back without a call
 
     def to_json(self) -> dict:
         return {"phrase_id": self.phrase_id, "passed": self.passed, "flagged": self.flagged, "parsed": self.parsed,
-                "tries": self.tries, "errors": list(self.errors), "caveats": list(self.caveats)}
+                "tries": self.tries, "errors": list(self.errors), "caveats": list(self.caveats),
+                "reused": self.reused}
 
 
 @dataclass(frozen=True)
@@ -321,6 +323,7 @@ def judge(heard: Heard, writer: Writer, max_tries: int, folder: Path) -> Judged:
     write_json(folder / "hazzat_interpreter.out.json", string_json)
     write_json(folder / "interpretation.json", {"phrases": [
         {"phrase_id": r.phrase_id, "notation": r.notation, "parsed": r.parsed, "passed": r.passed, "kept": r.kept,
+         "reused": r.reused,
          "tries": [{"notation": t.notation, "parsed": t.parsed, "passed": t.passed, "errors": list(t.errors),
                     "caveats": list(t.caveats)} for t in r.tries]} for r in interpretation.phrases]})
 
@@ -351,7 +354,8 @@ def judge(heard: Heard, writer: Writer, max_tries: int, folder: Path) -> Judged:
             parsed=result is not None and result.parsed,
             tries=len(result.tries) if result is not None else 0,
             errors=tuple(check.errors) if check is not None else (),
-            caveats=tuple(check.caveats) if check is not None else ()))
+            caveats=tuple(check.caveats) if check is not None else (),
+            reused=result.reused if result is not None else None))
     return Judged(folder, string, interpretation, report, page, syllables, tuple(phrases))
 
 

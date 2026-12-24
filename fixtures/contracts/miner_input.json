@@ -240,8 +240,10 @@
         "after": "2 ^ 2",
         "comment": "The first note is held for a full note.",
         "reviewer": "cantor-1",
-        "caused_by": null
+        "caused_by": null,
+        "recording": null
       }
-    ]
+    ],
+    "approvals": []
   }
 }

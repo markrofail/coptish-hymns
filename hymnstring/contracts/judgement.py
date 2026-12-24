@@ -4,7 +4,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from hymnstring.contracts.base import Contract, NonEmpty, OneLine, Positive, Score, TimeSpan
+from hymnstring.contracts.base import Contract, NonEmpty, OneLine, Positive, Score, Sha256, TimeSpan
 from hymnstring.notation import parse_hymn, parse_line, validate, validate_phrase, write_hymn, write_line
 
 FormatVersion = Literal[1]
@@ -103,6 +103,7 @@ class ReviewRecord(Contract):
     comment: str
     reviewer: NonEmpty
     caused_by: NonEmpty | None
+    recording: Sha256 | None = None  # the audio file's sha256, when the fix was made on a known recording
 
     @model_validator(mode="after")
     def a_fix_changes_something(self) -> Self:
@@ -122,15 +123,39 @@ class ReviewRecord(Contract):
         return self
 
 
+class PhraseApproval(Contract):
+    """A reviewer accepted this phrase as written, on this recording."""
+
+    format_version: FormatVersion
+    fingerprint: NonEmpty
+    phrase_id: PhraseId
+    notation: OneLine
+    reviewer: NonEmpty
+    recording: Sha256
+
+    @model_validator(mode="after")
+    def notation_is_canonical_and_valid(self) -> Self:
+        line = f"{self.phrase_id} ltr: {self.notation}"
+        phrase = parse_line(line)
+        if write_line(phrase) != line:
+            raise ValueError("notation must be canonical notation")
+        if validate_phrase(phrase):
+            raise ValueError("notation must be valid notation")
+        return self
+
+
 class LibraryEntry(Contract):
     fingerprint: NonEmpty
     strings: tuple[HymnString, ...]
     corrections: tuple[ReviewRecord, ...]
+    approvals: tuple[PhraseApproval, ...] = ()
 
     @model_validator(mode="after")
     def corrections_belong_to_this_hymn(self) -> Self:
         if any(fix.fingerprint != self.fingerprint for fix in self.corrections):
             raise ValueError("every correction must belong to this hymn")
+        if any(approval.fingerprint != self.fingerprint for approval in self.approvals):
+            raise ValueError("every approval must belong to this hymn")
         return self
 
 

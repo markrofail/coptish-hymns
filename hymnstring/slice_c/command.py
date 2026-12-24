@@ -350,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"phrases: {len(phrases)}; passed the round trip: {sum(p.passed for p in phrases)}; "
           f"flagged on the page: {sum(p.flagged for p in phrases)}; "
           f"written by the fallback: {sum(not p.parsed for p in phrases)}")
+    print(f"reused from the library (same recording): {sum(p.reused is not None for p in phrases)} phrases")
     print(f"every phrase passes the round-trip check or is flagged: {'yes' if clause else 'no'}")
     print(f"syllable check: {'ok' if judged.syllables.ok else 'problems'}, "
           f"{judged.syllables.syllables_checked} syllables")

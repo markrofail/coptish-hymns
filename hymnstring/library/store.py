@@ -9,7 +9,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from hymnstring.contracts.judgement import HymnString, LibraryEntry, ReviewRecord
+from hymnstring.contracts.judgement import HymnString, LibraryEntry, PhraseApproval, ReviewRecord
 from hymnstring.contracts.text import PreparedText
 from hymnstring.library.match import compare, same_hymn, skeleton
 from hymnstring.text import TextError
@@ -146,5 +146,13 @@ class Library:
         correction = correction.model_copy(update={"fingerprint": entry.fingerprint})
         if correction not in entry.corrections:
             entry = entry.model_copy(update={"corrections": (*entry.corrections, correction)})
+        self._save(entry, text if new else None)
+        return entry
+
+    def add_approval(self, text: PreparedText, approval: PhraseApproval) -> LibraryEntry:
+        entry, new = self._entry_for(text)
+        approval = approval.model_copy(update={"fingerprint": entry.fingerprint})
+        if approval not in entry.approvals:
+            entry = entry.model_copy(update={"approvals": (*entry.approvals, approval)})
         self._save(entry, text if new else None)
         return entry

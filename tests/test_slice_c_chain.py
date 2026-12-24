@@ -210,7 +210,8 @@ def test_a_failed_phrase_is_flagged_on_the_page(case):
     assert status["p1"].passed and not status["p1"].flagged
     assert chain.every_phrase_passes_or_is_flagged(judged)
     assert status["p2"].to_json() == {"phrase_id": "p2", "passed": False, "flagged": True, "parsed": True, "tries": 3,
-                                      "errors": list(p2.errors), "caveats": list(p2.caveats)}
+                                      "errors": list(p2.errors), "caveats": list(p2.caveats),
+                                      "reused": None}
 
 
 def test_flagged_phrases_reads_the_page():
@@ -255,15 +256,16 @@ def test_cli_runs_the_chain_with_the_baseline(case, capsys):
     printed = capsys.readouterr().out
     assert code == 0, printed
     lines = printed.splitlines()
-    prefixes = ("status: done", "phrases: 2; passed the round trip: ", "every phrase passes the round-trip check "
+    prefixes = ("status: done", "phrases: 2; passed the round trip: ",
+                "reused from the library (same recording): 0 phrases", "every phrase passes the round-trip check "
                 "or is flagged: yes", "syllable check: ok, 12 syllables", "audio not in the text: none",
                 "live calls: this run 0; all runs of this folder 0", "page: ", "to fix phrases and save them: ")
     assert len(lines) == len(prefixes), printed
     for line, prefix in zip(lines, prefixes):
         assert line.startswith(prefix), (line, prefix)
-    page = Path(lines[6][len("page: "):])
+    page = Path(lines[7][len("page: "):])
     assert page.is_absolute() and page == (case.out / "baseline" / "page.html").resolve()
-    serve = lines[7][len("to fix phrases and save them: "):]
+    serve = lines[8][len("to fix phrases and save them: "):]
     assert "-m hymnstring.review --in " in serve and "render.in.json" in serve
     assert "--text " in serve and "text_prep.out.json" in serve and "--library " in serve
 
@@ -389,3 +391,13 @@ def test_audio_digest_is_written_only_after_the_last_audio_stage(case, monkeypat
     hear(case.wav, case.hymn, case.out, store=case.store)
     assert ran == list(STAGES[2:])
     assert (case.out / "audio.sha256").read_text(encoding="utf-8").strip() == stages.audio_digest(case.wav)
+
+
+def test_the_interpreter_input_carries_the_audio_digest_and_rows_say_reused(case):
+    heard = hear(case.wav, case.hymn, case.out, store=case.store)
+    assert chain.interpreter_input(heard).recording == stages.audio_digest(case.wav)
+    judged = judge(heard, true_writer(case.string), 3, case.out / "claude")
+    assert all(p.to_json()["reused"] is None for p in judged.phrases)
+    given = read_json(judged.folder / "hazzat_interpreter.in.json")
+    assert given["recording"] == stages.audio_digest(case.wav)
+    assert all(row["reused"] is None for row in read_json(judged.folder / "interpretation.json")["phrases"])

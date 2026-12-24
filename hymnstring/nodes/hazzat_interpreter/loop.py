@@ -25,6 +25,7 @@ from hymnstring.nodes.hazzat_interpreter.prompt import (
     Try,
     fix_afters,
     library_lines,
+    reviewed,
     user_message,
 )
 from hymnstring.nodes.hazzat_interpreter.score import phrase_tokens
@@ -91,6 +92,7 @@ class PhraseResult:
     parsed: bool
     passed: bool
     kept: bool
+    reused: str | None = None  # the label of the reviewer's phrase that was written back without a call
 
 
 @dataclass(frozen=True)
@@ -194,6 +196,14 @@ def interpret(data: InterpreterInput, writer: Writer, max_tries: int = config.MA
     accepted: list[PhraseString] = []
     results: list[PhraseResult] = []
     for k, ev in enumerate(evidence):
+        settled = reviewed(data.library, ev.phrase_id, data.recording)
+        if settled is not None:
+            problem, canonical = _check_text(settled[0], ev, accepted, data)
+            if problem is None:
+                accepted.append(PhraseString(phrase_id=ev.phrase_id, direction="ltr", notation=canonical))
+                check = _round_trip(HymnString(format_version=1, phrases=tuple(accepted)), k, data).phrases[k]
+                results.append(PhraseResult(ev.phrase_id, (), canonical, True, check.passed, True, settled[1]))
+                continue
         old, context = _context(data, ev)
         if old is not None:
             problem, _ = _check_text(old.notation, ev, accepted, data)
