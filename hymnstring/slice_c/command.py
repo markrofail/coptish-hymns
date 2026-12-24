@@ -2,6 +2,7 @@
 
     python -m hymnstring.slice_c --audio PATH --text PATH [--tradition greco_bohairic|old_bohairic] [--out DIR]
         [--library DIR] [--store DIR] [--interpreter claude|baseline] [--max-calls N] [--estimate] [--fresh]
+        [--progress FILE]
 
 `--text` is a `HymnText` `.json`, or else a UTF-8 text file of Unicode Coptic, one hymn line per line. The stage files
 and `runs.jsonl` go to `--out` (default `work_dir()/slice-c/<audio stem slug>`), and the interpreter's, the round
@@ -12,7 +13,8 @@ Recording (HYMNSTRING_LLM=record) needs `--max-calls N`, the cap on this run's l
 made: with `--interpreter claude`, or when pronunciation has words with no recording. Those words are counted from the
 store after text prep and before any later stage. In replay, any such word leaves the run `unrecorded`; in record
 mode, needing more of them than N is refused before any call. The interpreter's cap is N minus pronunciation's live
-calls. `--estimate` prints what a run would spend and calls nothing.
+calls. `--estimate` prints what a run would spend and calls nothing. `--progress FILE` appends one JSON event per line (stage start and done, each writer call) as the
+run goes; see `progress`.
 
 Statuses: `done`; unfinished: `unrecorded` (no recording to replay), `limit` (a usage limit), `error` (another failed
 call), `capped` (the cap refused a call); `crash` (anything else, naming the node). Every run that passes the input
@@ -61,6 +63,7 @@ from hymnstring.slice_c.chain import (
     serve_command,
     summary,
 )
+from hymnstring.slice_c.progress import Progress, ProgressWriter, file_progress
 from hymnstring.slice_c.stages import StageFailed
 
 Status = Literal["done", "unrecorded", "limit", "error", "capped", "crash"]
@@ -169,7 +172,7 @@ def _now() -> str:
 
 
 def run_hymn(audio: Path, hymn_text: HymnText, out: Path, *, interpreter: str, store: Path, max_calls: int | None,
-             library: Path | None = None, fresh: bool = False) -> Outcome:
+             library: Path | None = None, fresh: bool = False, progress: Progress | None = None) -> Outcome:
     """One run of the chain on the recording and its text. Raises InputError for a bad input or a refused guard
     (nothing is logged then); otherwise logs the run in `runs.jsonl`, writes `<out>/<interpreter>/summary.json` and
     returns the outcome, never raising for a failed call or a crash. An InputError found once the guards have passed
@@ -218,14 +221,17 @@ def run_hymn(audio: Path, hymn_text: HymnText, out: Path, *, interpreter: str, s
     message = ""
     interrupted: BaseException | None = None
     try:
-        heard = hear(audio, hymn_text, out, store=store, library=library, fresh=fresh, after_text=guard)
+        heard = hear(audio, hymn_text, out, store=store, library=library, fresh=fresh, after_text=guard,
+                     progress=progress)
         if interpreter == "baseline":
             writer, max_tries = BaselineWriter(), 1
         else:
             cap = None if max_calls is None else max_calls - pronunciation_calls()
             recorder = make_recorder(store, cap)
             writer, max_tries = ClaudeWriter(recorder), interpreter_config.MAX_TRIES
-        judged = judge(heard, writer, max_tries, folder)
+        if progress is not None:
+            writer = ProgressWriter(writer, progress)
+        judged = judge(heard, writer, max_tries, folder, progress)
         message = f"{len(judged.phrases)} phrases written by the {interpreter} interpreter"
     except InputError as error:
         if not seen.get("passed"):
@@ -299,6 +305,7 @@ def _parser() -> argparse.ArgumentParser:
                         help="estimate: output tokens per call (Slice B's measured mean)")
     parser.add_argument("--chars-per-token", type=float, default=3.0, help="estimate: characters per input token")
     parser.add_argument("--fresh", action="store_true", help="run every stage again")
+    parser.add_argument("--progress", type=Path, help="append stage and phrase events to this file, one JSON per line")
     return parser
 
 
@@ -321,7 +328,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(line)
             return 0
         outcome = run_hymn(args.audio, hymn_text, out, interpreter=args.interpreter, store=store,
-                           max_calls=args.max_calls, library=args.library, fresh=args.fresh)
+                           max_calls=args.max_calls, library=args.library, fresh=args.fresh,
+                           progress=file_progress(args.progress) if args.progress is not None else None)
         folder_calls = folder_live_calls(out)
     except (InputError, ContractError, StageFailed, LLMError, OSError, ValueError) as error:
         print(error, file=sys.stderr)
