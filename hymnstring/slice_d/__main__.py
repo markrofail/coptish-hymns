@@ -7,7 +7,7 @@ from hymnstring.contracts import PreparedText
 from hymnstring.library import Library, LibraryError
 from hymnstring.slice_d import compare as cmp
 from hymnstring.review.fixes import FixRefused
-from hymnstring.slice_d.feed import feed, read_corrections
+from hymnstring.slice_d.feed import feed, read_corrections, read_recording
 from hymnstring.slice_c.standin.readings import ReadingError, read_reading
 from hymnstring.slice_c.standin.settle import SettleError, read_key
 from hymnstring.slice_d.reuse import write_retest_packet, write_run2_packet
@@ -22,6 +22,7 @@ def _parser() -> argparse.ArgumentParser:
     f.add_argument("--corrections", type=Path, required=True)
     f.add_argument("--library", type=Path, required=True)
     f.add_argument("--interpreter", default="claude")
+    f.add_argument("--approvals", type=Path, help="a review's settled.json: its accepted phrases are approved")
     p = sub.add_parser("prepare", help="copy run 1's stage files into a run-2 folder")
     p.add_argument("--from", dest="source", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
@@ -89,7 +90,8 @@ def _compare(args) -> int:
     again = cmp.retest(args.retest_old, args.retest_new, text) if args.retest_old else None
     (p1, n), (p2, _) = (cmp.round_trip_passed(r, args.interpreter) for r in (args.run1, args.run2))
     done = cmp.DoneWhen(count1, count2, tuple(evidence))
-    report = "\n".join(cmp.report_lines(done, rows, held, again, (p1, p2, n))) + "\n"
+    reuse = cmp.reuse_counts(args.run2, args.interpreter)
+    report = "\n".join(cmp.report_lines(done, rows, held, again, (p1, p2, n), reuse)) + "\n"
     print(report, end="")
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -101,9 +103,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     try:
         if args.command == "feed":
-            fed = feed(args.run, read_corrections(args.corrections), args.library, interpreter=args.interpreter)
-            print(f"saved {len(fed.phrases)} stand-in corrections (stand-in, not a cantor) to {fed.library}: "
-                  f"{' '.join(fed.phrases)}")
+            fed = feed(args.run, read_corrections(args.corrections), args.library, interpreter=args.interpreter,
+                       approvals=args.approvals)
+            print(f"saved {len(fed.phrases)} stand-in corrections and {fed.approvals} stand-in approvals "
+                  f"(stand-in, not a cantor) for recording {read_recording(args.run)[:8]}")
         elif args.command == "compare":
             return _compare(args)
         elif args.command == "settle-packet":

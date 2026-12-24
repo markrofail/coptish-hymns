@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from hymnstring.contracts import HymnString, LibraryEntry, PreparedText, RoundTripReport
 from hymnstring.library import is_stand_in
-from hymnstring.nodes.hazzat_interpreter.prompt import fix_afters
+from hymnstring.nodes.hazzat_interpreter.prompt import CANTOR_APPROVAL, CANTOR_FIX, STAND_IN_APPROVAL, STAND_IN_FIX, fix_afters
 from hymnstring.nodes.hazzat_interpreter.score import matched_pairs
 from hymnstring.slice_c.standin.readings import STAND_IN, Reading, parse_phrase_reading, tokens_of
 from hymnstring.slice_c.standin.settle import Settled, acceptance, corrections, reading_tokens
@@ -116,14 +116,37 @@ def evidence_differences(run1: Path, run2: Path, interpreter: str = "claude") ->
             raise SliceDError(f"{run}: the interpreter input is not an object")
         given.append(data)
     first, second = given[0].get("library"), given[1].get("library")
-    if {k: v for k, v in given[0].items() if k != "library"} != {k: v for k, v in given[1].items() if k != "library"}:
+    skip = ("library", "recording")
+    if {k: v for k, v in given[0].items() if k not in skip} != {k: v for k, v in given[1].items() if k not in skip}:
         found.append("interpreter input differs beyond the library")
+    named = given[1].get("recording")
+    if named is not None:
+        try:
+            digest = (run1 / "audio.sha256").read_text(encoding="utf-8").strip()
+        except OSError:
+            digest = None
+        if named != digest:
+            found.append("run 2's recording is not run 1's audio.sha256")
     if first is not None:
         found.append("run 1 read a library")
     fixes = second.get("corrections", []) if isinstance(second, dict) else []
     if not any(isinstance(f, dict) and is_stand_in(str(f.get("reviewer", ""))) for f in fixes):
         found.append("run 2 read no stand-in fix")
     return found
+
+
+def reuse_counts(run: Path, interpreter: str = "claude") -> tuple[int, int, int] | None:
+    """(phrases, written back from a reviewer's fix, written back from an approval) from the run's summary.json, by
+    each row's "reused" label (a row without one, as in an older run, counts 0). None without a summary."""
+    path = Path(run) / interpreter / "summary.json"
+    if not path.is_file():
+        return None
+    rows = _read(path, "the summary").get("phrases")
+    if not isinstance(rows, list):
+        raise SliceDError(f"{path}: no 'phrases' list")
+    labels = [r.get("reused") if isinstance(r, dict) else None for r in rows]
+    return (len(rows), sum(x in (STAND_IN_FIX, CANTOR_FIX) for x in labels),
+            sum(x in (STAND_IN_APPROVAL, CANTOR_APPROVAL) for x in labels))
 
 
 @dataclass(frozen=True)
@@ -219,7 +242,8 @@ class DoneWhen:
 
 def report_lines(done: DoneWhen, rows: Sequence[PhraseRow], held: dict[str, Agreement] | None = None,
                  retest: tuple[int, int] | None = None,
-                 round_trip: tuple[int, int, int] | None = None) -> list[str]:
+                 round_trip: tuple[int, int, int] | None = None,
+                 reuse: tuple[int, int, int] | None = None) -> list[str]:
     r1, r2 = done.run1, done.run2
     lines = [f"Slice D Done-when (stand-in, not a cantor): {'HOLDS' if done.holds else 'DOES NOT HOLD'}",
              f"label: {STAND_IN}",
@@ -238,6 +262,11 @@ def report_lines(done: DoneWhen, rows: Sequence[PhraseRow], held: dict[str, Agre
     lines.append(f"copy share: {len(copies)} of {len(fixed)} newly accepted phrases that had a saved fix copy it "
                  f"exactly" + (f" ({' '.join(copies)})" if copies else "")
                  + f"; newly accepted phrases without a saved fix: {len(new) - len(fixed)}")
+    if reuse is None:
+        lines.append("reused from the library without a call (same recording): not given (no summary.json)")
+    else:
+        lines.append(f"reused from the library without a call (same recording): {reuse[1] + reuse[2]} of {reuse[0]} "
+                     f"phrases (corrections {reuse[1]}, approvals {reuse[2]})")
     harm = [r.phrase_id for r in rows if r.run1 == "accepted" and r.run2 == "corrected"]
     lines.append(f"accepted in run 1 but corrected in run 2: {len(harm)}" + (f" ({' '.join(harm)})" if harm else ""))
     reused = sum(r.reused for r in rows)

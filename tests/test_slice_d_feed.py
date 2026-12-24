@@ -105,7 +105,7 @@ def test_feed_cli_prints_and_exits_0(run1, tmp_path, capsys):
     lib = tmp_path / "lib"
     assert main(["feed", "--run", str(run1.out), "--corrections", str(f), "--library", str(lib), "--interpreter", "baseline"]) == 0
     out = capsys.readouterr().out
-    assert "saved 1 stand-in corrections (stand-in, not a cantor)" in out and out.strip().endswith("p1")
+    assert out.startswith("saved 1 stand-in corrections and 0 stand-in approvals (stand-in, not a cantor) for recording ")
 
 
 def test_feed_cli_exits_2_on_a_refusal(run1, tmp_path, capsys):
@@ -120,3 +120,72 @@ def test_prepare_cli(run1, tmp_path, capsys):
     assert main(["prepare", "--from", str(run1.out), "--out", str(out)]) == 0
     assert "stage files from" in capsys.readouterr().out
     assert main(["prepare", "--from", str(run1.out), "--out", str(work_dir() / "slice-c" / "x")]) == 2
+
+
+# ---- Task 10: recordings and approvals ----
+
+def settled_file(path, case, accepted=("p2",), notations=None):
+    phrases = {}
+    for i, p in enumerate(case.string.phrases):
+        pid = p.phrase_id
+        ok = pid in accepted
+        phrases[pid] = {"phrase_id": pid, "decided_by": "adjudicator", "accepted": ok,
+                        "notation": (notations or {}).get(pid, p.notation)}
+    path.write_text(json.dumps({"label": STAND_IN, "phrases": phrases}), encoding="utf-8")
+    return path
+
+
+def digest(case):
+    return (case.out / "audio.sha256").read_text(encoding="utf-8").strip()
+
+
+def test_feed_sets_the_recording_on_every_fix(run1, tmp_path):
+    lib = tmp_path / "lib"
+    fed = feed(run1.out, [record(run1)], lib, interpreter="baseline")
+    assert fed.approvals == 0
+    assert Library(lib).lookup(run1.prepared).corrections[0].recording == digest(run1)
+
+
+def test_feed_refuses_a_missing_or_bad_digest_before_any_save(run1, tmp_path):
+    lib = tmp_path / "lib"
+    path = run1.out / "audio.sha256"
+    good = path.read_text(encoding="utf-8")
+    for bad in ("zz", good.strip().upper(), good.strip()[:-1]):
+        path.write_text(bad, encoding="utf-8")
+        with pytest.raises(SliceDError, match="audio.sha256"):
+            feed(run1.out, [record(run1)], lib, interpreter="baseline")
+        assert not lib.exists()
+    path.unlink()
+    with pytest.raises(SliceDError, match="audio.sha256"):
+        feed(run1.out, [record(run1)], lib, interpreter="baseline")
+    assert not lib.exists()
+
+
+def test_feed_saves_approvals_only_for_accepted_phrases(run1, tmp_path):
+    lib = tmp_path / "lib"
+    settled = settled_file(tmp_path / "settled.json", run1, accepted=("p2",))
+    fed = feed(run1.out, [record(run1)], lib, interpreter="baseline", approvals=settled)
+    assert (fed.approvals, fed.phrases) == (1, ("p1",))
+    entry = Library(lib).lookup(run1.prepared)
+    assert [(a.phrase_id, a.reviewer, a.recording) for a in entry.approvals] == [("p2", STAND_IN, digest(run1))]
+    assert entry.approvals[0].notation == run1.string.phrases[1].notation
+
+
+def test_feed_refuses_an_approval_that_does_not_parse_or_fit_before_any_save(run1, tmp_path):
+    lib = tmp_path / "lib"
+    for bad in ("((", run1.string.phrases[0].notation):  # unparseable; another line's notation (wrong syllables)
+        settled = settled_file(tmp_path / "settled.json", run1, accepted=("p2",), notations={"p2": bad})
+        with pytest.raises(SliceDError, match="p2"):
+            feed(run1.out, [record(run1)], lib, interpreter="baseline", approvals=settled)
+        assert not lib.exists()
+
+
+def test_feed_cli_prints_corrections_approvals_and_the_recording(run1, tmp_path, capsys):
+    f = tmp_path / "corrections.json"
+    f.write_text(json.dumps([record(run1).model_dump(mode="json")]), encoding="utf-8")
+    settled = settled_file(tmp_path / "settled.json", run1)
+    assert main(["feed", "--run", str(run1.out), "--corrections", str(f), "--library", str(tmp_path / "lib"),
+                 "--interpreter", "baseline", "--approvals", str(settled)]) == 0
+    assert capsys.readouterr().out.strip() == (
+        f"saved 1 stand-in corrections and 1 stand-in approvals (stand-in, not a cantor) for recording "
+        f"{digest(run1)[:8]}")

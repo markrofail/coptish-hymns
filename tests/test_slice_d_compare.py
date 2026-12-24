@@ -390,3 +390,71 @@ def test_the_cli_reads_reused_held_out_and_retest(tmp_path, capsys):
     # a retest asked about a phrase the old files lack is bad input
     wrong = decision_file(tmp_path, [{"phrase_id": "p1", "choice": "X", "note": ""}], "wrong.json")
     assert cli.main([*args[:-3], str(wrong), "--retest-new", str(new)]) == 2
+
+
+# ---- Task 10: same-recording reuse ----
+
+SHA1, SHA2 = "a" * 64, "b" * 64
+
+
+def with_digest(run, sha=SHA1):
+    (run / "audio.sha256").write_text(sha + "\n", encoding="utf-8")
+    return run
+
+
+def test_the_evidence_check_ignores_the_recording_field_and_needs_it_to_match_run_1(tmp_path):
+    r1, r2 = pair(tmp_path, extra2={"recording": SHA1})
+    assert evidence_differences(with_digest(r1), r2) == []
+    r1b, r2b = pair(tmp_path / "b", extra2={"recording": SHA2})
+    found = evidence_differences(with_digest(r1b), r2b)
+    assert len(found) == 1 and "recording" in found[0]
+    r1c, r2c = pair(tmp_path / "c", extra2={"recording": SHA1})  # run 1 has no audio.sha256
+    assert any("recording" in f for f in evidence_differences(r1c, r2c))
+
+
+def test_a_run_2_without_a_recording_is_checked_as_before(tmp_path):
+    r1, r2 = pair(tmp_path, extra2={"recording": None})
+    assert evidence_differences(r1, r2) == []
+    r1b, r2b = pair(tmp_path / "b")
+    assert evidence_differences(r1b, r2b) == []
+
+
+def write_summary(run, labels):
+    rows = [{"phrase_id": f"p{i}", "reused": label} for i, label in enumerate(labels, 1)]
+    (run / "claude" / "summary.json").write_text(json.dumps({"phrases": rows}), encoding="utf-8")
+    return run
+
+
+def test_reuse_counts_corrections_and_approvals_by_label(tmp_path):
+    from hymnstring.nodes.hazzat_interpreter.prompt import (
+        CANTOR_APPROVAL, CANTOR_FIX, STAND_IN_APPROVAL, STAND_IN_FIX)
+    chain = chain_with()
+    run = write_summary(write_run(tmp_path / "r", chain),
+                        [STAND_IN_FIX, CANTOR_FIX, STAND_IN_APPROVAL, CANTOR_APPROVAL, None])
+    assert compare.reuse_counts(run) == (5, 2, 2)
+    older = write_run(tmp_path / "old", chain)
+    (older / "claude" / "summary.json").write_text(json.dumps({"phrases": [{"phrase_id": "p1"}]}), encoding="utf-8")
+    assert compare.reuse_counts(older) == (1, 0, 0)
+
+
+def test_the_report_has_the_reuse_line_after_the_copy_share():
+    lines = lines_for(DoneWhen(count(), count(corrected=0, syllables_accepted=12), ()), reuse=(16, 13, 3))
+    want = "reused from the library without a call (same recording): 16 of 16 phrases (corrections 13, approvals 3)"
+    assert want in lines
+    assert lines[lines.index(want) - 1].startswith("copy share:")
+
+
+def test_compare_cli_prints_the_reuse_line(tmp_path, capsys):
+    from hymnstring.nodes.hazzat_interpreter.prompt import STAND_IN_APPROVAL, STAND_IN_FIX
+    chain = chain_with()
+    r1 = with_digest(write_run(tmp_path / "r1", chain))
+    r2 = write_run(tmp_path / "r2", chain, {"corrections": [fix_json()]}, {"recording": SHA1})
+    write_summary(r2, [STAND_IN_FIX, STAND_IN_APPROVAL])
+    for r in (r1, r2):
+        (r / "claude" / "round_trip_check.out.json").write_text(
+            json.dumps({"steps": [], "phrases": [], "notes": []}), encoding="utf-8")
+    v1 = write_review(tmp_path / "v1", chain, {"p1": notation("p1", LIGHT), "p2": notation("p2", P2)})
+    v2 = write_review(tmp_path / "v2", chain, {"p1": notation("p1", P1), "p2": notation("p2", P2)})
+    assert cli.main(cli_args(tmp_path, r1, r2, v1, v2)) == 0
+    assert ("reused from the library without a call (same recording): 2 of 2 phrases (corrections 1, approvals 1)"
+            in capsys.readouterr().out)

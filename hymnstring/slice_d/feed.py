@@ -1,15 +1,17 @@
 """Feeds stand-in corrections into a library through the review page's own save path (`save_fix`)."""
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from hymnstring.contracts import PreparedText, RenderInput, ReviewRecord
-from hymnstring.library import LibraryError, default_root, is_stand_in, skeleton
+from hymnstring.contracts import PhraseApproval, PreparedText, RenderInput, ReviewRecord
+from hymnstring.library import STAND_IN, Library, LibraryError, default_root, is_stand_in, skeleton
 from hymnstring.library.store import _folder_name
+from hymnstring.notation import FlatNote, NotationError, Syllable, parse_hymn, validate, walk_chains, write_line
 from hymnstring.review.fixes import FixRefused, apply_fix
 from hymnstring.review.server import Session, save_fix
 from hymnstring.slice_a.run import work_dir
@@ -22,6 +24,7 @@ class Fed:
     library: Path
     fingerprint: str
     phrases: tuple[str, ...]
+    approvals: int = 0
 
 
 def read_corrections(path: Path) -> tuple[ReviewRecord, ...]:
@@ -34,8 +37,53 @@ def read_corrections(path: Path) -> tuple[ReviewRecord, ...]:
         raise SliceDError(f"{path}: not a list of ReviewRecord: {' '.join(str(error).split())}") from error
 
 
-def feed(run: Path, records: Sequence[ReviewRecord], library: Path, *, interpreter: str = "claude") -> Fed:
+def read_recording(run: Path) -> str:
+    path = Path(run) / "audio.sha256"
+    try:
+        digest = path.read_text(encoding="utf-8").strip()
+    except OSError as error:
+        raise SliceDError(f"{path}: cannot read the recording's digest: {error}") from error
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise SliceDError(f"{path}: not a sha256 (64 lowercase hex characters)")
+    return digest
+
+
+def _approvals(path: Path, given_string, text: PreparedText, fixed) -> list[tuple[str, str]]:
+    """(phrase_id, notation) for each accepted phrase of a review's settled.json, checked against the string the
+    fixes would leave: the notation must parse and write one syllable per syllable of the phrase's text line."""
+    try:
+        phrases = json.loads(Path(path).read_text(encoding="utf-8"))["phrases"]
+        wanted = [(pid, e["notation"]) for pid, e in phrases.items() if e["accepted"] is True]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise SliceDError(f"{path}: not a settled.json: {error!r}") from error
+    found = []
+    for pid, notation in wanted:
+        index = next((i for i, p in enumerate(fixed.phrases) if p.phrase_id == pid), None)
+        if index is None or index >= len(text.lines):
+            raise SliceDError(f"{pid}: the run's string has no such phrase (approval)")
+        if not isinstance(notation, str) or not notation.strip():
+            raise SliceDError(f"{pid}: the settled notation is empty (approval)")
+        lines = [f"{p.phrase_id} {p.direction}: {notation.strip() if p.phrase_id == pid else p.notation}"
+                 for p in fixed.phrases]
+        try:
+            hymn = parse_hymn("\n".join(lines))
+        except NotationError as error:
+            raise SliceDError(f"{pid}: the settled notation does not parse: {' '.join(str(error).split())}") from error
+        written = sum(1 for c in walk_chains(hymn) if c.index == index for e in c.flat.events
+                      if isinstance(e, FlatNote) and isinstance(e.lyric, Syllable))
+        line = text.lines[index]
+        if written != line.last_syllable - line.first_syllable + 1:
+            raise SliceDError(f"{pid}: the settled notation writes {written} syllables but the text line has "
+                              f"{line.last_syllable - line.first_syllable + 1}")
+        phrase = hymn.phrases[index]
+        found.append((pid, write_line(phrase)[len(f"{phrase.phrase_id} {phrase.direction}: "):]))
+    return found
+
+
+def feed(run: Path, records: Sequence[ReviewRecord], library: Path, *, interpreter: str = "claude",
+         approvals: Path | None = None) -> Fed:
     run, library = Path(run), Path(library)
+    recording = read_recording(run)
     for r in records:
         if not is_stand_in(r.reviewer):
             raise SliceDError(f"{r.phrase_id}: reviewer {r.reviewer!r} is not the stand-in (stand-in, not a cantor)")
@@ -73,8 +121,19 @@ def feed(run: Path, records: Sequence[ReviewRecord], library: Path, *, interpret
             trial, _ = apply_fix(trial, text, phrase_id=r.phrase_id, after=r.after, comment="", reviewer=r.reviewer)
         except FixRefused as error:
             raise SliceDError(f"{r.phrase_id}: the fix is refused: {' '.join(str(error).split())}") from error
+    wanted = _approvals(approvals, given.string, text, trial) if approvals is not None else []
+    for pid, notation in wanted:  # the approval must build as a contract too
+        try:
+            PhraseApproval(format_version=1, fingerprint=text.fingerprint, phrase_id=pid, notation=notation,
+                           reviewer=STAND_IN, recording=recording)
+        except ValidationError as error:
+            raise SliceDError(f"{pid}: cannot be approved: {' '.join(str(error).split())}") from error
     session = Session(string=given.string, text=text, library_root=library, report=given.report,
                       recording=given.recording, syllable_times=given.syllable_times)
     for r in records:
-        save_fix(session, phrase_id=r.phrase_id, after=r.after, comment="", reviewer=r.reviewer)
-    return Fed(library, text.fingerprint, tuple(ids))
+        save_fix(session, phrase_id=r.phrase_id, after=r.after, comment="", reviewer=r.reviewer, recording=recording)
+    for pid, notation in wanted:
+        Library(library).add_approval(text, PhraseApproval(
+            format_version=1, fingerprint=text.fingerprint, phrase_id=pid, notation=notation, reviewer=STAND_IN,
+            recording=recording))
+    return Fed(library, text.fingerprint, tuple(ids), len(wanted))
