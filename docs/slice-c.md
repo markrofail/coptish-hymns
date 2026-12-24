@@ -49,9 +49,33 @@ The Doxologies' Conclusion (2026-12-23), with Claude:
 - 28 live calls: the first run stopped after 2 on a Pro usage limit, and the same command with `--max-calls 46` finished it. Claude needed 1 try on 8 phrases, 2 on 5 and 3 on 3.
 - Replaying the recorded run cost nothing and gave the same page — until the onset fix below.
 
-**Note (2026-12-24): the onset fix changed these figures.** The note-onset node now moves a syllable start that has no onset cue of its own to the nearest onset it finds, and the fallback always writes every syllable. Because the onset node changed, the onset, pulse, step and pattern-miner stages rerun on any recording the next time you run the command. Claude then sees different evidence, so Claude runs recorded before this date (the Conclusion run above, and any you made on your own recordings) no longer replay: a replay reports `unrecorded`, and running with Claude again costs new calls (use `--estimate` first). With the rule-based writer alone, the Conclusion now passes 6 phrases and flags 10 (it was 5 and 11). Slice C's second Claude run will update the figures above.
+**Note (2026-12-24): the onset fix changed these figures.** The note-onset node now moves a syllable start that has no onset cue of its own to the nearest onset it finds, and the fallback always writes every syllable. Because the onset node changed, the onset, pulse, step and pattern-miner stages rerun on any recording the next time you run the command. Claude then sees different evidence, so Claude runs recorded before this date (the Conclusion run above, and any you made on your own recordings) no longer replay: a replay reports `unrecorded`, and running with Claude again costs new calls (use `--estimate` first). With the rule-based writer alone, the Conclusion now passes 6 phrases and flags 10 (it was 5 and 11). The second Claude run (R2, 2026-12-24) is below.
+
+**R2 (2026-12-24, after the onset fix; replays identically):** 16 phrases, 13 pass and 3 are flagged on the page (p5, p6, p10), 0 by the fallback; 24 live calls, so 52 of the 150 in all (R1 28); thinking on in 24 of 24 calls; every syllable appears once, in order (158).
 
 These strings are written by the chain and have not been reviewed by a cantor. Slice C's review is done by a stand-in (Claude readers), never counted as a cantor's approval.
+
+## Stand-in review
+
+Slice C's review of the strings is done by a stand-in, not a cantor (owner's decision, 2026-12-23: no cantor is available). Everything here is labelled "stand-in, not a cantor" and is never a cantor's approval. Method: Claude readers A and B each read every phrase blind from pictures (the pitch track, the text, the sounds and the Claude-read syllable starts) and wrote notes, levels and lengths; reader C saw only unlabelled proposals (A's, B's and the chain's) and picked one or wrote its own; a fixed tracer (D11) then blames each differing syllable of a corrected phrase on a node, in the order lyric_aligner, pitch_contour, note_onsets, pulse_unit, step_size, else hazzat_interpreter. Commands: `python -m hymnstring.slice_c.standin packet | pilot | settle-packet | settle | done`. No stand-in command calls Claude.
+
+Figures on the Conclusion (2026-12-24; stand-in, not a cantor):
+
+- Done-when: HOLDS. 16 phrases: 13 pass the round trip, 3 fail and are flagged, 0 fail unflagged. 13 stand-in corrections, 13 traced: note_onsets 8, lyric_aligner 2, pulse_unit 2, step_size 1, pitch_contour 0, hazzat_interpreter 0. Unreviewed 0.
+- Acceptance: phrases 3/16, syllables 52/158, tokens 258/498 (51.8%).
+- Reliability: pilot (p1–p4) note-start F1 0.992, unit ratio 1.027, step ratio 1.059. C's choices: A 4, B 8, chain 3, own 1.
+- The stand-in string's round trip: joined as the chain wrote it, 5/16 against the chain's 13/16, but that is not like for like. Joins dropped: 8/16 against 14/16. Joins dropped and redrawn with the readers' own step: 10/16 against 13/16. The chain's string was selected against this same check (the interpreter retried up to 3 times), so none of these is a quality comparison.
+- Cost: 52 of 150 Claude calls, 10 of 14 reader sessions.
+
+What limits them (stand-in, not a cantor):
+
+- The readers' half-note unit differs by ×2 across verses and readers (A 0.185, 0.37, 0.35, 0.36 s; B 0.19, 0.40, 0.18, 0.37 s; the pulse node 0.178 s). All 3 accepted phrases, and the pulse blame on p15 and p16, depend on it. p11's step blame is marginal (ratio 1.210 against a bar of 1.2).
+- 7 of the 13 corrections rest on a reference its reader marked "not sure" (p2, p4, p10, p11, p14, p15, p16).
+- Readers read the pitch curve from the picture files, so they see what the chain saw, and pitch_contour can hardly be blamed.
+- Abrupt marks alone account for 19 of 240 non-matching tokens (277/498 without them).
+- One decision file went back to C once (p6).
+
+The result therefore says the Done-when holds, not that any node is at fault. The full result is in PLAN.md under Phase 4 item 3.
 
 ## The folder and reuse
 

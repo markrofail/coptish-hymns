@@ -21,6 +21,16 @@ usage limit, 26 on the resumed run; 27 answered), about 1.75 calls per phrase; t
 5,300 thinking tokens, far more than on synthetic hymns). These strings are written by the chain, not reviewed by a
 cantor.
 
+R2 (the same, 2026-12-24, after the onset fix; replays identically): 13 pass, 3 flagged (p5, p6, p10), 0 by the
+fallback; 24 live calls (52 of 150 in all); thinking on in 24 of 24 calls.
+
+Stand-in review (2026-12-24; stand-in, not a cantor; `hymnstring.slice_c.standin`): the Done-when holds. 13 corrections,
+all traced to a node (note_onsets 8, lyric_aligner 2, pulse_unit 2, step_size 1); acceptance 3/16 phrases, 52/158
+syllables, 258/498 tokens. The stand-in string's round trip is 5/16 joined (the chain's 13/16), 8/16 with joins dropped
+(14/16) and 10/16 redrawn with the readers' own step (13/16): not like for like, and the chain's string was selected
+against that check. The readers' half-note grid doubles across verses, 7 of 13 references are marked "not sure", and
+the readers read the same pitch track the chain used, so these figures show the method works, not that a node is wrong.
+
 Known limits:
 - The pulse unit and step on real singing are uncertain; which unit is right needs a cantor.
 - The miner found no pattern on the Conclusion.
