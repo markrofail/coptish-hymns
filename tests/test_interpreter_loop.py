@@ -257,3 +257,41 @@ def test_interpret_with_a_note_before_its_phrase_window_is_valid():
     from hymnstring.notation import parse_hymn
     hymn = parse_hymn("\n".join(f"{p.phrase_id} {p.direction}: {p.notation}" for p in interp.string.phrases))
     assert text_errors(hymn, data.text) == {}
+
+
+LINES = ["ⲁ:2 ^ ⲉ:2", "v ⲟ:4 ^ 2"]
+FIX = "v ⲟ:4 ^3 2"  # parses, and fails the round trip on this audio
+
+
+def _with_fix(data, after=FIX, reviewer=None):
+    from hymnstring.contracts import LibraryEntry, ReviewRecord
+    from hymnstring.library import STAND_IN
+    fix = ReviewRecord(format_version=1, fingerprint="f", phrase_id="p2", before=LINES[1], after=after,
+                       comment="", reviewer=reviewer or STAND_IN, caused_by=None)
+    return data.model_copy(update={"library": LibraryEntry(fingerprint="f", strings=(), corrections=(fix,))})
+
+
+def test_a_try_that_follows_a_saved_fix_is_kept_though_it_fails():
+    writer = FakeWriter({"p1": [LINES[0]], "p2": [FIX]})
+    interp = interpret(_with_fix(given(LINES)), writer)
+    result = interp.phrases[1]
+    assert len(result.tries) == 1 and result.parsed and not result.passed
+    assert interp.string.phrases[1].notation == FIX
+    assert "stand-in correction (not a cantor): v ⲟ:4 ^ 2 → v ⲟ:4 ^3 2" in user_message(writer.requests[1])
+
+
+def test_a_failing_try_that_differs_from_the_fix_is_retried():
+    other = "v ⲟ:4 ^4 2"
+    interp = interpret(_with_fix(given(LINES)), FakeWriter({"p1": [LINES[0]], "p2": [other, other, other]}))
+    assert len(interp.phrases[1].tries) == 3
+
+
+def test_a_cantor_fix_is_kept_the_same_way():
+    interp = interpret(_with_fix(given(LINES), reviewer="cantor"), FakeWriter({"p1": [LINES[0]], "p2": [FIX]}))
+    assert len(interp.phrases[1].tries) == 1
+
+
+def test_follows_fix_compares_tokens_and_survives_a_motif_reference():
+    from hymnstring.nodes.hazzat_interpreter.loop import follows_fix
+    assert follows_fix("p2", "v ⲟ:4 ^3 2", (FIX,)) and not follows_fix("p2", "v ⲟ:4 ^ 2", (FIX,))
+    assert not follows_fix("p2", "#1", (FIX,)) and not follows_fix("p2", FIX, ())

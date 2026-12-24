@@ -237,3 +237,36 @@ def test_prompt_carries_the_r2_sentences():
 
 def test_prompt_has_no_contour_inside_line():
     assert "contour inside" not in SYSTEM
+
+
+def _stand_in(entry, index=0):
+    from hymnstring.library import STAND_IN
+    fixes = list(entry.corrections)
+    fixes[index] = fixes[index].model_copy(update={"reviewer": STAND_IN})
+    return entry.model_copy(update={"corrections": tuple(fixes)})
+
+
+def test_stand_in_corrections_are_labelled_not_cantor():
+    lines = library_lines(_stand_in(_entry(comment="")), "p2")
+    assert lines[-1] == "stand-in correction (not a cantor): v ⲟ:4 ^ 2 → !v ⲟ:4 ^ 2"
+    assert not any(line.startswith("cantor correction:") for line in lines)
+
+
+def test_cantor_corrections_keep_their_label():
+    assert library_lines(_entry(), "p2")[-1] == "cantor correction: v ⲟ:4 ^ 2 → !v ⲟ:4 ^ 2 (the fall is a corner)"
+
+
+def test_a_mixed_library_labels_each_fix_by_its_reviewer():
+    from hymnstring.library import STAND_IN
+    entry = _entry(comment="")
+    cantor = entry.corrections[0].model_copy(update={"after": "v ⲟ:4 ^2 2"})
+    stand_in = entry.corrections[0].model_copy(update={"reviewer": STAND_IN})
+    lines = library_lines(entry.model_copy(update={"corrections": (cantor, stand_in)}), "p2")
+    assert lines[-2] == "cantor correction: v ⲟ:4 ^ 2 → v ⲟ:4 ^2 2"
+    assert lines[-1] == "stand-in correction (not a cantor): v ⲟ:4 ^ 2 → !v ⲟ:4 ^ 2"
+
+
+def test_fix_afters():
+    from hymnstring.nodes.hazzat_interpreter.prompt import fix_afters
+    assert fix_afters(_entry(), "p2") == ("!v ⲟ:4 ^ 2",)
+    assert fix_afters(_entry(), "p9") == () and fix_afters(None, "p2") == ()

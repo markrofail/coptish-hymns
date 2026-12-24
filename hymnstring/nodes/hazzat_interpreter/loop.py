@@ -7,6 +7,7 @@ run, on the hymn so far. A failing phrase goes back with its errors, caveats and
 
 import unicodedata
 from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import Protocol
 
 from hymnstring.contracts import HymnString, InterpreterInput, RoundTripInput, RoundTripReport
@@ -22,10 +23,21 @@ from hymnstring.nodes.hazzat_interpreter.prompt import (
     SYSTEM,
     PhraseRequest,
     Try,
+    fix_afters,
     library_lines,
     user_message,
 )
-from hymnstring.notation import FlatNote, NotationError, Syllable, parse_hymn, validate, walk_chains, write_line
+from hymnstring.nodes.hazzat_interpreter.score import phrase_tokens
+from hymnstring.notation import (
+    FlatNote,
+    NotationError,
+    Syllable,
+    parse_hymn,
+    parse_line,
+    validate,
+    walk_chains,
+    write_line,
+)
 
 
 class Writer(Protocol):
@@ -167,6 +179,16 @@ def _context(data: InterpreterInput, ev: PhraseEvidence):
     return None, (Try(old.notation, True, False, check.errors, check.caveats, data.last_report.notes),)
 
 
+def follows_fix(phrase_id: str, notation: str, afters: Sequence[str]) -> bool:
+    """Whether the try sounds the same as any saved fix of the phrase (compared as score tokens). A try or fix that
+    doesn't parse alone, such as a `#n` motif reference, is not a match."""
+    try:
+        tokens = phrase_tokens(parse_line(f"{phrase_id} ltr: {notation}"))
+        return any(tokens == phrase_tokens(parse_line(f"{phrase_id} ltr: {after}")) for after in afters)
+    except NotationError:
+        return False
+
+
 def interpret(data: InterpreterInput, writer: Writer, max_tries: int = config.MAX_TRIES) -> Interpretation:
     evidence = hymn_evidence(data)
     accepted: list[PhraseString] = []
@@ -180,6 +202,7 @@ def interpret(data: InterpreterInput, writer: Writer, max_tries: int = config.MA
                 results.append(PhraseResult(ev.phrase_id, (), old.notation, True, True, True))
                 continue
             context = ()
+        afters = fix_afters(data.library, ev.phrase_id)
         tries: list[Try] = []
         for _ in range(max_tries):
             request = PhraseRequest(ev, tuple(accepted), (*context, *tries), library_lines(data.library, ev.phrase_id))
@@ -193,7 +216,7 @@ def interpret(data: InterpreterInput, writer: Writer, max_tries: int = config.MA
             report = _round_trip(string, k, data)
             check = report.phrases[k]
             tries.append(Try(canonical, True, check.passed, check.errors, check.caveats, report.notes))
-            if check.passed:
+            if check.passed or follows_fix(ev.phrase_id, canonical, afters):
                 break
         parsed = [t for t in tries if t.parsed]
         if parsed:
