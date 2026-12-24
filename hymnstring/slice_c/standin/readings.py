@@ -10,11 +10,11 @@ from pathlib import Path
 from typing import Literal
 
 from hymnstring.contracts import PreparedText, Sounds
+from hymnstring.library.reviewers import STAND_IN
 from hymnstring.nodes.hazzat_interpreter.lyrics import lyric_form
 from hymnstring.nodes.hazzat_interpreter.score import Token, phrase_tokens
 from hymnstring.notation import FlatPause, flatten, parse_line, validate_phrase, write_line
 
-STAND_IN = "stand-in (Claude readers A, B and C), not a cantor"
 
 Kind = Literal["note", "vibrato", "fast", "pause"]
 _KINDS = ("note", "vibrato", "fast", "pause")

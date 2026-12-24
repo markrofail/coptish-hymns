@@ -5,4 +5,6 @@ Slice D never writes into work/slice-c and never uses the default library. (Figu
 
     python -m hymnstring.slice_d feed --run RUN --corrections FILE --library DIR [--interpreter claude]
     python -m hymnstring.slice_d prepare --from RUN --out DIR
+    python -m hymnstring.slice_d settle-packet --run RUN2 --packet PKT --a … --b … --old-key K1 --old-decisions C1… --out DIR --key K2 --reused FILE
+    python -m hymnstring.slice_d retest-packet --run RUN1 --packet PKT --a … --b … --old-key K1 --phrases p… --out DIR --key FILE
 """

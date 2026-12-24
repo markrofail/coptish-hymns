@@ -9,7 +9,7 @@ import hashlib
 import json
 import random
 import shutil
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -187,11 +187,12 @@ def _agree(a: Reading, b: Reading, pid: str) -> bool:
 
 
 def write_settling_packet(chain: HymnString, a: Reading, b: Reading, text: PreparedText, sounds: Sounds,
-                          packet: Path, out: Path, key: Path, salt: str = "slice-c"
-                          ) -> dict[str, tuple[Proposal, ...]]:
+                          packet: Path, out: Path, key: Path, salt: str = "slice-c",
+                          only: Collection[str] | None = None) -> dict[str, tuple[Proposal, ...]]:
     """The folder for reader C: the pictures, syllables.json, phrases.json, proposals.json, ADJUDICATOR.md and a
     manifest. Phrases where A and B agree are left out. The key (label to sources) goes to `key`, which must lie
-    outside `out`. Returns the proposals shown."""
+    outside `out`. With `only`, proposals.json and the copied phrase pictures cover just those phrases (each must be
+    one A and B disagree on); the key still covers every phrase shown. Returns the proposals shown (all of them)."""
     packet, out, key = Path(packet), Path(out), Path(key)
     if out.resolve() == packet.resolve():
         raise SettleError("the settling packet must be a new folder, not the reading packet")
@@ -203,14 +204,18 @@ def write_settling_packet(chain: HymnString, a: Reading, b: Reading, text: Prepa
     everything = proposals(chain, a, b, text, sounds, salt)
     agreed = {pid for pid in everything if _agree(a, b, pid)}
     shown = {pid: rows for pid, rows in everything.items() if pid not in agreed}
+    if only is not None and (stray := sorted(set(only) - set(shown))):
+        raise SettleError(f"only: {', '.join(stray)} is not a phrase A and B disagree on")
+    asked = shown if only is None else {pid: rows for pid, rows in shown.items() if pid in only}
     out.mkdir(parents=True, exist_ok=True)
     names = ["syllables.json", "phrases.json"]
-    names += sorted(p.name for p in packet.glob("phrase-*") if p.suffix in (".png", ".svg"))
+    names += sorted(p.name for p in packet.glob("phrase-*") if p.suffix in (".png", ".svg")
+                    and (only is None or p.stem.removeprefix("phrase-") in only))
     for name in names:
         shutil.copyfile(packet / name, out / name)
     write_json(out / "proposals.json", {pid: [{"label": p.label, "notation": p.notation}
                                               for p in sorted(rows, key=lambda p: p.label)]
-                                        for pid, rows in shown.items()})
+                                        for pid, rows in asked.items()})
     shutil.copyfile(ADJUDICATOR, out / "ADJUDICATOR.md")
     names += ["proposals.json", "ADJUDICATOR.md"]
     write_json(out / "manifest.json", {
