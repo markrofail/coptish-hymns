@@ -8,13 +8,14 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from hymnstring.contracts import PhraseApproval, PreparedText, RenderInput, ReviewRecord
+from hymnstring.contracts import HymnString, PhraseApproval, PreparedText, RenderInput, ReviewRecord
 from hymnstring.library import STAND_IN, Library, LibraryError, default_root, is_stand_in, skeleton
 from hymnstring.library.store import _folder_name
 from hymnstring.notation import FlatNote, NotationError, Syllable, parse_hymn, validate, walk_chains, write_line
 from hymnstring.review.fixes import FixRefused, apply_fix
 from hymnstring.review.server import Session, save_fix
 from hymnstring.slice_a.run import work_dir
+from hymnstring.slice_c.standin.readings import tokens_of
 from hymnstring.text import TextError
 from hymnstring.slice_d.folders import SliceDError, refuse_inside_slice_c
 
@@ -48,7 +49,7 @@ def read_recording(run: Path) -> str:
     return digest
 
 
-def _approvals(path: Path, given_string, text: PreparedText, fixed) -> list[tuple[str, str]]:
+def _approvals(path: Path, chain: HymnString, text: PreparedText, fixed, fix_ids: Sequence[str]) -> list[tuple[str, str]]:
     """(phrase_id, notation) for each accepted phrase of a review's settled.json, checked against the string the
     fixes would leave: the notation must parse and write one syllable per syllable of the phrase's text line."""
     try:
@@ -59,6 +60,8 @@ def _approvals(path: Path, given_string, text: PreparedText, fixed) -> list[tupl
     found = []
     for pid, notation in wanted:
         index = next((i for i, p in enumerate(fixed.phrases) if p.phrase_id == pid), None)
+        if pid in fix_ids:
+            raise SliceDError(f"{pid}: the phrase has a fix and an accepted verdict; the fix would win")
         if index is None or index >= len(text.lines):
             raise SliceDError(f"{pid}: the run's string has no such phrase (approval)")
         if not isinstance(notation, str) or not notation.strip():
@@ -75,6 +78,9 @@ def _approvals(path: Path, given_string, text: PreparedText, fixed) -> list[tupl
         if written != line.last_syllable - line.first_syllable + 1:
             raise SliceDError(f"{pid}: the settled notation writes {written} syllables but the text line has "
                               f"{line.last_syllable - line.first_syllable + 1}")
+        theirs = next((p.notation for p in chain.phrases if p.phrase_id == pid), None)
+        if theirs is None or tokens_of(theirs) != tokens_of(notation.strip()):
+            raise SliceDError(f"{pid}: the settled notation is not the run's phrase (another run's settled.json?)")
         phrase = hymn.phrases[index]
         found.append((pid, write_line(phrase)[len(f"{phrase.phrase_id} {phrase.direction}: "):]))
     return found
@@ -121,7 +127,14 @@ def feed(run: Path, records: Sequence[ReviewRecord], library: Path, *, interpret
             trial, _ = apply_fix(trial, text, phrase_id=r.phrase_id, after=r.after, comment="", reviewer=r.reviewer)
         except FixRefused as error:
             raise SliceDError(f"{r.phrase_id}: the fix is refused: {' '.join(str(error).split())}") from error
-    wanted = _approvals(approvals, given.string, text, trial) if approvals is not None else []
+    wanted = []
+    if approvals is not None:
+        try:
+            chain = HymnString.model_validate_json(
+                (run / interpreter / "hazzat_interpreter.out.json").read_text(encoding="utf-8"))
+        except (OSError, ValidationError) as error:
+            raise SliceDError(f"{run}: cannot read the run's chain: {' '.join(str(error).split())}") from error
+        wanted = _approvals(approvals, chain, text, trial, ids)
     for pid, notation in wanted:  # the approval must build as a contract too
         try:
             PhraseApproval(format_version=1, fingerprint=text.fingerprint, phrase_id=pid, notation=notation,

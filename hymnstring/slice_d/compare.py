@@ -2,6 +2,7 @@
 a cantor: nothing here is a cantor's approval."""
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -125,7 +126,9 @@ def evidence_differences(run1: Path, run2: Path, interpreter: str = "claude") ->
             digest = (run1 / "audio.sha256").read_text(encoding="utf-8").strip()
         except OSError:
             digest = None
-        if named != digest:
+        if digest is None or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            found.append("run 1's audio.sha256 is missing or not a sha256")
+        elif named != digest:
             found.append("run 2's recording is not run 1's audio.sha256")
     if first is not None:
         found.append("run 1 read a library")
@@ -135,11 +138,18 @@ def evidence_differences(run1: Path, run2: Path, interpreter: str = "claude") ->
     return found
 
 
-def reuse_counts(run: Path, interpreter: str = "claude") -> tuple[int, int, int] | None:
+def names_recording(run: Path, interpreter: str = "claude") -> bool:
+    data = _read(Path(run) / interpreter / "hazzat_interpreter.in.json", "the interpreter input")
+    return isinstance(data, dict) and data.get("recording") is not None
+
+
+def reuse_counts(run: Path, interpreter: str = "claude", *, required: bool = False) -> tuple[int, int, int] | None:
     """(phrases, written back from a reviewer's fix, written back from an approval) from the run's summary.json, by
     each row's "reused" label (a row without one, as in an older run, counts 0). None without a summary."""
     path = Path(run) / interpreter / "summary.json"
     if not path.is_file():
+        if required:
+            raise SliceDError(f"{path}: missing, but the run names a recording so reuse must be counted")
         return None
     rows = _read(path, "the summary").get("phrases")
     if not isinstance(rows, list):

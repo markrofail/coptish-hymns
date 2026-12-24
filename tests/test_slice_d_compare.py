@@ -409,7 +409,7 @@ def test_the_evidence_check_ignores_the_recording_field_and_needs_it_to_match_ru
     found = evidence_differences(with_digest(r1b), r2b)
     assert len(found) == 1 and "recording" in found[0]
     r1c, r2c = pair(tmp_path / "c", extra2={"recording": SHA1})  # run 1 has no audio.sha256
-    assert any("recording" in f for f in evidence_differences(r1c, r2c))
+    assert any("audio.sha256" in f for f in evidence_differences(r1c, r2c))
 
 
 def test_a_run_2_without_a_recording_is_checked_as_before(tmp_path):
@@ -430,8 +430,8 @@ def test_reuse_counts_corrections_and_approvals_by_label(tmp_path):
         CANTOR_APPROVAL, CANTOR_FIX, STAND_IN_APPROVAL, STAND_IN_FIX)
     chain = chain_with()
     run = write_summary(write_run(tmp_path / "r", chain),
-                        [STAND_IN_FIX, CANTOR_FIX, STAND_IN_APPROVAL, CANTOR_APPROVAL, None])
-    assert compare.reuse_counts(run) == (5, 2, 2)
+                        [STAND_IN_FIX, CANTOR_FIX, STAND_IN_FIX, STAND_IN_APPROVAL, None])
+    assert compare.reuse_counts(run) == (5, 3, 1)
     older = write_run(tmp_path / "old", chain)
     (older / "claude" / "summary.json").write_text(json.dumps({"phrases": [{"phrase_id": "p1"}]}), encoding="utf-8")
     assert compare.reuse_counts(older) == (1, 0, 0)
@@ -458,3 +458,29 @@ def test_compare_cli_prints_the_reuse_line(tmp_path, capsys):
     assert cli.main(cli_args(tmp_path, r1, r2, v1, v2)) == 0
     assert ("reused from the library without a call (same recording): 2 of 2 phrases (corrections 1, approvals 1)"
             in capsys.readouterr().out)
+
+
+def test_a_missing_summary_is_not_given_without_a_recording_and_an_error_with_one(tmp_path, capsys):
+    chain = chain_with()
+    assert compare.reuse_counts(write_run(tmp_path / "a", chain)) is None
+    assert not compare.names_recording(tmp_path / "a")
+    named = write_run(tmp_path / "b", chain, None, {"recording": SHA1})
+    assert compare.names_recording(named)
+    with pytest.raises(SliceDError, match="summary"):
+        compare.reuse_counts(named, required=True)
+    r1 = with_digest(write_run(tmp_path / "r1", chain))
+    r2 = write_run(tmp_path / "r2", chain, {"corrections": [fix_json()]}, {"recording": SHA1})
+    for r in (r1, r2):
+        (r / "claude" / "round_trip_check.out.json").write_text(
+            json.dumps({"steps": [], "phrases": [], "notes": []}), encoding="utf-8")
+    v1 = write_review(tmp_path / "v1", chain, {"p1": notation("p1", LIGHT), "p2": notation("p2", P2)})
+    v2 = write_review(tmp_path / "v2", chain, {"p1": notation("p1", P1), "p2": notation("p2", P2)})
+    assert cli.main(cli_args(tmp_path, r1, r2, v1, v2)) == 2
+
+
+def test_run_1_digest_must_be_64_lowercase_hex(tmp_path):
+    for bad in ("zz", SHA1.upper(), None):
+        r1, r2 = pair(tmp_path / str(bad), extra2={"recording": SHA1})
+        if bad is not None:
+            with_digest(r1, bad)
+        assert any("audio.sha256" in f for f in evidence_differences(r1, r2))

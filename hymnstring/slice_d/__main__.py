@@ -90,7 +90,7 @@ def _compare(args) -> int:
     again = cmp.retest(args.retest_old, args.retest_new, text) if args.retest_old else None
     (p1, n), (p2, _) = (cmp.round_trip_passed(r, args.interpreter) for r in (args.run1, args.run2))
     done = cmp.DoneWhen(count1, count2, tuple(evidence))
-    reuse = cmp.reuse_counts(args.run2, args.interpreter)
+    reuse = cmp.reuse_counts(args.run2, args.interpreter, required=cmp.names_recording(args.run2, args.interpreter))
     report = "\n".join(cmp.report_lines(done, rows, held, again, (p1, p2, n), reuse)) + "\n"
     print(report, end="")
     if args.out is not None:

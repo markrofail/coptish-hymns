@@ -189,3 +189,21 @@ def test_feed_cli_prints_corrections_approvals_and_the_recording(run1, tmp_path,
     assert capsys.readouterr().out.strip() == (
         f"saved 1 stand-in corrections and 1 stand-in approvals (stand-in, not a cantor) for recording "
         f"{digest(run1)[:8]}")
+
+
+def test_feed_refuses_an_approval_whose_tokens_differ_from_the_chain(run1, tmp_path):
+    lib = tmp_path / "lib"
+    other = phrase_notation(run1.prepared, run1.sounds, 1, up="v", down="^")  # fits p2's syllables, not the chain
+    assert other != run1.string.phrases[1].notation
+    settled = settled_file(tmp_path / "settled.json", run1, accepted=("p2",), notations={"p2": other})
+    with pytest.raises(SliceDError, match="p2"):
+        feed(run1.out, [record(run1)], lib, interpreter="baseline", approvals=settled)
+    assert not lib.exists()
+
+
+def test_feed_refuses_an_accepted_phrase_that_also_has_a_fix(run1, tmp_path):
+    lib = tmp_path / "lib"
+    settled = settled_file(tmp_path / "settled.json", run1, accepted=("p1",))
+    with pytest.raises(SliceDError, match="p1"):
+        feed(run1.out, [record(run1)], lib, interpreter="baseline", approvals=settled)
+    assert not lib.exists()
