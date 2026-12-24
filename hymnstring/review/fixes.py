@@ -31,6 +31,7 @@ def apply_fix(
     after: str,
     comment: str,
     reviewer: str,
+    recording: str | None = None,
 ) -> tuple[HymnString, ReviewRecord]:
     """The hymn string with one phrase replaced, and the record of the change.
 
@@ -83,6 +84,7 @@ def apply_fix(
             comment=comment,
             reviewer=reviewer,
             caused_by=None,
+            recording=recording,
         )
     except ValidationError as error:
         raise FixRefused(

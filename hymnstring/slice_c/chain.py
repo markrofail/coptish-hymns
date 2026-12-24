@@ -366,12 +366,13 @@ def every_phrase_passes_or_is_flagged(judged: Judged) -> bool:
 
 
 def serve_command(judged: Judged, heard: Heard, library: Path) -> str:
-    """The command that serves the page for fixes, saved to `library`."""
+    """The command that serves the page for fixes, saved to `library`; the fixes name this audio file."""
     return shlex.join([
         sys.executable, "-m", "hymnstring.review",
         "--in", str((judged.folder / "render.in.json").resolve()),
         "--text", str((heard.folder / "text_prep.out.json").resolve()),
-        "--library", str(Path(library).resolve())])
+        "--library", str(Path(library).resolve()),
+        "--recording", stages.audio_digest(heard.audio)])
 
 
 def summary(heard: Heard | None, judged: Judged | None, *, status: str, message: str, live_calls: int,

@@ -26,6 +26,10 @@ _FORM = (
     '<span class="hint"></span><span class="msg" role="alert"></span>\n'
     "</div>\n"
 )
+_APPROVE = (
+    '<button type="button" class="approve">Mark as right</button>'
+    '<span class="approvemsg" role="status"></span>\n'
+)
 
 
 def _json_for_script(value) -> str:
@@ -41,8 +45,10 @@ def build_page(
     recording: Recording | None,
     syllable_times: SyllableTimes | None,
     over_http: bool = False,
+    can_approve: bool = False,
 ) -> str:
-    """With over_http the page takes its audio from /audio and the file path is left out."""
+    """With over_http the page takes its audio from /audio and the file path is left out.
+    With can_approve each phrase also has a "Mark as right" button (needs the served page, a library and a recording)."""
     hymn = parse_hymn(string.text)
     timeline = build_timeline(hymn, syllable_times)
     checks = {check.phrase_id: check for check in report.phrases} if report else {}
@@ -65,7 +71,7 @@ def build_page(
             block = block.replace("<figure", '<figure class="failed"', 1)
             items = "".join(f"<li>{escape(error)}</li>" for error in info["errors"])
             block = block[: -len("</figure>")] + f'<ul class="errors">{items}</ul>\n</figure>'
-        return block[: -len("</figure>")] + _FORM + "</figure>"
+        return block[: -len("</figure>")] + _FORM + (_APPROVE if can_approve else "") + "</figure>"
 
     page = render_hymn(hymn, hooks=True)
     page = _FIGURE.sub(decorate, page)

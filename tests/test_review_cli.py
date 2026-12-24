@@ -132,3 +132,10 @@ def test_a_privileged_port_exits_2_with_one_line(tmp_path):
     proc = run_once("--in", in_path, "--text", text_path, "--library", tmp_path / "lib", "--port", 80)
     assert proc.returncode == 2 and proc.stdout == ""
     assert len(proc.stderr.strip().splitlines()) == 1 and "1024" in proc.stderr
+
+
+def test_a_malformed_recording_exits_2(tmp_path):
+    in_path, text_path = files(tmp_path)
+    for bad in ("xyz", "AB" * 32, "ab" * 31):
+        done = run_once("--in", in_path, "--text", text_path, "--library", tmp_path / "lib", "--recording", bad)
+        assert done.returncode == 2 and "--recording" in done.stderr

@@ -268,6 +268,7 @@ def test_cli_runs_the_chain_with_the_baseline(case, capsys):
     serve = lines[8][len("to fix phrases and save them: "):]
     assert "-m hymnstring.review --in " in serve and "render.in.json" in serve
     assert "--text " in serve and "text_prep.out.json" in serve and "--library " in serve
+    assert f"--recording {stages.audio_digest(case.wav)}" in serve
 
     summary = read_json(case.out / "baseline" / "summary.json")
     assert summary["status"] == "done" and summary["live_calls"] == 0 and summary["folder_calls"] == 0

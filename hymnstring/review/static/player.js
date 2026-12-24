@@ -78,6 +78,25 @@
       form.querySelector(".hint").textContent = "open this page through the review server to save";
     }
     button.addEventListener("click", function () { form.classList.toggle("open"); });
+    var approve = figure.querySelector(".approve");
+    if (approve) {
+      var approvemsg = figure.querySelector(".approvemsg");
+      approve.addEventListener("click", function () {
+        approvemsg.textContent = "";
+        if (!reviewer.value.trim()) { approvemsg.textContent = "enter your name first (in the Fix form)"; form.classList.add("open"); return; }
+        try { localStorage.setItem(NAME_KEY, reviewer.value); } catch (e) { /* storage blocked */ }
+        fetch("/approve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phrase_id: id, reviewer: reviewer.value })
+        }).then(function (response) {
+          if (response.status === 200) { approvemsg.textContent = "marked as right"; return; }
+          return response.json().then(function (body) { approvemsg.textContent = body.error || "refused"; },
+            function () { approvemsg.textContent = "refused (status " + response.status + ")"; });
+        }, function () { approvemsg.textContent = "could not reach the review server"; });
+      });
+      if (overFile) approve.disabled = true;
+    }
     save.addEventListener("click", function () {
       msg.textContent = "";
       try { localStorage.setItem(NAME_KEY, reviewer.value); } catch (e) { /* storage blocked */ }
