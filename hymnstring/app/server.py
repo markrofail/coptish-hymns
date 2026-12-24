@@ -93,7 +93,7 @@ def _handler_for(runner: Runner, root: Path):
                 else:
                     self._send(404, b"not found", _PLAIN)
             except (BrokenPipeError, ConnectionResetError, TimeoutError):
-                raise
+                pass  # the tab went away; nothing to answer and nothing worth a traceback
             except Exception:
                 self._send(500, b"internal error", _PLAIN)
 
@@ -113,7 +113,7 @@ def _handler_for(runner: Runner, root: Path):
             try:
                 handlers[route]()
             except (BrokenPipeError, ConnectionResetError, TimeoutError):
-                raise
+                pass  # the tab went away; nothing to answer and nothing worth a traceback
             except Exception:
                 self._json(500, {"error": "something went wrong inside the app"})
 
@@ -243,6 +243,8 @@ def _handler_for(runner: Runner, root: Path):
             self._json(202, {"started": True})
 
         def _cancel(self) -> None:
+            if self._body() is None:
+                return
             if not self._running():
                 self._json(409, {"error": "nothing is running"})
                 return
@@ -250,6 +252,8 @@ def _handler_for(runner: Runner, root: Path):
             self._json(202, {"cancelling": True})
 
         def _resume(self) -> None:
+            if self._body() is None:
+                return
             try:
                 runner.resume()
             except JobError as error:

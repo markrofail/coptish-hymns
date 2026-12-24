@@ -95,12 +95,21 @@ def _digest(path: Path) -> str:
     return sha.hexdigest()
 
 
+def normalise_text(text: str) -> str:
+    """Trailing whitespace off every line and no blank lines at the end, so a pasted text and a file of it are one job."""
+    lines = [line.rstrip() for line in text.splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines) + "\n" if lines else ""
+
+
 def create_job(root: Path, upload: Path, audio_name: str, text: str) -> Job:
     """The job for this recording and text: the same pair always gives the same job. Moves `upload` into it (or
-    deletes `upload` if the job already holds the recording) and writes the text exactly as given."""
+    deletes `upload` if the job already holds the recording) and writes the text normalised (`normalise_text`)."""
     suffix = Path(audio_name).suffix.lower()
     if suffix not in AUDIO_SUFFIXES:
         raise JobError("the recording must be .mp3, .wav, .flac, .m4a or .ogg")
+    text = normalise_text(text)
     if not text.strip():
         raise JobError("the text is empty")
     upload = Path(upload)
@@ -129,6 +138,15 @@ class Estimate:
 def check_job(job: Job, store: Path) -> Estimate:
     """What the job would cost. Runs only the recording probe and text prep; `JobError` names a bad recording or the
     first bad line of the text (`the text: line 2: …`)."""
+    try:
+        return _check(job, store)
+    except JobError:
+        if not job.run_folder.exists():  # a job that never ran leaves nothing behind
+            shutil.rmtree(job.folder, ignore_errors=True)
+        raise
+
+
+def _check(job: Job, store: Path) -> Estimate:
     try:
         check_audio(job.audio)
         hymn_text = read_text(job.text, "greco_bohairic")
@@ -210,6 +228,7 @@ class Runner:
         self._review: Any = None
         self._first_lines: dict[str, int] = {}  # job id -> lines of runs.jsonl when this Runner first started it
         self._stoppers: list[threading.Thread] = []
+        self.closed = False  # set by `close()`; nothing launches after it
 
     # -- starting
 
@@ -229,10 +248,14 @@ class Runner:
                     raise JobError("there is nothing to resume")
                 if last.state not in ("unfinished", "cancelled"):
                     raise JobError("only a run that did not finish can be resumed")
-                spent = sum(int(line.get("live_calls") or 0)
-                            for line in self._run_lines(last.job)[self._first_lines.get(last.job.id, 0):])
-            self._begin(last.job, last.writer, max(0, last.cap - spent), last.estimate, batch_cap=last.cap,
-                        fresh=False)
+                left = self._calls_left(last)
+            self._begin(last.job, last.writer, left, last.estimate, batch_cap=last.cap, fresh=False)
+
+    def _calls_left(self, run: _Run) -> int:
+        """The cap less the live calls this Runner's runs of the job have made since it first started the job."""
+        spent = sum(int(line.get("live_calls") or 0)
+                    for line in self._run_lines(run.job)[self._first_lines.get(run.job.id, 0):])
+        return max(0, run.cap - spent)
 
     def _refuse_if_running(self) -> None:
         if self._run is not None and self._run.state == "running":
@@ -245,6 +268,8 @@ class Runner:
     def _begin(self, job: Job, writer: str, max_calls: int, estimate: Estimate, *, batch_cap: int,
                fresh: bool) -> None:
         with self._lock:
+            if self.closed:
+                raise JobError("the app is shutting down")
             self._refuse_if_running()
         self._stop_review()  # waits on a process, so not under the lock
         argv = [self.python, "-m", "hymnstring.slice_c", "--audio", str(job.audio), "--text", str(job.text),
@@ -257,7 +282,7 @@ class Runner:
             try:
                 if fresh:
                     self._first_lines[job.id] = len(self._run_lines(job))
-                    job.progress_file.unlink(missing_ok=True)
+                job.progress_file.unlink(missing_ok=True)  # a resumed run's steps are timed from its own start
                 job.folder.mkdir(parents=True, exist_ok=True)
                 with job.log_file.open("w", encoding="utf-8") as log:
                     # its own process group, so a cancel reaches `claude -p` and ffmpeg too
@@ -277,6 +302,20 @@ class Runner:
     # -- ending
 
     def _watch(self, run: _Run) -> None:
+        try:
+            self._watch_run(run)
+        except Exception as error:  # the run must end in some state, or every Run and Check answers 409 for good
+            with self._lock:
+                if run.state == "running":
+                    run.state, run.ended = "failed", time.monotonic()
+                    run.message = f"the app lost track of the run: {_one_line(error) or type(error).__name__}"
+                    run.summary, run.review_url = None, None
+            try:
+                self._stop_review()
+            except Exception:
+                pass
+
+    def _watch_run(self, run: _Run) -> None:
         code = run.proc.wait()
         with self._lock:
             cancelled = run.cancelled
@@ -386,7 +425,10 @@ class Runner:
             proc.stdout.close()
 
     def close(self) -> None:
-        """Stops the pipeline (as `cancel` does, waiting for it) and the review server."""
+        """Stops the pipeline (as `cancel` does, waiting for it) and the review server; nothing starts afterwards."""
+        with self._ops:  # an in-flight start finishes first, so its run is the one cancelled below
+            with self._lock:
+                self.closed = True
         self.cancel()
         with self._lock:
             stoppers, run = list(self._stoppers), self._run
@@ -414,20 +456,22 @@ class Runner:
             run = self._run
             snapshot = None if run is None else (run.job, run.writer, run.cap, run.estimate, run.started, run.state,
                                                  run.ended, run.message, run.summary, run.review_url)
+            left = self._calls_left(run) if run is not None and run.state in ("unfinished", "cancelled") else None
         if snapshot is None:
-            return self._status("idle", None, None, None, 0.0, [], "", None, None)
+            return self._status("idle", None, None, None, 0.0, [], "", None, None, None)
         job, writer, cap, estimate, started, state, ended, message, summary, url = snapshot
         elapsed = round((ended if ended is not None else time.monotonic()) - started, 1)
         steps = self._steps(_read_events(job.progress_file), estimate.lines, state)
-        return self._status(state, job.id, writer, cap, elapsed, steps, message, summary, url)
+        return self._status(state, job.id, writer, cap, elapsed, steps, message, summary, url, left)
 
     @staticmethod
-    def _status(state, job_id, writer, cap, elapsed, steps, message, summary, url) -> dict:
+    def _status(state, job_id, writer, cap, elapsed, steps, message, summary, url, left) -> dict:
         if not steps:
             steps = [{"stage": s, "label": LABELS[s], "state": "waiting", "seconds": None, "detail": ""}
                      for s in STAGES]
         return {"state": state, "job": job_id, "writer": writer, "cap": cap, "elapsed_s": elapsed, "steps": steps,
-                "message": message, "summary": summary, "review_url": url, "string_status": STRING_STATUS}
+                "message": message, "summary": summary, "review_url": url, "calls_left": left,
+                "string_status": STRING_STATUS}
 
     @staticmethod
     def _steps(events: list[dict], lines: int, run_state: str) -> list[dict]:
@@ -465,3 +509,8 @@ class Runner:
             out.append({"stage": stage, "label": LABELS[stage], "state": state, "seconds": seconds,
                         "detail": detail})
         return out
+
+
+def clear_incoming(root: Path) -> None:
+    """Uploads left by an earlier app that stopped mid-upload."""
+    shutil.rmtree(Path(root) / ".incoming", ignore_errors=True)

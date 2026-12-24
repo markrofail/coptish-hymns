@@ -432,6 +432,7 @@ def test_cancel_escalates_to_terminate_then_kill(runner, launcher, job):
     assert proc.group_signals == [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
     assert proc.terminated and proc.killed and proc.returncode == -9
 
+    runner.closed = False  # reopened, to run the second half on the same runner
     runner.start(job, "claude", ESTIMATE)
     proc = launcher.pipelines[1]
     proc.on_terminate = -15
@@ -625,4 +626,61 @@ def test_a_failed_start_keeps_the_calls_window(runner, launcher, job):
     runner.resume()
     argv = launcher.pipeline_argvs()[1]
     assert argv[argv.index("--max-calls") + 1] == "6"
+    launcher.pipelines[1].finish(3)
+
+
+def test_close_stops_later_starts(runner, launcher, job):
+    runner.close()
+    with pytest.raises(JobError):
+        runner.start(job, "claude", ESTIMATE)
+    assert launcher.pipeline_argvs() == []
+
+
+def test_calls_left_in_status(runner, launcher, job):
+    assert runner.status()["calls_left"] is None
+    runner.start(job, "claude", ESTIMATE)
+    run_line(job, 4)
+    assert runner.status()["calls_left"] is None  # only a run that stopped can resume
+    launcher.pipelines[0].finish(3)
+    assert finished(runner)["calls_left"] == 6
+    runner.resume()
+    assert runner.status()["calls_left"] is None
+    launcher.pipelines[1].on_sigint = -2
+    runner.cancel()
+    assert finished(runner)["calls_left"] == 6
+
+
+def test_resume_clears_the_old_progress_file(runner, launcher, job):
+    runner.start(job, "claude", ESTIMATE)
+    launcher.pipelines[0].finish(3)
+    finished(runner)
+    events(job, {"event": "start", "stage": "text_prep"})
+    runner.resume()
+    assert not job.progress_file.exists()
+    launcher.pipelines[1].finish(3)
+
+
+def test_trailing_whitespace_makes_no_new_job(tmp_path):
+    root = tmp_path / "jobs"
+    a = create_job(root, upload(tmp_path), "h.mp3", "ⲁⲃⲅ  \nⲇⲉ")
+    b = create_job(root, upload(tmp_path), "h.mp3", "ⲁⲃⲅ\nⲇⲉ\n\n  \n")
+    c = create_job(root, upload(tmp_path), "h.mp3", "ⲁⲃⲅ\r\n\r\nⲇⲉ\r\n")
+    assert a == b and a.text.read_bytes() == "ⲁⲃⲅ\nⲇⲉ\n".encode("utf-8")
+    assert c.id != a.id and c.text.read_text(encoding="utf-8") == "ⲁⲃⲅ\n\nⲇⲉ\n"  # inner blank lines stay
+
+
+def test_an_unexpected_error_in_the_watcher_ends_the_run(runner, launcher, job):
+    runner.start(job, "claude", ESTIMATE)
+    summary_file(job)
+    real = launcher.__call__
+
+    def boom(argv, **kwargs):
+        raise RuntimeError("odd")
+
+    runner.launch = boom
+    launcher.pipelines[0].finish(0)
+    status = finished(runner)
+    runner.launch = real
+    assert status["state"] == "failed" and "odd" in status["message"]
+    runner.start(job, "claude", ESTIMATE)  # not stuck on "already going"
     launcher.pipelines[1].finish(3)

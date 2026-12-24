@@ -5,6 +5,11 @@ const $ = (id) => document.getElementById(id);
 const sections = ["form", "plan", "progress", "result"];
 let plan = null;      // {job, estimate} after a good check
 let timer = null;
+let cancelling = false;   // Cancel was clicked and the run has not yet left "running"
+const AUDIO_SUFFIXES = [".mp3", ".wav", ".flac", ".m4a", ".ogg"];
+const MAX_AUDIO_BYTES = 300 * 1024 * 1024;
+const SUFFIX_MESSAGE = "the recording must be .mp3, .wav, .flac, .m4a or .ogg";
+const SIZE_MESSAGE = "the recording is too large (300 MiB at most)";
 
 function show(name) {
   for (const s of sections) $(s + "-section").hidden = s !== name;
@@ -53,6 +58,10 @@ $("form").addEventListener("submit", async (event) => {
   const text = $("text").value;
   if (!file) { setError("form-error", "Choose the recording first."); return; }
   if (!text.trim()) { setError("form-error", "Add the text, by pasting it or choosing a text file."); return; }
+  // the server checks these too, but it answers a refused upload while the browser is still sending it
+  const name = file.name.toLowerCase();
+  if (!AUDIO_SUFFIXES.some((suffix) => name.endsWith(suffix))) { setError("form-error", SUFFIX_MESSAGE); return; }
+  if (file.size > MAX_AUDIO_BYTES) { setError("form-error", SIZE_MESSAGE); return; }
   $("check").disabled = true;
   $("check").textContent = "Checking…";
   try {
@@ -62,7 +71,11 @@ $("form").addEventListener("submit", async (event) => {
     });
     if (!up.ok) { setError("form-error", up.data.error || "The recording could not be uploaded."); return; }
     const checked = await api("/api/check", { upload: up.data.upload, text: text });
-    if (!checked.ok) { setError("form-error", checked.data.error || "The check failed."); return; }
+    if (!checked.ok) {
+      setError("form-error", checked.data.error || "The check failed.");
+      if (checked.status === 409) poll();   // a run is going: show it
+      return;
+    }
     plan = { job: checked.data.job, estimate: checked.data.estimate };
     showPlan();
   } catch (e) {
@@ -93,17 +106,29 @@ $("run-rules").addEventListener("click", () => start("baseline"));
 
 async function start(writer) {
   setError("plan-error", "");
-  const run = await api("/api/run", { job: plan.job, writer: writer });
-  if (!run.ok) { setError("plan-error", run.data.error || "The run could not start."); return; }
-  poll();
+  const buttons = [$("run-claude"), $("run-rules")];
+  for (const b of buttons) b.disabled = true;
+  try {
+    const run = await api("/api/run", { job: plan.job, writer: writer });
+    if (!run.ok) {
+      setError("plan-error", run.data.error || "The run could not start.");
+      if (run.status === 409) poll();   // a run is going: show it
+      return;
+    }
+    cancelling = false;
+    poll();
+  } catch (e) {
+    setError("plan-error", "The app could not be reached. Is it still running?");
+  } finally {
+    for (const b of buttons) b.disabled = false;
+  }
 }
 
 // ---- 3. progress
 
 const ICONS = { waiting: "○", done: "✓", reused: "✓", failed: "✗" };
 
-function renderSteps(steps) {
-  const list = $("steps");
+function renderSteps(steps, list) {
   list.replaceChildren();
   for (const step of steps) {
     const li = document.createElement("li");
@@ -139,37 +164,52 @@ function renderSteps(steps) {
 }
 
 function render(status) {
-  if (status.state === "idle") return false;
+  if (status.state === "idle") { show("form"); return false; }   // the app restarted: start over (typed text stays)
   if (status.state === "running") {
     show("progress");
-    renderSteps(status.steps);
+    renderSteps(status.steps, $("steps"));
     $("elapsed").textContent = clock(status.elapsed_s);
-    $("cancel").disabled = false;
+    $("cancel").disabled = cancelling;
+    $("cancel").textContent = cancelling ? "Cancelling…" : "Cancel";
     return true;
   }
+  cancelling = false;
+  $("cancel").textContent = "Cancel";
   renderResult(status);
   return false;
 }
 
 async function poll() {
   clearTimeout(timer);
-  let status;
+  let status = null;
   try {
     const got = await api("/api/status");
-    status = got.data;
-  } catch (e) {
-    setError("progress-error", "The app could not be reached. Is it still running?");
-    timer = setTimeout(poll, 2000);
+    if (got.ok && got.data && typeof got.data.state === "string") status = got.data;
+  } catch (e) { /* unreachable: handled below */ }
+  if (status === null) {
+    setError("lost", "Lost touch with the app; retrying…");
+    timer = setTimeout(poll, 3000);
     return;
   }
-  setError("progress-error", "");
+  setError("lost", "");
   if (render(status)) timer = setTimeout(poll, 1000);
 }
 
 $("cancel").addEventListener("click", async () => {
+  cancelling = true;
   $("cancel").disabled = true;
-  const result = await api("/api/cancel", {});
-  if (!result.ok) setError("progress-error", result.data.error || "Nothing to cancel.");
+  $("cancel").textContent = "Cancelling…";
+  setError("progress-error", "");
+  try {
+    const result = await api("/api/cancel", {});
+    if (!result.ok) {
+      cancelling = false;
+      setError("progress-error", result.data.error || "Nothing to cancel.");
+    }
+  } catch (e) {
+    cancelling = false;
+    setError("progress-error", "The app could not be reached. Is it still running?");
+  }
   poll();
 });
 
@@ -180,6 +220,7 @@ function renderResult(status) {
   const text = $("result-text"), message = $("result-message"), link = $("review-link");
   const resume = $("resume"), again = $("again");
   link.hidden = resume.hidden = again.hidden = true;
+  $("result-steps").replaceChildren();
   $("result-status").textContent = "";
   message.className = "message";
   message.textContent = "";
@@ -204,25 +245,55 @@ function renderResult(status) {
     $("result-heading").textContent = "Stopped early";
     text.textContent = "The run stopped before it finished. What it did is kept, so you can pick up where it left off.";
     message.textContent = status.message || "";
-    resume.hidden = false;
+    offerResume(status);
+    stoppedSteps(status);
     again.hidden = false;
   } else if (status.state === "failed") {
     $("result-heading").textContent = "Something went wrong";
     text.textContent = "The run failed.";
     message.className = "message bad";
     message.textContent = status.message || "";
+    stoppedSteps(status);
     again.hidden = false;
   } else {
     $("result-heading").textContent = "Cancelled";
-    text.textContent = "Cancelled.";
+    text.textContent = "Cancelled. What it did is kept, so you can pick up where it left off.";
+    offerResume(status);
+    stoppedSteps(status);
     again.hidden = false;
   }
 }
 
+// the Resume button names the most Claude calls it can make
+function offerResume(status) {
+  const n = status.calls_left;
+  const resume = $("resume");
+  resume.textContent = "Resume (" + (n > 0 ? "at most " + plural(n, "Claude call", "Claude calls") : "no Claude calls") + ")";
+  resume.hidden = typeof n !== "number";
+}
+
+// where the run stopped: the step list, read only
+function stoppedSteps(status) {
+  renderSteps(status.steps || [], $("result-steps"));
+}
+
 $("resume").addEventListener("click", async () => {
-  const result = await api("/api/resume", {});
-  if (!result.ok) { setError("result-error", result.data.error || "The run could not be resumed."); return; }
-  poll();
+  setError("result-error", "");
+  $("resume").disabled = true;
+  try {
+    const result = await api("/api/resume", {});
+    if (!result.ok) {
+      setError("result-error", result.data.error || "The run could not be resumed.");
+      if (result.status === 409) poll();
+      return;
+    }
+    cancelling = false;
+    poll();
+  } catch (e) {
+    setError("result-error", "The app could not be reached. Is it still running?");
+  } finally {
+    $("resume").disabled = false;
+  }
 });
 
 $("again").addEventListener("click", () => { show("form"); });

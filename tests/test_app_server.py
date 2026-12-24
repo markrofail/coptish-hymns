@@ -1,7 +1,9 @@
 """The app's HTTP routes, on port 0 with a Runner built on the fake launcher (no Claude, no real pipeline)."""
 
+import fcntl
 import http.client
 import json
+import signal
 import threading
 from pathlib import Path
 from urllib.parse import quote
@@ -154,7 +156,7 @@ def test_page_has_the_fields(app):
     status, headers, data = call(port, "GET", "/")
     page = data.decode("utf-8")
     assert status == 200 and page.count('type="file"') == 2 and "<textarea" in page
-    assert 'accept=".mp3,.wav,.flac,.m4a,.ogg,audio/*"' in page
+    assert 'accept=".mp3,.wav,.flac,.m4a,.ogg"' in page
     for path, kind in (("/", "text/html"), ("/app.js", "text/javascript"), ("/app.css", "text/css"),
                        ("/api/status", "application/json"), ("/nope", "text/plain")):
         status, headers, _ = call(port, "GET", path)
@@ -186,3 +188,89 @@ def test_cli_no_browser_prints_address(tmp_path, monkeypatch, capsys):
     assert code == [0]
     lines = capsys.readouterr().out.strip().splitlines()
     assert lines == [f"http://127.0.0.1:{port}/"]
+
+
+def test_cancel_and_resume_need_json(app):
+    port = app[0]
+    for route in ("/api/cancel", "/api/resume"):
+        assert call(port, "POST", route, b"{}", {"Content-Type": "text/plain"})[0] == 415
+
+
+def test_short_upload_leaves_nothing_and_no_traceback(app, capfd):
+    port, _, _, tmp_path = app
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.putrequest("POST", "/api/audio")
+    for name, value in {**BINARY, "X-File-Name": "a.wav", "Content-Length": "1000"}.items():
+        conn.putheader(name, value)
+    conn.endheaders()
+    conn.send(b"only a few bytes")
+    conn.close()
+    incoming = tmp_path / "app" / ".incoming"
+    for _ in range(100):
+        if incoming.is_dir() and not list(incoming.iterdir()):
+            break
+        threading.Event().wait(0.05)
+    assert not list(incoming.iterdir())
+    assert "Traceback" not in capfd.readouterr().err
+
+
+def test_page_offers_only_what_the_server_accepts(app):
+    page = call(app[0], "GET", "/")[2].decode("utf-8")
+    assert "audio/*" not in page
+    script = call(app[0], "GET", "/app.js")[2].decode("utf-8")
+    assert "the recording must be .mp3, .wav, .flac, .m4a or .ogg" in script
+
+
+def test_a_failed_check_removes_a_job_that_never_ran(app):
+    port, _, _, tmp_path = app
+    token = upload(port, tmp_path)
+    first = fixture_text().text.splitlines()[0]
+    assert post_json(port, "/api/check", {"upload": token, "text": f"{first}\nhello world"})[0] == 400
+    assert [p for p in (tmp_path / "app").iterdir() if p.name != ".incoming"] == []
+
+
+def test_cli_installs_signal_handlers_and_restores_them(tmp_path, monkeypatch):
+    monkeypatch.setenv("HYMNSTRING_WORK", str(tmp_path))
+    monkeypatch.setenv("HYMNSTRING_LLM_STORE", str(tmp_path / "llm"))
+    before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
+    seen = {}
+
+    def on_ready(server):
+        seen.update({s: signal.getsignal(s) for s in before})
+        raise KeyboardInterrupt  # as the handlers would
+
+    assert main(["--no-browser"], on_ready) == 0
+    for sig in before:
+        assert seen[sig] not in (before[sig], signal.SIG_DFL, signal.SIG_IGN)
+        with pytest.raises(KeyboardInterrupt):
+            seen[sig](sig, None)
+        assert signal.getsignal(sig) == before[sig]
+
+
+def test_a_second_start_reports_the_first(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HYMNSTRING_WORK", str(tmp_path))
+    opened = []
+    monkeypatch.setattr("hymnstring.app.__main__.webbrowser.open", opened.append)
+    root = tmp_path / "app"
+    root.mkdir()
+    with (root / "app.lock").open("w", encoding="utf-8") as first:
+        fcntl.flock(first, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        first.write("http://127.0.0.1:4321/")
+        first.flush()
+        started = []
+        monkeypatch.setattr("hymnstring.app.__main__.make_server", lambda *a, **k: started.append(1))
+        assert main([], lambda server: started.append(server)) == 0
+        assert capsys.readouterr().out.strip() == "the app is already running at http://127.0.0.1:4321/"
+        assert opened == ["http://127.0.0.1:4321/"] and started == []
+        assert main(["--no-browser"]) == 0 and opened == ["http://127.0.0.1:4321/"]
+    capsys.readouterr()
+
+
+def test_startup_clears_leftover_uploads(tmp_path, monkeypatch):
+    monkeypatch.setenv("HYMNSTRING_WORK", str(tmp_path))
+    monkeypatch.setenv("HYMNSTRING_LLM_STORE", str(tmp_path / "llm"))
+    old = tmp_path / "app" / ".incoming"
+    old.mkdir(parents=True)
+    (old / "x.wav").write_bytes(b"left")
+    assert main(["--no-browser"], lambda server: (_ for _ in ()).throw(KeyboardInterrupt)) == 0
+    assert not (old / "x.wav").exists()

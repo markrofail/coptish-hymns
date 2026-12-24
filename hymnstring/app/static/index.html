@@ -13,12 +13,14 @@
     <p class="lead">Add a recording and its Coptic text. The app works out the notation and shows it on the review page.</p>
   </header>
 
+  <p id="lost" class="error" role="alert"></p>
+
   <section id="form-section" aria-labelledby="form-title">
     <h2 id="form-title"><span class="num">1</span> Your hymn</h2>
     <form id="form">
       <label class="field">
         <span class="label">Recording</span>
-        <input id="audio" type="file" accept=".mp3,.wav,.flac,.m4a,.ogg,audio/*">
+        <input id="audio" type="file" accept=".mp3,.wav,.flac,.m4a,.ogg">
         <span class="hint">An mp3, wav, flac, m4a or ogg file.</span>
       </label>
       <div class="field">
@@ -61,6 +63,7 @@
     <p id="result-text" class="big"></p>
     <p id="result-status" class="note"></p>
     <p id="result-message" class="message"></p>
+    <ol id="result-steps" class="steps"></ol>
     <div class="actions">
       <a id="review-link" class="button primary" target="_blank" rel="noopener" hidden>Open the review page</a>
       <button type="button" id="resume" hidden>Resume</button>
