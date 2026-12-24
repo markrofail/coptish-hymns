@@ -263,7 +263,7 @@ class Runner:
                     # its own process group, so a cancel reaches `claude -p` and ffmpeg too
                     proc = self.launch(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                        env={**os.environ, "HYMNSTRING_LLM": "record"}, start_new_session=True)
-            except OSError as error:
+            except Exception as error:  # Popen raises OSError and ValueError alike
                 if before is None:
                     self._first_lines.pop(job.id, None)
                 else:
@@ -357,12 +357,17 @@ class Runner:
         stopper.start()
 
     def _escalate(self, proc: Any) -> None:
-        for sig, wait in ((signal.SIGTERM, self.term_after_s), (signal.SIGKILL, self.kill_after_s)):
+        """After SIGINT: SIGTERM to the group if the leader stays up, then a final SIGKILL to the group however the
+        leader went, so a child that ignored or outlived it (`claude -p`, ffmpeg) is not left behind."""
+        try:
+            proc.wait(timeout=self.term_after_s)
+        except subprocess.TimeoutExpired:
+            self.signal_group(proc, signal.SIGTERM)
             try:
-                proc.wait(timeout=wait)
-                return
+                proc.wait(timeout=self.kill_after_s)
             except subprocess.TimeoutExpired:
-                self.signal_group(proc, sig)
+                pass
+        self.signal_group(proc, signal.SIGKILL)
 
     def _stop_review(self) -> None:
         with self._lock:

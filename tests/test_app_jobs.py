@@ -63,7 +63,8 @@ class FakeProc:
 
     def kill(self):
         self.killed = True
-        self.finish(-9)
+        if not self.done.is_set():
+            self.finish(-9)
 
 
 def group_signal(proc: FakeProc, sig: int) -> None:
@@ -415,7 +416,9 @@ def test_cancel_sends_sigint(runner, launcher, job):
     proc.on_sigint = 0  # even a clean exit after our SIGINT is a cancel
     runner.cancel()
     status = finished(runner)
-    assert proc.signals == [signal.SIGINT] and proc.group_signals == [signal.SIGINT] and not proc.terminated
+    runner.close()  # waits for the escalation
+    assert proc.signals == [signal.SIGINT] and not proc.terminated
+    assert proc.group_signals == [signal.SIGINT, signal.SIGKILL]  # the last kill reaches any grandchild
     assert status["state"] == "cancelled" and status["review_url"] is None
     assert len(launcher.calls) == 1
 
@@ -425,15 +428,18 @@ def test_cancel_escalates_to_terminate_then_kill(runner, launcher, job):
     proc = launcher.pipelines[0]
     runner.cancel()
     assert finished(runner)["state"] == "cancelled"
+    runner.close()
     assert proc.group_signals == [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
-    assert proc.terminated and proc.killed
+    assert proc.terminated and proc.killed and proc.returncode == -9
 
     runner.start(job, "claude", ESTIMATE)
     proc = launcher.pipelines[1]
     proc.on_terminate = -15
     runner.cancel()
     finished(runner)
-    assert proc.terminated and not proc.killed
+    runner.close()
+    assert proc.group_signals == [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
+    assert proc.terminated and proc.returncode == -15  # it died on SIGTERM; the final group kill still went out
 
 
 def test_close_stops_children(tmp_path, launcher, job):
@@ -443,7 +449,7 @@ def test_close_stops_children(tmp_path, launcher, job):
     pipeline = launcher.pipelines[0]
     pipeline.on_sigint = -2
     runner.close()
-    assert pipeline.group_signals == [signal.SIGINT] and pipeline.returncode == -2
+    assert pipeline.group_signals == [signal.SIGINT, signal.SIGKILL] and pipeline.returncode == -2
 
     other = Job("j2", job.folder.parent / "j2", job.folder.parent / "j2" / "r.wav", job.folder.parent / "j2" / "t.txt")
     other.folder.mkdir()
@@ -566,14 +572,16 @@ def test_resume_after_cancel_uses_the_calls_left(runner, launcher, job):
     launcher.pipelines[1].finish(3)
 
 
-def test_a_launch_that_fails_leaves_the_runner_startable(runner, launcher, job):
+@pytest.mark.parametrize("error", [FileNotFoundError(2, "No such file or directory", "python"),
+                                   ValueError("embedded null byte")])
+def test_a_launch_that_fails_leaves_the_runner_startable(runner, launcher, job, error):
     events(job, {"event": "start", "stage": "text_prep"})
     real = launcher.__call__
     boom = {"on": True}
 
     def flaky(argv, **kwargs):
         if boom["on"]:
-            raise FileNotFoundError(2, "No such file or directory", "python")
+            raise error
         return real(argv, **kwargs)
 
     runner.launch = flaky
@@ -597,3 +605,24 @@ def test_a_summary_without_a_review_command(runner, launcher, job):
     status = finished(runner)
     assert status["state"] == "done" and status["review_url"] is None and status["summary"]["lines"] == 3
     assert status["message"] == "the run finished but gave no review command"
+
+
+def test_a_failed_start_keeps_the_calls_window(runner, launcher, job):
+    runner.start(job, "claude", ESTIMATE)
+    run_line(job, 4)
+    launcher.pipelines[0].finish(3)
+    finished(runner)
+    real = launcher.__call__
+
+    def boom(argv, **kwargs):
+        raise ValueError("embedded null byte")
+
+    runner.launch = boom
+    with pytest.raises(JobError, match="could not start"):
+        runner.start(job, "claude", ESTIMATE)  # would move the window past the 4 calls if it were not restored
+    assert runner._first_lines[job.id] == 0
+    runner.launch = real
+    runner.resume()
+    argv = launcher.pipeline_argvs()[1]
+    assert argv[argv.index("--max-calls") + 1] == "6"
+    launcher.pipelines[1].finish(3)
