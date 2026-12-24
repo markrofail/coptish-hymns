@@ -56,6 +56,7 @@ from hymnstring.slice_a.check import SyllableCheck, check_syllables
 from hymnstring.slice_a.run import _store, work_dir
 from hymnstring.slice_b.stages import write_json
 from hymnstring.slice_c import stages
+from hymnstring.slice_c.progress import Progress
 
 INTERPRETERS = ("claude", "baseline")
 STRING_STATUS = "written by the chain, not reviewed by a cantor"
@@ -159,14 +160,16 @@ def check_audio(audio: Path) -> None:
 
 
 def hear(audio: Path, hymn_text: HymnText, folder: Path, *, store: Path, library: Path | None = None,
-         fresh: bool = False, after_text: Callable[[PreparedText], None] | None = None) -> Heard:
+         fresh: bool = False, after_text: Callable[[PreparedText], None] | None = None,
+         progress: Progress | None = None) -> Heard:
     """Runs the stages in order, with files under `folder`. Once a stage runs, every later stage runs too (its input
     JSON may not show the change: a Voice holds only a path and a duration). Separation also reruns when the
     recording's digest differs from `audio.sha256`. The recording is probed first, so a bad one leaves no file.
     `after_text`, if given, sees the prepared text after text prep and before any later stage; what it raises
     passes through, so the command's guards can stop the run there. A true answer forces the pronunciation stage
     to run (its store lacks recordings, so a reused output would never get them). `audio.sha256` is written after
-    the last stage that hears the audio, so an interrupted run can't mark the audio current."""
+    the last stage that hears the audio, so an interrupted run can't mark the audio current. `progress`, if given,
+    sees a `start` event before each stage and a `done` event, with whether its files were reused, after it."""
     audio, folder = Path(audio), Path(folder)
     check_audio(audio)
     folder.mkdir(parents=True, exist_ok=True)
@@ -175,8 +178,12 @@ def hear(audio: Path, hymn_text: HymnText, folder: Path, *, store: Path, library
 
     def stage(name, node, payload, *, force=False) -> dict:
         nonlocal dirty
+        if progress is not None:
+            progress({"event": "start", "stage": name})
         output, ran = stages.run_stage(name, node, payload, folder, fresh=dirty or force)
         dirty = dirty or ran
+        if progress is not None:
+            progress({"event": "done", "stage": name, "reused": not ran})
         return output
 
     try:
@@ -301,14 +308,22 @@ def flagged_phrases(html: str) -> dict[str, tuple[str, ...]]:
     return {phrase_id: tuple(errors) for phrase_id, errors in parser.found.items()}
 
 
-def judge(heard: Heard, writer: Writer, max_tries: int, folder: Path) -> Judged:
+def judge(heard: Heard, writer: Writer, max_tries: int, folder: Path, progress: Progress | None = None) -> Judged:
     """The interpreter writes the string; then the round trip, the review page and the syllable check, with files
     under `folder`. The interpreter is never reused: replay makes it free. A call's LLMError passes through; anything
-    else the interpreter raises becomes StageFailed naming it (it is the one node not run through `run_stage`)."""
+    else the interpreter raises becomes StageFailed naming it (it is the one node not run through `run_stage`).
+    `progress`, if given, sees `start` and `done` events for the interpreter, the round trip and the render (never
+    reused)."""
+
+    def emit(event: str, stage: str) -> None:
+        if progress is not None:
+            progress({"event": event, "stage": stage, **({"reused": False} if event == "done" else {})})
+
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     given = interpreter_input(heard).model_dump(mode="json")
     write_json(folder / "hazzat_interpreter.in.json", given)
+    emit("start", "hazzat_interpreter")
     try:
         interpretation = interpret(InterpreterInput.model_validate(given), writer, max_tries)
     except LLMError:
@@ -319,6 +334,7 @@ def judge(heard: Heard, writer: Writer, max_tries: int, folder: Path) -> Judged:
         string = HymnString.model_validate(interpretation.string.model_dump(mode="json"))
     except ValueError as error:
         raise ContractError(f"hazzat_interpreter: bad output: {error}") from error
+    emit("done", "hazzat_interpreter")
     string_json = string.model_dump(mode="json")
     write_json(folder / "hazzat_interpreter.out.json", string_json)
     write_json(folder / "interpretation.json", {"phrases": [
@@ -328,15 +344,19 @@ def judge(heard: Heard, writer: Writer, max_tries: int, folder: Path) -> Judged:
                     "caveats": list(t.caveats)} for t in r.tries]} for r in interpretation.phrases]})
 
     times_json = heard.times.model_dump(mode="json")
+    emit("start", "round_trip_check")
     report_json, _ = stages.run_stage("round_trip_check", round_trip_check.NODE, {
         "string": string_json, "text": heard.text.model_dump(mode="json"),
         "pitch_track": heard.track.model_dump(mode="json"), "pulse_unit": heard.pulse.model_dump(mode="json"),
         "step_size": heard.step.model_dump(mode="json"), "syllable_times": times_json}, folder, fresh=True)
+    emit("done", "round_trip_check")
     report = RoundTripReport.model_validate(report_json)
     page = folder / "page.html"
+    emit("start", "render")
     stages.run_stage("render", render.NODE, {
         "string": string_json, "out_path": str(page), "report": report_json,
         "recording": {"path": heard.voice.path}, "syllable_times": times_json}, folder, fresh=True)
+    emit("done", "render")
     html = page.read_text(encoding="utf-8")
     syllables = check_syllables(html, heard.text, heard.sounds)
     write_json(folder / "syllable_check.json", syllables.to_json())
