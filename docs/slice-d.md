@@ -18,7 +18,7 @@
 - **Your own page fixes** go to `--library`, labelled by reviewer name. Start the review page with the serve command Slice C prints. It now carries `--recording <sha256>`, so fixes saved there name the recording. The page has a **Mark as right** button: it saves a phrase as approved.
 - The next run of the same recording writes every fixed or approved phrase back without a call. A different recording gets them as hints.
 
-## Run 2
+## Run 2 (stand-in, not a cantor)
 
 1. `prepare --from RUN1 --out DIR` copies run 1's stage files, so the evidence stages are identical and only the library differs.
 2. Run the interpreter on that folder with `--library`. Claude calls are needed only for phrases with no same-recording fix or approval.
@@ -40,4 +40,4 @@ The first line says HOLDS or DOES NOT HOLD (stand-in, not a cantor). The report 
 - Generalisation to another recording is unmeasured (owner's Q2): the second recording is the first job after Slice D.
 - Fixes stay hints on other recordings, and run 2 showed that hints alone did not reduce corrections (stand-in, not a cantor).
 - A fix that the measurements disagree with is kept and flagged, not dropped.
-- The "Mark as right" button is not yet checked in a browser (`MANUAL_CHECK.md` step 14, with the rest of the manual check).
+- The "Mark as right" button is not yet checked in a browser (`hymnstring/review/MANUAL_CHECK.md` step 14, with the rest of the manual check).
